@@ -1,4 +1,4 @@
-"""The Real hardware page: live paired hosts, Runs A and B from the recorder CSVs, and Run C's stored result."""
+"""The Real hardware page: live paired hosts, Runs A and B from the recorder CSVs, and each run's stored result."""
 
 import json
 import os
@@ -14,9 +14,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from fleet import lab
-from fleet.models import Host, MicroVM, VMSample
+from fleet.models import ControllerDecision, Host, MicroVM, VMSample
+from policies.models import Certification, Policy
 
-from .helpers import make_user
+from .helpers import make_user, pass_certification
 
 PAGE = "fleet:lab:page"
 API = "fleet_api:lab_live"
@@ -374,14 +375,31 @@ class RecordedRunTests(LabTestBase):
             self.assertIsNone(lab.recorded_run("missing.csv"))
 
 
-class RunCTests(LabTestBase):
+class StoredResultsBase(LabTestBase):
+    """Points the page at an empty results folder; tests write run-<letter>/ into it."""
+
     def setUp(self):
         super().setUp()
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        patcher = mock.patch.object(lab, "RUN_C_DIR", self.tmp)
+        patcher = mock.patch.object(lab, "RUNS_DIR", self.tmp)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def write_results(self, letter, results, summary=False):
+        folder = self.tmp / f"run-{letter}"
+        folder.mkdir(exist_ok=True)
+        (folder / "results.json").write_text(json.dumps(results))
+        if summary:
+            (folder / "summary.md").write_text("# summary\n")
+        return folder
+
+
+class RunCTests(StoredResultsBase):
+    def setUp(self):
+        super().setUp()
+        self.run_c = self.tmp / "run-c"
+        self.run_c.mkdir()
 
     def test_in_progress_without_results(self):
         response = self.client.get(reverse(PAGE))
@@ -403,8 +421,8 @@ class RunCTests(LabTestBase):
                 "M": {"phase1": {"oom_kills": 0, "killed_steps": 0}, "phase2": {"oom_kills": 2, "killed_steps": 1}},
             },
         }
-        (self.tmp / "results.json").write_text(json.dumps(results))
-        (self.tmp / "paired-run.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        (self.run_c / "results.json").write_text(json.dumps(results))
+        (self.run_c / "paired-run.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
         response = self.client.get(reverse(PAGE))
         self.assertNotContains(response, "Run C is in progress")
         self.assertContains(response, "PARTIAL")
@@ -415,7 +433,8 @@ class RunCTests(LabTestBase):
         )
         self.assertContains(response, "+1.2%")
         self.assertContains(response, "The reduction was 7.3%: at least 5% but below 15%.")
-        run_c = response.context["run_c"]
+        run_c = response.context["result"]
+        self.assertIsNone(run_c["meaning"])  # only an INVALID verdict gets the sentence on what it means
         managed_phase2 = [row for row in run_c["kills"] if row["group"] == "MemoryOS group" and row["phase"] == "Phase 2"]
         self.assertEqual((managed_phase2[0]["oom_kills"], managed_phase2[0]["killed_steps"]), (2, 1))
         self.assertContains(response, reverse("fleet:lab:run_c_chart"))
@@ -425,9 +444,232 @@ class RunCTests(LabTestBase):
         self.assertEqual(b"".join(image.streaming_content), b"\x89PNG\r\n\x1a\nfake")
 
     def test_unreadable_results(self):
-        (self.tmp / "results.json").write_text("{not json")
+        (self.run_c / "results.json").write_text("{not json")
         response = self.client.get(reverse(PAGE))
         self.assertContains(response, "could not be read as JSON")
+
+
+INVALID_RUN = {
+    "verdict": {
+        "verdict": "INVALID",
+        "reasons": ["In Phase 1 meanM/meanS was 0.6679, 0.3321 away from 1 (the limit is 0.05): the groups were not matched."],
+        "reduction": 0.2499, "phase1_ratio": 0.6679,
+    },
+    "inputs": {"live_start_utc": "2026-12-01T08:38:41Z", "live_minutes": 60},
+    "groups": {
+        "S": {"phase1": {"oom_kills": 0, "killed_steps": 0}, "phase2": {"oom_kills": 0, "killed_steps": 0}},
+        "M": {"phase1": {"oom_kills": 0, "killed_steps": 0, "balloon_actual": {"mean": 0.0, "peak": 0.0}},
+              "phase2": {"oom_kills": 0, "killed_steps": 0}},
+    },
+}
+
+
+def lab_pair(workspace, letter, start=None, ticks=3):
+    """fc-<letter>-static and fc-<letter>-managed, with `ticks` samples from `start` on each (none without a start)."""
+    static = agent_host(workspace, f"fc-{letter}-static")
+    managed = agent_host(workspace, f"fc-{letter}-managed")
+    if start is not None:
+        for host, vm_id in ((static, "vm-0005"), (managed, "vm-0001")):
+            vm = add_vm(host, vm_id)
+            for tick in range(ticks):
+                add_sample(vm, tick, start + timedelta(seconds=10 * tick), demand=300, limit=1024, backed=400)
+    return static, managed
+
+
+class RunPickerTests(StoredResultsBase):
+    """Lettered pairs of agent hosts are listed as runs; the newest one with samples opens by default."""
+
+    def setUp(self):
+        super().setUp()
+        now = timezone.now()
+        lab_pair(self.ws, "c", start=now - timedelta(hours=3))
+        lab_pair(self.ws, "d", start=now - timedelta(minutes=30))
+        agent_host(self.ws, "fc-lab")  # not named as a lab pair
+        agent_host(self.ws, "fc-e-static")  # half a pair is not a run
+
+    def test_lists_the_pairs_and_opens_the_newest_run(self):
+        response = self.client.get(reverse(PAGE))
+        runs = response.context["runs"]
+        self.assertEqual([run["label"] for run in runs], ["Run C", "Run D"])
+        self.assertEqual([run["active"] for run in runs], [False, True])
+        self.assertEqual((response.context["static_name"], response.context["managed_name"]),
+                         ("fc-d-static", "fc-d-managed"))
+        self.assertEqual(response.context["live"]["meta"]["managed_host"], "fc-d-managed")
+        self.assertContains(response, 'aria-label="Lab runs"')
+        self.assertContains(response, "?static=fc-c-static&amp;managed=fc-c-managed")
+        self.assertContains(response, 'aria-current="page" title="fc-d-static against fc-d-managed">Run D</a>')
+        self.assertContains(response, "<strong>Run D.</strong>")
+        self.assertEqual(response.context["result"]["label"], "Run D")
+
+    def test_explicit_hosts_still_choose_the_pair(self):
+        response = self.client.get(reverse(PAGE), {"static": "fc-c-static", "managed": "fc-c-managed"})
+        self.assertEqual(response.context["live"]["meta"]["static_host"], "fc-c-static")
+        self.assertEqual([run["active"] for run in response.context["runs"]], [True, False])
+        self.assertEqual(response.context["result"]["label"], "Run C")
+        self.assertContains(response, "Run C result")
+        # Any two agent hosts still work; they are not a lettered run, so no tab is active and no result is shown.
+        response = self.client.get(reverse(PAGE), {"static": "fc-lab", "managed": "fc-d-managed"})
+        self.assertEqual(response.context["live"]["meta"]["static_host"], "fc-lab")
+        self.assertFalse(any(run["active"] for run in response.context["runs"]))
+        self.assertIsNone(response.context["result"])
+        self.assertContains(response, "These two hosts are not such a pair")
+
+    def test_default_is_the_newest_run_with_samples(self):
+        # A pair with no samples is listed but not opened; neither is an older run with a later letter.
+        lab_pair(self.ws, "f")
+        lab_pair(self.ws, "g", start=timezone.now() - timedelta(hours=5))
+        response = self.client.get(reverse(PAGE))
+        self.assertEqual([run["label"] for run in response.context["runs"]], ["Run C", "Run D", "Run F", "Run G"])
+        self.assertEqual(response.context["managed_name"], "fc-d-managed")
+        self.assertContains(response, "Run F <span class=\"small\">(no samples yet)</span>")
+        self.assertEqual(lab.default_pair([]), (lab.DEFAULT_STATIC_HOST, lab.DEFAULT_MANAGED_HOST))
+
+    def test_api_without_hosts_uses_the_same_pair(self):
+        payload = self.client.get(reverse(API)).json()
+        self.assertEqual((payload["meta"]["static_host"], payload["meta"]["managed_host"]),
+                         ("fc-d-static", "fc-d-managed"))
+        payload = self.client.get(reverse(API), {"static": "fc-c-static", "managed": "fc-c-managed"}).json()
+        self.assertEqual(payload["meta"]["managed_host"], "fc-c-managed")
+
+    def test_run_without_results_is_in_progress_and_links_the_stored_ones(self):
+        self.write_results("c", INVALID_RUN)
+        response = self.client.get(reverse(PAGE))
+        self.assertContains(response, "Run D is in progress or not yet analysed.")
+        self.assertContains(response, "<code>docs/validation/firecracker/run-d/</code>")
+        self.assertNotContains(response, "INVALID here means")
+        self.assertContains(response, "Stored results of other runs: ")
+        self.assertContains(response, '?static=fc-c-static&amp;managed=fc-c-managed#run-result">Run C</a>')
+
+
+class StoredResultTests(StoredResultsBase):
+    def test_invalid_run_says_what_invalid_means_next_to_the_reasons(self):
+        lab_pair(self.ws, "c", start=timezone.now() - timedelta(hours=3))
+        self.write_results("c", INVALID_RUN, summary=True)
+        response = self.client.get(reverse(PAGE))
+        result = response.context["result"]
+        self.assertEqual(result["verdict"], "INVALID")
+        self.assertEqual(
+            result["meaning"],
+            "INVALID here means the two groups were not matched before MemoryOS did anything (in Phase 1, with every "
+            "balloon empty, the MemoryOS group's host memory was 33.2% below the static group's), so this run cannot "
+            "say whether MemoryOS saved memory, and the Phase 2 reduction below does not count as a saving.",
+        )
+        self.assertContains(response, "INVALID here means the two groups were not matched before MemoryOS did anything")
+        self.assertContains(response, "so this run cannot say whether MemoryOS saved memory")
+        self.assertContains(response, "Stored reasons:")
+        self.assertContains(response, "the groups were not matched.</li>")
+        self.assertContains(response, "firecracker-results.md#run-c-the-fair-rerun")
+        self.assertContains(response, "docs/validation/firecracker/run-c/summary.md")
+        self.assertContains(response, "-33.2%")
+        self.assertContains(response, 'badge badge-warn">INVALID')
+        # The meaning sits in the same callout as the stored reasons.
+        html = response.content.decode("utf-8")
+        callout = html[html.index("data-run-meaning"):]
+        callout = callout[:callout.index("</div>")]
+        self.assertIn("INVALID here means", callout)
+        self.assertIn("the groups were not matched.</li>", callout)
+
+    def test_invalid_for_another_reason_says_so_without_the_matching_story(self):
+        results = json.loads(json.dumps(INVALID_RUN))
+        results["verdict"].update(phase1_ratio=1.01, reasons=["Static vm-0005 had 1 guest OOM kill in Phase 2."])
+        self.write_results("c", results)
+        result = self.client.get(reverse(PAGE)).context["result"]
+        self.assertTrue(result["meaning"].startswith("INVALID here means the run failed a validity check"))
+        self.assertNotIn("not matched", result["meaning"])
+
+    def test_the_committed_run_c_result(self):
+        with mock.patch.object(lab, "RUNS_DIR", lab.DATA_DIR):
+            result = lab.run_results_context("c")
+        self.assertTrue(result["present"])
+        self.assertEqual(result["verdict"], "INVALID")
+        self.assertAlmostEqual(result["phase1_ratio"], 0.668, places=3)
+        self.assertIn("the groups were not matched", result["reasons"][0])
+        self.assertIn("33.2% below the static group's", result["meaning"])
+
+
+class CertifiedGoLiveTests(LabTestBase):
+    """With no ?live_tick=, go-live is the first tick the managed host recorded after its latest passed certification."""
+
+    def setUp(self):
+        super().setUp()
+        self.static = agent_host(self.ws, "fc-d-static")
+        self.managed = agent_host(self.ws, "fc-d-managed")
+        s_vm = add_vm(self.static, "vm-0005")
+        self.m_vm = add_vm(self.managed, "vm-0001")
+        self.t0 = timezone.now() - timedelta(minutes=10)
+        for tick in range(10):
+            at = self.t0 + timedelta(seconds=10 * tick)
+            add_sample(s_vm, tick, at, demand=300, limit=1024, backed=400)
+            # The balloon first moves at tick 7, three ticks after the certification-based go-live (tick 4).
+            add_sample(self.m_vm, tick, at + timedelta(milliseconds=5), demand=300,
+                       limit=1024 if tick < 7 else 768, backed=400 if tick < 7 else 300)
+        self.policy = Policy.objects.create(
+            workspace=self.ws, name="fc-d lab", host=self.managed, status=Policy.Status.ACTIVE
+        )
+
+    def certify(self, seconds, passed=True):
+        cert = pass_certification(self.policy, self.managed)
+        Certification.objects.filter(pk=cert.pk).update(created_at=self.t0 + timedelta(seconds=seconds), passed=passed)
+        return cert
+
+    def test_go_live_is_read_from_the_latest_passed_certification(self):
+        self.certify(5)  # an older pass
+        self.certify(35)  # the latest pass: between tick 3 (30 s) and tick 4 (40 s)
+        self.certify(65, passed=False)  # a later failure does not count
+        response = self.client.get(reverse(PAGE))
+        live = response.context["live"]
+        self.assertEqual(live["kpi"]["live"]["tick"], 4)
+        self.assertEqual(live["kpi"]["live"]["source"], "certification")
+        note = next(n for n in live["notes"] if n.startswith("No go-live tick was given"))
+        self.assertIn("so go-live is tick 4 (", note)
+        self.assertIn("the first tick fc-d-managed recorded after its latest passed certification (fc-d lab, ", note)
+        self.assertIn("The first tick a balloon moved is not used", note)
+        self.assertIn("read from the certification time", live["text"]["window"])
+        self.assertTrue(live["series"]["golive"][0]["label"].endswith("from the certification time"))
+        # Means start at tick 4, not at tick 7 where the balloon moved.
+        self.assertEqual(live["kpi"]["managed"]["backed_mean_ticks"], 6)
+        self.assertEqual(live["kpi"]["managed"]["backed_mean_mib"], (3 * 400 + 3 * 300) / 6)
+        self.assertTrue(live["text"]["diff_at_start_note"].startswith("At go-live, before any balloon moved, the gap"))
+        self.assertContains(response, 'placeholder="4 (from certification)"')
+        # The page refreshes without a tick, so the endpoint reads the same go-live.
+        self.assertNotIn("live_tick", response.context["live_url"])
+        payload = self.client.get(reverse(API), {"static": "fc-d-static", "managed": "fc-d-managed"}).json()
+        self.assertEqual((payload["kpi"]["live"]["tick"], payload["kpi"]["live"]["source"]), (4, "certification"))
+
+    def test_an_explicit_tick_wins(self):
+        self.certify(35)
+        live = self.client.get(reverse(PAGE), {"live_tick": 7}).context["live"]
+        self.assertEqual((live["kpi"]["live"]["tick"], live["kpi"]["live"]["source"]), (7, "request"))
+        self.assertFalse([n for n in live["notes"] if n.startswith("No go-live tick was given")])
+        self.assertTrue(live["text"]["window"].startswith("since go-live, tick 7 at "))
+        self.assertNotIn("certification", live["text"]["window"])
+
+    def test_a_controller_decision_alone_counts_as_acting(self):
+        VMSample.objects.filter(vm=self.m_vm).update(limit_mib=1024)
+        self.certify(35)
+        live = self.client.get(reverse(PAGE)).context["live"]
+        self.assertIsNone(live["kpi"]["live"]["tick"])
+        self.assertIn("MemoryOS has not acted on fc-d-managed yet", " ".join(live["notes"]))
+        ControllerDecision.objects.create(
+            vm=self.m_vm, policy=self.policy, tick=5, action=ControllerDecision.Action.HOLD, delta_mib=0,
+            new_limit_mib=1024, reason="Holding",
+        )
+        live = self.client.get(reverse(PAGE)).context["live"]
+        self.assertEqual((live["kpi"]["live"]["tick"], live["kpi"]["live"]["source"]), (4, "certification"))
+
+    def test_no_passed_certification_sets_no_go_live(self):
+        self.certify(35, passed=False)
+        live = self.client.get(reverse(PAGE)).context["live"]
+        self.assertIsNone(live["kpi"]["live"]["tick"])
+        self.assertEqual(live["series"]["golive"], [])
+        self.assertIn("fc-d-managed has no passed certification to read go-live from", " ".join(live["notes"]))
+        self.assertEqual(live["text"]["window_name"], "the start of the window")
+
+    def test_certification_after_the_last_tick_sets_no_go_live_yet(self):
+        self.certify(500)
+        live = self.client.get(reverse(PAGE)).context["live"]
+        self.assertIsNone(live["kpi"]["live"]["tick"])
+        self.assertIn("fc-d-managed has recorded no tick since its latest passed certification", " ".join(live["notes"]))
 
 
 class CopyTests(LabTestBase):

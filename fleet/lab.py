@@ -7,10 +7,14 @@ Three parts, each read from its own source:
   (Firecracker process RSS, as the agent reports it in backed_mib), the guests'
   memory in use (demand_mib) and, on the managed host, the memory the balloons
   hold (allocation minus limits). The page refreshes from a small JSON endpoint.
+  Each lettered run uses a pair of agent hosts named fc-<letter>-static and
+  fc-<letter>-managed; the page lists those pairs as runs and opens the newest
+  one that has samples.
 - Recorded: Runs A and B, read from the recorder CSVs committed under
   docs/validation/firecracker/ and summed per sample.
-- Run C: the stored output of validation/firecracker_lab/analyze_paired_run.py,
-  shown as stored once it is committed under docs/validation/firecracker/run-c/.
+- Run results: the stored output of validation/firecracker_lab/analyze_paired_run.py
+  for the chosen run, shown as stored once it is committed under
+  docs/validation/firecracker/run-<letter>/.
 
 Nothing here decides a verdict. A verdict comes only from the rule written
 before each run, applied to the recorder's data by the analysis script.
@@ -19,6 +23,7 @@ before each run, applied to the recorder's data by the analysis script.
 import csv
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import timedelta
 from datetime import timezone as dt_timezone
@@ -27,7 +32,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.db.models import Count, Min, Sum
+from django.db.models import Count, F, Min, Sum
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -36,20 +41,28 @@ from django.views.decorators.http import require_GET
 
 from accounts.workspace import get_current_workspace
 from common.api_auth import api_login_required, json_error
+from policies.models import Certification
 
-from .models import Host, VMSample
+from .models import ControllerDecision, Host, VMSample
 
 # Where the committed lab data lives. Module-level so tests can point them elsewhere.
 DATA_DIR = Path(settings.BASE_DIR) / "docs" / "validation" / "firecracker"
-RUN_C_DIR = DATA_DIR / "run-c"
+RUNS_DIR = DATA_DIR  # each lettered run's analysis sits in RUNS_DIR / "run-<letter>"
 
 LAB_GUIDE_PATH = "docs/validation/firecracker-lab.md"
 RESULTS_DOC_PATH = "docs/validation/firecracker-results.md"
-RUN_C_DOC_PATH = "docs/validation/firecracker/run-c/"
 REPO_BLOB_URL = getattr(settings, "MEMORYOS_REPO_BLOB_URL", "https://github.com/manavi2005/MemoryOS/blob/main/")
+# Each run's section in the write-up, as the other docs already link to it.
+RESULTS_DOC_ANCHORS = {
+    "c": "run-c-the-fair-rerun",
+    "d": "run-d-the-same-comparison-with-the-groups-swapped",
+}
 
+# The pair shown when the workspace has no lab pair at all (the empty state names them as an example).
 DEFAULT_STATIC_HOST = "fc-c-static"
 DEFAULT_MANAGED_HOST = "fc-c-managed"
+LAB_HOST_RE = re.compile(r"^fc-([a-z])-(static|managed)$")
+PHASE1_MATCH_LIMIT = 0.05  # the Phase 1 matched check in the rule written before Runs C and D
 REFRESH_SECONDS = 10
 TICK_SECONDS = 10
 MAX_TICKS = 4320  # 12 hours of 10-second ticks per host
@@ -65,7 +78,7 @@ RECORDED_RUNS = (
     ("b", "memoryos.csv", "Run B, MemoryOS"),
 )
 
-RUN_C_BADGES = {"SUCCESS": "badge-ok", "PARTIAL": "badge-warn", "FAILURE": "badge-danger", "INVALID": "badge-warn"}
+RUN_BADGES = {"SUCCESS": "badge-ok", "PARTIAL": "badge-warn", "FAILURE": "badge-danger", "INVALID": "badge-warn"}
 
 VEGA_SCHEMA = "https://vega.github.io/schema/vega-lite/v5.json"
 
@@ -163,6 +176,131 @@ def find_lab_hosts(workspace, static_name, managed_name):
         names = " and ".join(missing)
         raise LabError(404, "not_found", f"This workspace has no agent host named {names}.")
     return hosts[static_name], hosts[managed_name]
+
+
+def _agent_hosts(workspace):
+    """(pk, name) of every agent host in `workspace`, by name."""
+    return list(
+        Host.objects.filter(workspace=workspace, source=Host.Source.AGENT).order_by("name").values_list("pk", "name")
+    )
+
+
+def run_letter(static_name, managed_name):
+    """The run letter when the two names are one lab pair (fc-<x>-static and fc-<x>-managed), else None."""
+    s, m = LAB_HOST_RE.match(static_name or ""), LAB_HOST_RE.match(managed_name or "")
+    if s and m and s.group(1) == m.group(1) and s.group(2) == "static" and m.group(2) == "managed":
+        return s.group(1)
+    return None
+
+
+def lab_pairs(agent_hosts):
+    """
+    The lab pairs among `agent_hosts` ((pk, name) rows): agent hosts named fc-<letter>-static and
+    fc-<letter>-managed, one run per letter, in letter order. A pair has samples when both hosts have
+    reported; `started_at` is its first sample, which is how the newest run is found. One query.
+    """
+    found = defaultdict(dict)
+    for pk, name in agent_hosts:
+        match = LAB_HOST_RE.match(name)
+        if match:
+            found[match.group(1)][match.group(2)] = (pk, name)
+    pairs = {letter: roles for letter, roles in found.items() if len(roles) == 2}
+    if not pairs:
+        return []
+    ids = [pk for roles in pairs.values() for pk, _name in roles.values()]
+    first = dict(
+        VMSample.objects.filter(vm__host_id__in=ids)
+        .order_by()
+        .values("vm__host_id")
+        .annotate(first=Min("recorded_at"))
+        .values_list("vm__host_id", "first")
+    )
+    runs = []
+    for letter in sorted(pairs):
+        (s_pk, s_name), (m_pk, m_name) = pairs[letter]["static"], pairs[letter]["managed"]
+        has_samples = s_pk in first and m_pk in first
+        runs.append(
+            {
+                "letter": letter,
+                "label": f"Run {letter.upper()}",
+                "static": s_name,
+                "managed": m_name,
+                "has_samples": has_samples,
+                "started_at": min(first[s_pk], first[m_pk]) if has_samples else None,
+            }
+        )
+    return runs
+
+
+def default_pair(pairs):
+    """
+    (static, managed) to show when the request names no hosts: the pair whose run started last among those
+    with samples, else the last pair by letter, else the fc-c pair the empty state names as an example.
+    """
+    with_samples = [pair for pair in pairs if pair["has_samples"]]
+    if with_samples:
+        pair = max(with_samples, key=lambda p: (p["started_at"], p["letter"]))
+    elif pairs:
+        pair = pairs[-1]
+    else:
+        return DEFAULT_STATIC_HOST, DEFAULT_MANAGED_HOST
+    return pair["static"], pair["managed"]
+
+
+def memoryos_has_acted(managed_host):
+    """True once the managed host has a controller decision or a sample whose limit is not its VM's allocation."""
+    if ControllerDecision.objects.filter(vm__host=managed_host).exists():
+        return True
+    return VMSample.objects.filter(vm__host=managed_host).exclude(limit_mib=F("vm__allocated_mib")).exists()
+
+
+def certified_go_live(managed_host):
+    """
+    (tick, certification, note) for when no go-live tick is given.
+
+    Before MemoryOS has acted on the managed host there is no go-live. Once it has, go-live is read from
+    the certification time: the first tick the host recorded after its latest passed certification. The
+    first tick a balloon moved is not used, because the controller can hold every balloon for a while after
+    it goes live. `tick` is None, with a note saying why, when go-live cannot be read.
+    """
+    name = managed_host.name
+    if not memoryos_has_acted(managed_host):
+        return None, None, (
+            f"MemoryOS has not acted on {name} yet (no controller decision, and every limit is at its microVM's "
+            "allocation), so no go-live tick is set."
+        )
+    cert = (
+        Certification.objects.filter(host=managed_host, passed=True)
+        .select_related("policy")
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+    if cert is None:
+        return None, None, (
+            f"MemoryOS has acted on {name}, but {name} has no passed certification to read go-live from, "
+            "so no go-live tick is set. Enter one below."
+        )
+    tick = (
+        VMSample.objects.filter(vm__host=managed_host, recorded_at__gt=cert.created_at)
+        .order_by("tick")
+        .values_list("tick", flat=True)
+        .first()
+    )
+    if tick is None:
+        return None, cert, (
+            f"{name} has recorded no tick since its latest passed certification ({cert.policy.name}, "
+            f"{_clock(cert.created_at)} UTC), so no go-live tick is set yet."
+        )
+    return tick, cert, None
+
+
+def _certified_note(managed_host, cert, live_tick, live_at):
+    return (
+        f"No go-live tick was given, so go-live is tick {live_tick} ({_clock(live_at)} UTC): the first tick "
+        f"{managed_host.name} recorded after its latest passed certification ({cert.policy.name}, "
+        f"{_clock(cert.created_at)} UTC). The first tick a balloon moved is not used, because MemoryOS can hold "
+        "every balloon for a while after it goes live. Enter a tick below to use another."
+    )
 
 
 def host_ticks(host):
@@ -329,10 +467,20 @@ def _backing_notes(names, rows, backed, live_at):
 
 
 def live_payload(static_host, managed_host, live_tick=None):
-    """Series, KPIs and ready-made KPI text for the live comparison. JSON-safe."""
+    """
+    Series, KPIs and ready-made KPI text for the live comparison. JSON-safe. With no `live_tick`,
+    go-live is read from the managed host's certification time (see certified_go_live).
+    """
     rows = {"static": host_ticks(static_host), "managed": host_ticks(managed_host)}
     backed = {key: _backed_rows(value) for key, value in rows.items()}
     notes = []
+
+    source, cert = "request", None
+    if live_tick is None:
+        live_tick, cert, golive_note = certified_go_live(managed_host)
+        source = "certification" if live_tick is not None else None
+        if golive_note:
+            notes.append(golive_note)
 
     live_at = None
     if live_tick is not None:
@@ -341,6 +489,10 @@ def live_payload(static_host, managed_host, live_tick=None):
             notes.append(f"{managed_host.name} has no sample at tick {live_tick}, so no go-live point is set.")
         else:
             live_at = match["at"]
+            if source == "certification":
+                notes.append(_certified_note(managed_host, cert, live_tick, live_at))
+    if live_at is None:
+        source = None
     start = _window_start(backed["static"], backed["managed"], live_at)
 
     kpi = {
@@ -356,6 +508,8 @@ def live_payload(static_host, managed_host, live_tick=None):
     kpi["live"] = {
         "tick": live_tick if live_at is not None else None,
         "at": live_at.isoformat() if live_at is not None else None,
+        # "request" when ?live_tick= chose it, "certification" when read from the certification time.
+        "source": source,
         "window_start": start.isoformat() if start is not None else None,
     }
     backing_notes, backing_from = _backing_notes(
@@ -381,11 +535,12 @@ def live_payload(static_host, managed_host, live_tick=None):
              "mib": r["allocated"] - r["limit"], "vms": r["vms"]}
         )
     if live_at is not None:
+        how = ", from the certification time" if source == "certification" else ""
         series["golive"].append(
-            {"t": _epoch_ms(live_at), "label": f"Go-live: tick {live_tick} at {_clock(live_at)} UTC"}
+            {"t": _epoch_ms(live_at), "label": f"Go-live: tick {live_tick} at {_clock(live_at)} UTC{how}"}
         )
 
-    text = _live_text(kpi, live_at, live_tick, start)
+    text = _live_text(kpi, live_at, live_tick, start, source)
     text["backing_from"] = backing_from
     for key in ("static", "managed"):
         kpi[key].pop("_last_backed")
@@ -405,7 +560,7 @@ def live_payload(static_host, managed_host, live_tick=None):
     }
 
 
-def _live_text(kpi, live_at, live_tick, start):
+def _live_text(kpi, live_at, live_tick, start, source=None):
     """Every KPI as display text, keyed by the data-kpi attribute the page uses."""
     text = {}
     for key in ("static", "managed"):
@@ -430,7 +585,8 @@ def _live_text(kpi, live_at, live_tick, start):
     text["window_name"] = "go-live" if live_at is not None else "the start of the window"
     text["diff_at_start_note"] = _at_start_note(kpi, live_at, start)
     if live_at is not None:
-        text["window"] = f"since go-live, tick {live_tick} at {_clock(live_at)} UTC"
+        how = ", read from the certification time" if source == "certification" else ""
+        text["window"] = f"since go-live, tick {live_tick} at {_clock(live_at)} UTC{how}"
     elif start is not None:
         text["window"] = f"since {_clock(start)} UTC, the first tick both hosts reported backing (no go-live tick chosen)"
     else:
@@ -707,11 +863,11 @@ def _recorded_specs(a, b):
 
 
 # ---------------------------------------------------------------------------
-# Run C: the stored analysis, once it is committed
+# Run results: the stored analysis of a lettered run, once it is committed
 # ---------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def _load_json(path_text, mtime_ns):
     return json.loads(Path(path_text).read_text(encoding="utf-8"))
 
@@ -720,19 +876,58 @@ def _stored_count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else "not recorded"
 
 
-def run_c_context():
-    """Run C's stored verdict and numbers, or {"present": False} while results.json is not there."""
-    path = RUN_C_DIR / "results.json"
+def run_dir(letter):
+    return RUNS_DIR / f"run-{letter}"
+
+
+def has_stored_results(letter):
+    return (run_dir(letter) / "results.json").is_file()
+
+
+def _invalid_meaning(ratio, managed_phase1):
+    """One sentence on what an INVALID verdict means for this run, from the stored numbers only."""
+    if _finite(ratio) and round(abs(ratio - 1), 9) > PHASE1_MATCH_LIMIT:
+        balloon = managed_phase1.get("balloon_actual") if isinstance(managed_phase1.get("balloon_actual"), dict) else {}
+        when = "with every balloon empty" if balloon.get("peak") == 0 else "before go-live"
+        side = "below" if ratio < 1 else "above"
+        return (
+            "INVALID here means the two groups were not matched before MemoryOS did anything (in Phase 1, "
+            f"{when}, the MemoryOS group's host memory was {abs(ratio - 1) * 100:.1f}% {side} the static group's), "
+            "so this run cannot say whether MemoryOS saved memory, and the Phase 2 reduction below does not count "
+            "as a saving."
+        )
+    return (
+        "INVALID here means the run failed a validity check in the rule written before it (see the stored "
+        "reasons), so it cannot say whether MemoryOS saved memory."
+    )
+
+
+def run_results_context(letter):
+    """
+    A lettered run's stored verdict and numbers, as analyze_paired_run.py wrote them to
+    run-<letter>/results.json. "present" is False while that file is not there.
+    """
+    label = f"Run {letter.upper()}"
+    doc_path = f"docs/validation/firecracker/run-{letter}/"
+    anchor = RESULTS_DOC_ANCHORS.get(letter)
+    base = {
+        "letter": letter,
+        "label": label,
+        "doc_path": doc_path,
+        "writeup_url": doc_url(RESULTS_DOC_PATH) + (f"#{anchor}" if anchor else ""),
+        "writeup_path": RESULTS_DOC_PATH,
+    }
+    path = run_dir(letter) / "results.json"
     try:
         mtime = path.stat().st_mtime_ns
     except OSError:
-        return {"present": False}
+        return dict(base, present=False)
     try:
         data = _load_json(str(path), mtime)
     except (OSError, UnicodeDecodeError, ValueError):
-        return {"present": True, "error": "results.json is there but could not be read as JSON."}
+        return dict(base, present=True, error="results.json is there but could not be read as JSON.")
     if not isinstance(data, dict):
-        return {"present": True, "error": "results.json does not hold the analysis script's output."}
+        return dict(base, present=True, error="results.json does not hold the analysis script's output.")
     verdict = data.get("verdict") if isinstance(data.get("verdict"), dict) else {}
     groups = data.get("groups") if isinstance(data.get("groups"), dict) else {}
     inputs = data.get("inputs") if isinstance(data.get("inputs"), dict) else {}
@@ -746,33 +941,43 @@ def run_c_context():
     name = verdict.get("verdict") if isinstance(verdict.get("verdict"), str) else "not recorded"
     reasons = verdict.get("reasons") if isinstance(verdict.get("reasons"), list) else []
     kills = []
-    for key, label in (("S", "Static group"), ("M", "MemoryOS group")):
+    for key, group_label in (("S", "Static group"), ("M", "MemoryOS group")):
         for phase_key, phase_label in (("phase1", "Phase 1"), ("phase2", "Phase 2")):
             stored = phase(key, phase_key)
             kills.append(
-                {"group": label, "phase": phase_label, "oom_kills": _stored_count(stored.get("oom_kills")),
+                {"group": group_label, "phase": phase_label, "oom_kills": _stored_count(stored.get("oom_kills")),
                  "killed_steps": _stored_count(stored.get("killed_steps"))}
             )
-    return {
-        "present": True,
-        "error": None,
-        "verdict": name,
-        "badge": RUN_C_BADGES.get(name, ""),
-        "reasons": [str(reason) for reason in reasons],
-        "reduction": reduction if _finite(reduction) else None,
-        "reduction_text": f"{reduction:.1%}" if _finite(reduction) else "not recorded",
-        "phase1_ratio": ratio if _finite(ratio) else None,
-        "phase1_diff_text": _signed_pct_text((ratio - 1) * 100) if _finite(ratio) else "not recorded",
-        "kills": kills,
-        "live_start_utc": inputs.get("live_start_utc"),
-        "live_minutes": inputs.get("live_minutes"),
-        "chart": (RUN_C_DIR / "paired-run.png").is_file(),
-    }
+    chart_url = None
+    if (run_dir(letter) / "paired-run.png").is_file():
+        # Only Run C's chart has a route here; another run's chart is linked in the repository.
+        chart_url = reverse("fleet:lab:run_c_chart") if letter == "c" else doc_url(doc_path + "paired-run.png")
+    summary_url = doc_url(doc_path + "summary.md") if (run_dir(letter) / "summary.md").is_file() else None
+    return dict(
+        base,
+        present=True,
+        error=None,
+        verdict=name,
+        badge=RUN_BADGES.get(name, ""),
+        meaning=_invalid_meaning(ratio, phase("M", "phase1")) if name == "INVALID" else None,
+        reasons=[str(reason) for reason in reasons],
+        reduction=reduction if _finite(reduction) else None,
+        reduction_text=f"{reduction:.1%}" if _finite(reduction) else "not recorded",
+        phase1_ratio=ratio if _finite(ratio) else None,
+        phase1_diff_text=_signed_pct_text((ratio - 1) * 100) if _finite(ratio) else "not recorded",
+        kills=kills,
+        live_start_utc=inputs.get("live_start_utc"),
+        live_minutes=inputs.get("live_minutes"),
+        chart_url=chart_url,
+        chart_is_served=chart_url is not None and letter == "c",
+        summary_url=summary_url,
+        summary_path=doc_path + "summary.md",
+    )
 
 
 def run_c_chart(request):
     """GET /fleet/lab/run-c/paired-run.png: the Run C chart, the only file this view serves."""
-    path = RUN_C_DIR / "paired-run.png"
+    path = run_dir("c") / "paired-run.png"
     if not path.is_file():
         raise Http404("There is no Run C chart yet.")
     response = FileResponse(path.open("rb"), content_type="image/png")
@@ -785,22 +990,39 @@ def run_c_chart(request):
 # ---------------------------------------------------------------------------
 
 
-def _requested_names(request):
-    return (
-        (request.GET.get("static") or DEFAULT_STATIC_HOST).strip(),
-        (request.GET.get("managed") or DEFAULT_MANAGED_HOST).strip(),
-    )
+def _requested_names(request, default):
+    """(static, managed) from ?static= and ?managed=; a name left out comes from `default`, a callable."""
+    static_name = (request.GET.get("static") or "").strip()
+    managed_name = (request.GET.get("managed") or "").strip()
+    if not static_name or not managed_name:
+        default_static, default_managed = default()
+        static_name, managed_name = static_name or default_static, managed_name or default_managed
+    return static_name, managed_name
+
+
+def _page_url(static_name, managed_name):
+    return reverse("fleet:lab:page") + "?" + urlencode({"static": static_name, "managed": managed_name})
 
 
 @require_GET
 def lab_page(request):
-    """GET /fleet/lab/: live paired run, Runs A and B as recorded, and Run C's stored result."""
+    """GET /fleet/lab/: live paired run, Runs A and B as recorded, and the chosen run's stored result."""
     workspace = get_current_workspace(request)
-    static_name, managed_name = _requested_names(request)
+    hosts = _agent_hosts(workspace)
+    pairs = lab_pairs(hosts)
+    static_name, managed_name = _requested_names(request, lambda: default_pair(pairs))
     live_tick, tick_note = parse_live_tick(request.GET.get("live_tick"))
-    agent_hosts = list(
-        Host.objects.filter(workspace=workspace, source=Host.Source.AGENT).order_by("name").values_list("name", flat=True)
-    )
+    agent_hosts = [name for _pk, name in hosts]
+    runs = [
+        dict(
+            pair,
+            url=_page_url(pair["static"], pair["managed"]),
+            active=(pair["static"], pair["managed"]) == (static_name, managed_name),
+            has_results=has_stored_results(pair["letter"]),
+        )
+        for pair in pairs
+    ]
+    letter = run_letter(static_name, managed_name)
     live = live_error = live_url = None
     try:
         static_host, managed_host = find_lab_hosts(workspace, static_name, managed_name)
@@ -826,15 +1048,18 @@ def lab_page(request):
         "managed_name": managed_name,
         "live_tick": live_tick,
         "agent_hosts": agent_hosts,
+        "runs": runs,
+        "run_label": f"Run {letter.upper()}" if letter else None,
+        # Other runs whose stored result can be opened from this one's results section.
+        "other_results": [run for run in runs if run["has_results"] and run["letter"] != letter],
         "defaults": {"static": DEFAULT_STATIC_HOST, "managed": DEFAULT_MANAGED_HOST},
         "recorded": recorded_context(),
-        "run_c": run_c_context(),
+        "result": run_results_context(letter) if letter else None,
         "docs": {
             "guide_path": LAB_GUIDE_PATH,
             "guide_url": doc_url(LAB_GUIDE_PATH),
             "results_path": RESULTS_DOC_PATH,
             "results_url": doc_url(RESULTS_DOC_PATH),
-            "run_c_path": RUN_C_DOC_PATH,
         },
     }
     return render(request, "fleet/lab.html", context)
@@ -845,10 +1070,12 @@ def lab_page(request):
 def lab_live_api(request):
     """
     GET /api/v1/lab/live/?static=<host>&managed=<host>[&live_tick=<tick>]: the live
-    comparison as JSON, for hosts in the signed-in user's current workspace only.
+    comparison as JSON, for hosts in the signed-in user's current workspace only. Without
+    host names it shows the same pair the page opens on; without a tick, go-live is read
+    from the managed host's certification time, as on the page.
     """
     workspace = get_current_workspace(request)
-    static_name, managed_name = _requested_names(request)
+    static_name, managed_name = _requested_names(request, lambda: default_pair(lab_pairs(_agent_hosts(workspace))))
     live_tick, tick_note = parse_live_tick(request.GET.get("live_tick"))
     if tick_note:
         return json_error(400, "invalid_live_tick", tick_note)

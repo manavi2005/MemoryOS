@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Real hardware</h1>
-    <p>MemoryOS against static allocation on real Firecracker microVMs, run in a Linux VM on one Mac. The question each run asks is plain: does the host spend less memory on the same guests? Runs A and B said no. Run C repeats the test with both groups side by side. Every run is shown here, including the ones that failed.</p>
+    <p>MemoryOS against static allocation on real Firecracker microVMs, run in a Linux VM on one Mac. The question each run asks is plain: does the host spend less memory on the same guests? Runs A and B said no. Run C repeats the test with both groups side by side, and Run D repeats Run C with the groups swapped between the microVM slots. Every run is shown here, including the ones that failed or could not answer the question.</p>
   </div>
 </div>
 
@@ -15,10 +15,18 @@
     {% if live %}<span class="badge badge-accent">Real microVMs</span>{% endif %}
   </div>
 
+  {% if runs %}
+  <nav class="flex" aria-label="Lab runs" data-lab-runs>
+    {% for run in runs %}
+      <a class="btn btn-sm{% if run.active %} btn-primary{% endif %}" href="{{ run.url }}"{% if run.active %} aria-current="page"{% endif %} title="{{ run.static }} against {{ run.managed }}">{{ run.label }}{% if not run.has_samples %} <span class="small">(no samples yet)</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
   {% if live %}
   <div id="lab-live" data-refresh-url="{{ live_url }}" data-refresh-seconds="{{ refresh_seconds }}">
     <p class="muted">
-      Static group: <a href="{{ live.static_url }}">{{ live.meta.static_host }}</a> (<span data-kpi="static_vms">{{ live.text.static_vms }}</span>, its agent never moves a balloon).
+      {% if run_label %}<strong>{{ run_label }}.</strong> {% endif %}Static group: <a href="{{ live.static_url }}">{{ live.meta.static_host }}</a> (<span data-kpi="static_vms">{{ live.text.static_vms }}</span>, its agent never moves a balloon).
       MemoryOS group: <a href="{{ live.managed_url }}">{{ live.meta.managed_host }}</a> (<span data-kpi="managed_vms">{{ live.text.managed_vms }}</span>, balloons set by MemoryOS).
       Host memory backing the VMs is the Firecracker process RSS each agent reports every 10 seconds, summed per group.
     </p>
@@ -74,14 +82,14 @@
         <div class="chart" data-lab-chart="balloons" aria-label="Memory held by the MemoryOS group's balloons over time"></div>
       </div>
     </div>
-    <p class="legend-note">Grey is the static group, indigo is MemoryOS, teal is balloon size. The dashed line marks go-live when a go-live tick is chosen. Times are UTC.</p>
+    <p class="legend-note">Grey is the static group, indigo is MemoryOS, teal is balloon size. The dashed line marks go-live when it is set, by a tick chosen below or from the certification time. Times are UTC.</p>
     <p class="legend-note">Whether this run's comparison is valid is decided by the Phase 1 matched check, a rule written before the run: in Phase 1 both groups are static, and if the MemoryOS group's mean host memory is more than 5% away from the static group's, the run is invalid. That check runs on the recorder data. <span data-kpi="backing_from">{{ live.text.backing_from }}</span></p>
   </div>
   {% else %}
   <div class="card empty-state">
     <h2>No paired run to show yet</h2>
     <p>{{ live_error }}</p>
-    <p>To run the lab: create the Linux VM and boot the microVMs (sections A to C of the lab guide), then add two agent hosts in this workspace, one for a static group and one for a MemoryOS group (for example {{ defaults.static }} and {{ defaults.managed }}), and connect one agent to each (section E). Keep the static group's agent in <code>--dry-run</code> so it never moves a balloon.</p>
+    <p>To run the lab: create the Linux VM and boot the microVMs (sections A to C of the lab guide), then add two agent hosts in this workspace, one for a static group and one for a MemoryOS group, and connect one agent to each (section E). Name them fc-&lt;letter&gt;-static and fc-&lt;letter&gt;-managed (for example {{ defaults.static }} and {{ defaults.managed }}) and this page lists them as a run. Keep the static group's agent in <code>--dry-run</code> so it never moves a balloon.</p>
     <p>Lab guide: <a href="{{ docs.guide_url }}"><code>{{ docs.guide_path }}</code></a></p>
   </div>
   {% endif %}
@@ -104,11 +112,11 @@
       </div>
       <div class="field">
         <label for="lab-live-tick">Go-live tick (MemoryOS host)</label>
-        <input id="lab-live-tick" type="number" name="live_tick" min="0" step="1" value="{{ live_tick|default_if_none:'' }}">
+        <input id="lab-live-tick" type="number" name="live_tick" min="0" step="1" value="{{ live_tick|default_if_none:'' }}"{% if live.kpi.live.source == "certification" %} placeholder="{{ live.kpi.live.tick }} (from certification)"{% endif %}>
       </div>
       <button class="btn" type="submit">Show</button>
     </form>
-    <p class="small muted mb-0">Ticks count the MemoryOS host's reports, one every 10 seconds. Means start at go-live when a tick is chosen; otherwise they start at the first tick both hosts reported backing.</p>
+    <p class="small muted mb-0">Ticks count the MemoryOS host's reports, one every 10 seconds. Means start at go-live. With no tick entered, go-live is the first tick the MemoryOS host recorded after its latest passed certification, once MemoryOS has acted on it (a controller decision, or a limit that is not a microVM's allocation); the first tick a balloon moved is not used. With no go-live, means start at the first tick both hosts reported backing.</p>
   </details>
   {% endif %}
 </section>
@@ -163,42 +171,56 @@
   {% endif %}
 </section>
 
-{# ------------------------------------------------------------------- Run C #}
-<section class="section" id="run-c">
+{# ------------------------------------------------------------ Run result #}
+<section class="section" id="run-result">
   <div class="section-head">
-    <h2>Run C result</h2>
-    {% if run_c.present and not run_c.error %}<span class="badge {{ run_c.badge }}">{{ run_c.verdict }}</span>{% endif %}
+    <h2>{% if result %}{{ result.label }} result{% else %}Run results{% endif %}</h2>
+    {% if result.present and not result.error %}<span class="badge {{ result.badge }}">{{ result.verdict }}</span>{% endif %}
   </div>
   <div class="card">
-    {% if not run_c.present %}
-      <p class="mb-0"><strong>Run C is in progress or not yet analysed.</strong></p>
-      <p class="muted mb-0">Four static and four MemoryOS microVMs run side by side with identical workloads. Its verdict will appear here once the rule written before the run has been applied to the recorder data by validation/firecracker_lab/analyze_paired_run.py and the results are committed under <code>{{ docs.run_c_path }}</code>.</p>
-    {% elif run_c.error %}
-      <p class="text-danger mb-0">{{ run_c.error }}</p>
+    {% if not result %}
+      <p class="mb-0">Stored results belong to lettered runs, whose hosts are named fc-&lt;letter&gt;-static and fc-&lt;letter&gt;-managed. These two hosts are not such a pair, so there is no stored result to show for them.</p>
+    {% elif not result.present %}
+      <p class="mb-0"><strong>{{ result.label }} is in progress or not yet analysed.</strong></p>
+      <p class="muted mb-0">Four static and four MemoryOS microVMs run side by side with identical workloads. Its verdict will appear here once the rule written before the run has been applied to the recorder data by validation/firecracker_lab/analyze_paired_run.py and the results are committed under <code>{{ result.doc_path }}</code>. Protocol: <a href="{{ result.writeup_url }}"><code>{{ result.writeup_path }}</code></a></p>
+    {% elif result.error %}
+      <p class="text-danger mb-0">{{ result.error }}</p>
     {% else %}
-      <dl class="stat-list">
-        <dt>Verdict</dt><dd>{{ run_c.verdict }}</dd>
-        <dt>Reduction in mean host memory, Phase 2 (1 minus MemoryOS mean over static mean; negative means MemoryOS used more)</dt><dd>{{ run_c.reduction_text }}{% if run_c.reduction is not None %} <span class="muted small">(stored value {{ run_c.reduction }})</span>{% endif %}</dd>
-        <dt>Phase 1 matched check, MemoryOS against static</dt><dd>{{ run_c.phase1_diff_text }}{% if run_c.phase1_ratio is not None %} <span class="muted small">(stored ratio {{ run_c.phase1_ratio }}; more than 5% either way makes the run invalid)</span>{% endif %}</dd>
-        {% if run_c.live_start_utc %}<dt>Go-live</dt><dd>{{ run_c.live_start_utc }}{% if run_c.live_minutes %}, {{ run_c.live_minutes }} minutes live{% endif %}</dd>{% endif %}
-      </dl>
-      {% if run_c.reasons %}
-        <ul class="small mt-2">{% for reason in run_c.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+      {% if result.meaning or result.reasons %}
+      <div class="callout {% if result.verdict == 'INVALID' %}callout-warn{% else %}callout-info{% endif %}" data-run-meaning>
+        {% if result.meaning %}<p class="mb-0">{{ result.meaning }}</p>{% endif %}
+        {% if result.reasons %}
+          <p class="small mb-0{% if result.meaning %} mt-1{% endif %}">Stored reasons:</p>
+          <ul class="small mb-0">{% for reason in result.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+        {% endif %}
+        <p class="small mb-0 mt-1">Write-up: <a href="{{ result.writeup_url }}"><code>{{ result.writeup_path }}</code></a> ({{ result.label }} section){% if result.summary_url %}; analysis summary: <a href="{{ result.summary_url }}"><code>{{ result.summary_path }}</code></a>{% endif %}</p>
+      </div>
       {% endif %}
+      <dl class="stat-list{% if result.meaning or result.reasons %} mt-2{% endif %}">
+        <dt>Verdict</dt><dd>{{ result.verdict }}</dd>
+        <dt>Reduction in mean host memory, Phase 2 (1 minus MemoryOS mean over static mean; negative means MemoryOS used more)</dt><dd>{{ result.reduction_text }}{% if result.reduction is not None %} <span class="muted small">(stored value {{ result.reduction }})</span>{% endif %}</dd>
+        <dt>Phase 1 matched check, MemoryOS against static</dt><dd>{{ result.phase1_diff_text }}{% if result.phase1_ratio is not None %} <span class="muted small">(stored ratio {{ result.phase1_ratio }}; more than 5% either way makes the run invalid)</span>{% endif %}</dd>
+        {% if result.live_start_utc %}<dt>Go-live</dt><dd>{{ result.live_start_utc }}{% if result.live_minutes %}, {{ result.live_minutes }} minutes live{% endif %}</dd>{% endif %}
+      </dl>
       <div class="table-wrap mt-2">
         <table class="table table-compact">
           <thead><tr><th>Group</th><th>Phase</th><th class="num">Guest OOM kills</th><th class="num">Killed workload steps</th></tr></thead>
           <tbody>
-            {% for row in run_c.kills %}
+            {% for row in result.kills %}
               <tr><td>{{ row.group }}</td><td>{{ row.phase }}</td><td class="num">{{ row.oom_kills }}</td><td class="num">{{ row.killed_steps }}</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
-      {% if run_c.chart %}
-        <img class="lab-figure mt-2" src="{% url 'fleet:lab:run_c_chart' %}" alt="Run C: host memory, guest memory in use and balloon size for both groups over the run">
+      {% if result.chart_is_served %}
+        <img class="lab-figure mt-2" src="{{ result.chart_url }}" alt="{{ result.label }}: host memory, guest memory in use and balloon size for both groups over the run">
+      {% elif result.chart_url %}
+        <p class="small mt-2 mb-0">Chart: <a href="{{ result.chart_url }}"><code>{{ result.doc_path }}paired-run.png</code></a></p>
       {% endif %}
-      <p class="legend-note">Shown exactly as stored in <code>{{ docs.run_c_path }}results.json</code>, written by <code>validation/firecracker_lab/analyze_paired_run.py</code>.</p>
+      <p class="legend-note">Shown exactly as stored in <code>{{ result.doc_path }}results.json</code>, written by <code>validation/firecracker_lab/analyze_paired_run.py</code>.</p>
+    {% endif %}
+    {% if other_results %}
+      <p class="small muted mt-2 mb-0">Stored results of other runs: {% for run in other_results %}<a href="{{ run.url }}#run-result">{{ run.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
     {% endif %}
   </div>
 </section>

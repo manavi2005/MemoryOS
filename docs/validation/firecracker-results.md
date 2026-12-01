@@ -291,6 +291,103 @@ memory fills inside the nested guests (about 1 to 4 MiB per second on 1 December
 which shape the demand both groups see. If time allows, a second run with the groups
 swapped (M on vm-0001 to vm-0004) checks for slot effects.
 
+### Run C results
+
+Recorded on 1 December 2026: first sample 08:10:03 UTC, go-live 08:38:41 UTC (the
+managed agent restarted live after "Balanced default" passed certification on
+`fc-c-managed`'s own 169 Phase 1 ticks, every gate passing), end of Phase 2 09:38:41
+UTC. 883 samples of all 8 microVMs, none dropped. Phase 1 lasted 28.6 minutes: the
+protocol required at least 15, and go-live waited for the controller build to pass
+its tests, not for anything in the data. Analysis:
+`analyze_paired_run.py`, as committed before the live phase; output in
+[firecracker/run-c/](firecracker/run-c/) ([summary.md](firecracker/run-c/summary.md),
+`results.json`, the chart below, the CSV, every agent log and serial log).
+
+**Verdict under the rule written before the run: INVALID.** In Phase 1, with both
+groups static, the MemoryOS group's mean host memory was 0.668 times the static
+group's (1,136 against 1,701 MiB), far outside the 5% the rule allows. The two groups
+were not matched before MemoryOS did anything, so this run cannot say whether
+MemoryOS saved memory. The raw Phase 2 numbers are reported below, but the 25% gap in
+them is not a result.
+
+| Measure | Static (vm-0001 to 0004) | MemoryOS (vm-0005 to 0008) |
+|---|---:|---:|
+| Phase 1 mean host memory (summed Firecracker RSS) | 1,701 MiB | 1,136 MiB |
+| Phase 2 mean host memory | 2,772 MiB | 2,079 MiB |
+| Phase 2 mean guest memory in use | 1,780 MiB | 1,715 MiB |
+| Phase 2 mean host memory above the in-use floor | 859 MiB | 240 MiB |
+| Phase 2 balloons held, mean | 0 | 523 MiB |
+| Guest OOM kills, killed workload steps (both phases) | 0, 0 | 0, 0 |
+| Lowest guest MemAvailable in Phase 2 (web, batch, sandbox, build) | 266, 149, 217, 241 MiB | 91, 3, 15, 89 MiB |
+| Extra major page faults in Phase 2 | 0 | 42 (batch), 13 (sandbox) |
+| Balloon direction reversals per VM in Phase 2 (60 min) | | 9 to 18 |
+| Lowest MemAvailable of the Linux VM, Phase 2 | 7,816 MiB (shared) | |
+
+![Run C: host memory, guest memory in use and balloons, both groups](firecracker/run-c/paired-run.png)
+
+**Why the groups were not matched.** In every pair, the static microVM's guest touched memory faster than its
+identical twin's from the first minutes, before any balloon moved. The first fill of
+each pair, the same step on both sides, took 616 against 992 s (web), 1,761 against
+3,041 s (batch), 593 against 969 s (sandbox) and 209 against 1,681 s (build). In
+Phase 1 the static web VM finished 12 workload steps against its twin's 3 (the batch
+pair was tied). The managed slots' guests also started their workloads later after
+boot (95 to 118 s against 74 to 88 s). The two groups differ only in their slots (vm-0001 to
+0004 against vm-0005 to 0008), so something about the slots made the second group's
+guests slower on this machine. A likely cause is how the Linux VM's virtual CPUs
+land on the Mac's performance and efficiency cores under nested virtualization, but
+the data cannot show that. Run D swaps the roles to cancel exactly this.
+
+**What the run does show, without a verdict.**
+
+- *The controller behaved as designed on real hardware.* At go-live the managed
+  guests had touched almost exactly what they were using, so there was nothing to
+  reclaim and the balloons stayed at 0 instead of squeezing them (Run B inflated to
+  2.7 GiB in its first 30 seconds). Balloons grew only when guests had touched memory
+  they no longer used. Direction reversals were 9 to 18 per VM in Phase 2, over 18 to 34 minutes of balloon
+  activity: per active minute, 3 to 6 times fewer than Run B's 24 to 43 per VM in 15
+  minutes. Churn was still real: vm-0007's target rose by 1,293 MiB and fell by 856
+  MiB in 34 minutes, on a 768 MiB VM.
+- *It returned touched memory that static never does.* About 54 minutes after boot
+  the managed guests' demand fell; over the next ten minutes their balloons grew from
+  160 to about 780 MiB and their host memory fell by about 500 MiB. The static
+  group's guests later dropped to about 1,000 MiB in use, and its host memory stayed
+  flat at its high-water mark, about 2,960 MiB. That flat line is the memory a static
+  Firecracker host keeps paying for.
+- *The agent's exit deflate ran on real Firecracker.* When the agent was stopped, it
+  set all four balloon targets to 0 and Firecracker accepted each call. The recorder
+  had already stopped, so the guests giving the memory back was not recorded.
+- *The squeeze was too tight at times.* Two managed guests fell to 3 and 15 MiB
+  available and took 42 and 13 extra major page faults, with no OOM kill. vm-0006's
+  free memory fell from 61 to 3 MiB over four minutes while its balloon target stayed
+  at 525 MiB; the controller gave memory back only when 3 to 4 MiB was left. The
+  guest kernel's own deflate-on-OOM was the last safety valve, so the zero kills do
+  not rest on the controller alone. The cap stops squeezing for no gain; it does not
+  make the controller quick enough to give memory back when an idle guest grows.
+- *The balloons slowed the managed guests.* Each managed guest stalled for 3 to 6
+  minutes (its once-every-10-seconds memory log went silent for 169 to 344 s) within
+  about two minutes of its balloon first moving; no static guest was ever silent for
+  more than 45 s. Steps that a guest had filled in seconds before its balloon moved
+  took many minutes after. Over Phase 2 every static guest caught up with its
+  schedule while every managed guest fell further behind: the static group finished
+  349 steps and the managed group 101. Part of that is the slot effect, but the
+  stalls line up with the balloons. On this nested-virtualization host, balloon
+  activity cost the managed guests much of their throughput; whether it does on bare
+  metal is untested.
+
+**An exploratory estimate, not part of the rule.** Static host memory follows a
+simple model: each VM's RSS is the highest guest in-use seen so far plus a fixed
+overhead. It reproduced Run A exactly, and in Run C it predicts the static group's
+Phase 2 mean within 0.4% (2,760 against 2,772 MiB). Applied to the MemoryOS group's
+own demand, it estimates that those guests would have cost the host about 2,365 MiB
+if left static; they cost 2,079 MiB, about 12% less. This is a model estimate, not a measurement, and it does not change the verdict. It
+is robust to how the overhead is estimated (12.0% with the mean, 12.7% leaving out
+the first 5 minutes) but it is uneven: about 4% before the managed guests' demand
+fell at 54 minutes and about 17% after, with more than half of it from vm-0006, the
+guest squeezed to 3 MiB, and it was shrinking at the end as returned pages were
+touched again. Most importantly, it is host memory saved on the demand the managed
+guests actually produced, and the balloons slowed them down. It is not the same
+work done with less memory.
+
 ## Run D: the same comparison with the groups swapped
 
 ### Protocol, written before Run D
@@ -299,12 +396,16 @@ Written on 1 December 2026 at about 09:10 UTC, during Run C's live phase, before
 D boots and before Run C's data is analysed. Why it exists: while Run C was running,
 it was already visible that its two groups were **not** matched in Phase 1. In every
 pair, the static microVM (slots 1 to 4) ran ahead of its identical managed twin
-(slots 5 to 8) before MemoryOS did anything: for example vm-0001 finished 74
-workload steps while vm-0005 finished 8, and at go-live the static group was backed by
+(slots 5 to 8) before MemoryOS did anything: for example vm-0001 finished 12 workload steps in Phase 1
+while vm-0005 finished 3, and at go-live the static group was backed by
 2,435 MiB against 1,824 MiB with every balloon at 0. Run C's own rule will most likely
 mark it invalid; that verdict will be reported as it falls. Run C's protocol named a
 swapped run as the check for slot effects. This is that run, with the rule for
 combining the two written now.
+
+*(Corrected on 1 December after an independent check: this paragraph first said vm-0001
+finished 74 steps against vm-0005's 8. Those counts were read during Run C's live
+phase, not in Phase 1; the Phase 1 counts are 12 and 3. The rule below is unchanged.)*
 
 **Design.** Identical to Run C (same machine, image, controller code, policy, phases
 and agents), except the roles are swapped: group M (MemoryOS) is vm-0001 to vm-0004
