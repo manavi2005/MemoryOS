@@ -290,3 +290,48 @@ virtualization, invented workload schedules (the memory they use is real), and s
 memory fills inside the nested guests (about 1 to 4 MiB per second on 1 December),
 which shape the demand both groups see. If time allows, a second run with the groups
 swapped (M on vm-0001 to vm-0004) checks for slot effects.
+
+## Run D: the same comparison with the groups swapped
+
+### Protocol, written before Run D
+
+Written on 1 December 2026 at about 09:10 UTC, during Run C's live phase, before Run
+D boots and before Run C's data is analysed. Why it exists: while Run C was running,
+it was already visible that its two groups were **not** matched in Phase 1. In every
+pair, the static microVM (slots 1 to 4) ran ahead of its identical managed twin
+(slots 5 to 8) before MemoryOS did anything: for example vm-0001 finished 74
+workload steps while vm-0005 finished 8, and at go-live the static group was backed by
+2,435 MiB against 1,824 MiB with every balloon at 0. Run C's own rule will most likely
+mark it invalid; that verdict will be reported as it falls. Run C's protocol named a
+swapped run as the check for slot effects. This is that run, with the rule for
+combining the two written now.
+
+**Design.** Identical to Run C (same machine, image, controller code, policy, phases
+and agents), except the roles are swapped: group M (MemoryOS) is vm-0001 to vm-0004
+and group S (static) is vm-0005 to vm-0008, on fresh Console hosts `fc-d-managed` and
+`fc-d-static`. Run D is analysed on its own with the same script and rule as Run C
+(`analyze_paired_run.py --static-vms vm-0005,vm-0006,vm-0007,vm-0008 --managed-vms
+vm-0001,vm-0002,vm-0003,vm-0004`).
+
+**Combining Runs C and D** (`validation/firecracker_lab/combine_crossover.py`).
+
+- r_C is mean summed Firecracker RSS of the managed group over Phase 2 divided by that
+  of the static group in Run C (sample means); r_D the same in Run D. The combined
+  ratio is R = sqrt(r_C x r_D) and the combined reduction is 1 - R. If the slots make
+  one group heavier by the same factor in both runs, that factor cancels.
+- *Validity:* (a) no OOM kill or killed workload step in either run's static group in
+  Phase 2; (b) the Phase 1 mismatch must follow the slots, not the group labels: the
+  Phase 1 ratios (managed over static) of the two runs must lie on opposite sides of 1,
+  or at least one must be within 5% of 1; if both are below 0.95 or both above 1.05,
+  the combined estimate is **invalid**; (c) each run's Phase 2 must have at least 55
+  minutes of samples.
+- *Verdict on the combined reduction,* same thresholds as before: **success** at 15% or
+  more with no OOM kill or killed step in either managed group; **partial** at 5% or
+  more otherwise; **failure** below 5%, or if either run's Linux VM fell below 256 MiB
+  available in Phase 2.
+- Reported alongside: each run's own verdict, the slot effect in Phase 1 and Phase 2,
+  balloons held, reversals, lowest guest MemAvailable and kills.
+
+**Limits.** The crossover cancels a slot effect only if it is stable from one boot to
+the next; the validity rule (b) is the check for that. Two runs of one machine are
+still two runs.
