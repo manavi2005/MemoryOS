@@ -1,0 +1,25 @@
+scenario,forecaster,label,fleets,points,pinball_q90,raw_coverage,calibrated_miss_rate,calibrated_mean_bound_frac,mean_realised_peak_frac,bound_vs_best_pct
+ai_sandboxes,quantile_model,Quantile GBM (trained),3,172560,0.00519,0.89778,0.019969,0.365852,0.244993,0.440216
+ai_sandboxes,last_value,Last value,3,172560,0.010139,0.332818,0.019725,0.364248,0.244993,0
+ai_sandboxes,rolling_max,Rolling max (12 ticks),3,172560,0.009441,0.800284,0.020357,0.389852,0.244993,7.029065
+ai_sandboxes,ewma,EWMA + 2 sd,3,172560,0.008084,0.902776,0.02027,0.388594,0.244993,6.683885
+web_mix,quantile_model,Quantile GBM (trained),3,172560,0.002953,0.900093,0.020201,0.419749,0.370641,0
+web_mix,last_value,Last value,3,172560,0.007479,0.395787,0.019899,0.42557,0.370641,1.386778
+web_mix,rolling_max,Rolling max (12 ticks),3,172560,0.004235,0.87179,0.020462,0.437382,0.370641,4.200877
+web_mix,ewma,EWMA + 2 sd,3,172560,0.003842,0.913381,0.020352,0.430829,0.370641,2.639497
+batch_heavy,quantile_model,Quantile GBM (trained),3,172560,0.003621,0.889627,0.019818,0.41163,0.359034,0
+batch_heavy,last_value,Last value,3,172560,0.013648,0.285402,0.0198,0.43553,0.359034,5.806212
+batch_heavy,rolling_max,Rolling max (12 ticks),3,172560,0.012372,0.669952,0.020404,0.482823,0.359034,17.295491
+batch_heavy,ewma,EWMA + 2 sd,3,172560,0.008075,0.884939,0.020247,0.467793,0.359034,13.644265
+mixed_fleet,quantile_model,Quantile GBM (trained),3,172560,0.003617,0.902811,0.020044,0.425834,0.361858,0
+mixed_fleet,last_value,Last value,3,172560,0.00974,0.356577,0.019673,0.438199,0.361858,2.903674
+mixed_fleet,rolling_max,Rolling max (12 ticks),3,172560,0.007343,0.83105,0.020369,0.464785,0.361858,9.147043
+mixed_fleet,ewma,EWMA + 2 sd,3,172560,0.006079,0.914018,0.020357,0.455929,0.361858,7.067263
+drifting,quantile_model,Quantile GBM (trained),3,172560,0.004438,0.745967,0.019174,0.580268,0.506011,0
+drifting,last_value,Last value,3,172560,0.010728,0.400724,0.020003,0.593675,0.506011,2.310532
+drifting,rolling_max,Rolling max (12 ticks),3,172560,0.006818,0.897213,0.020352,0.602444,0.506011,3.821645
+drifting,ewma,EWMA + 2 sd,3,172560,0.006432,0.931207,0.020276,0.596867,0.506011,2.860511
+overall,quantile_model,Quantile GBM (trained),15,862800,0.003964,0.867255,0.019841,0.440667,0.368508,0
+overall,last_value,Last value,15,862800,0.010347,0.354262,0.01982,0.451444,0.368508,2.445827
+overall,rolling_max,Rolling max (12 ticks),15,862800,0.008042,0.814058,0.020389,0.475457,0.368508,7.895008
+overall,ewma,EWMA + 2 sd,15,862800,0.006502,0.909264,0.020301,0.468002,0.368508,6.203285
