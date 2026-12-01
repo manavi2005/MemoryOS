@@ -603,3 +603,8 @@ and F test the fixed controller and count work as well as memory.
 faulting memory back in is unusually slow, so the work criterion is harsh on any
 balloon), invented workload schedules, and slot effects that may still differ between
 boots; the placebo check (b) is there to catch the last one.
+
+**Run E timing, fixed at boot.** First sample 13:35:18 UTC; go-live (after certifying
+and activating "Balanced default" on `fc-e-managed`) at 13:55:18 UTC, exactly 20
+minutes later; end of Phase 2 at 14:55:18 UTC. Static on vm-0001, 0003, 0005, 0007;
+MemoryOS on vm-0002, 0004, 0006, 0008.
