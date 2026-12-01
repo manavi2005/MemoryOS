@@ -635,8 +635,11 @@ committed before the run: [firecracker/run-e/](firecracker/run-e/) and
 INVALID.** The placebo check failed: in Phase 1, with both groups static, the
 MemoryOS group's mean host memory was 0.79 times the static group's (1,025 against
 1,294 MiB), outside the 0.90 to 1.10 the rule allows. Interleaving the slots did not
-balance the groups: in this run the second microVM of each identical pair (the even
-slots, which boot a few seconds after their twins) ran slower. So the run cannot say
+balance the groups: in this run the second microVM of each identical pair (the even slots) ran slower.
+Its Firecracker process started less than a second after its twin's, but guests
+booted more slowly the later they were launched, so each even VM started its workload
+10 to 31 seconds after its twin, and it then stayed slower throughout, which a short
+start offset alone does not explain (contention on the nested host is likely). So the run cannot say
 whether MemoryOS saves memory at equal work.
 
 | Measure | Static (vm-0001, 3, 5, 7) | MemoryOS (vm-0002, 4, 6, 8) |
@@ -650,7 +653,7 @@ whether MemoryOS saves memory at equal work.
 | Lowest guest MemAvailable in Phase 2 | 172 to 315 MiB | **122, 179, 139, 498 MiB** |
 | Guest OOM kills, killed steps | 0, 0 | 0, 0 |
 | Extra major page faults in Phase 2 | 0 | **0** |
-| Balloons held, Phase 2 mean | 0 | 627 MiB |
+| Balloons held, Phase 2 mean (total over the group) | 0 | 627 MiB |
 
 What the run does show, without a verdict:
 
@@ -667,13 +670,13 @@ What the run does show, without a verdict:
 - **The managed guests still stalled more in Phase 2** (1,800 s against 0), but they
   had also stalled more in Phase 1 (929 against 308 s), so this run cannot separate
   the balloon's cost from the slower VMs' own.
-- The agent's exit deflate ran again and set all four targets to 0. One agent report
-  hit a transient SQLite "database is locked" error at go-live and succeeded on retry.
+- The agent's exit deflate ran again and set all four targets to 0. Six agent reports (three per agent, over the whole run) hit a transient SQLite
+  "database is locked" error, and each succeeded on the next tick.
 
 **What this means.** The safety problem found in Runs C and D is fixed: with the
 floor, the controller kept every guest above 122 MiB free on real hardware. Whether
 MemoryOS saves host memory at equal work on Firecracker is still unproven, because
 three runs in a row could not produce two matched groups of identical microVMs on this
 nested-virtualization host. The next step is to find why identical microVMs run at
-different speeds here (boot order is the leading suspect), or to run on a host without
+different speeds here (launch order is a suspect, not a proven cause), or to run on a host without
 nested virtualization.
