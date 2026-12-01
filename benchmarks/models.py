@@ -32,6 +32,9 @@ class BenchmarkRun(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     error = models.TextField(blank=True)
     runtime_ms = models.PositiveIntegerField(null=True, blank=True)
+    ai_summary = models.JSONField(
+        default=dict, blank=True, help_text="Latest explanation: text, route, verified, model."
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -78,6 +81,9 @@ class BenchmarkResult(models.Model):
     oom_kills = models.PositiveIntegerField()
     squeeze_rate = models.FloatField(help_text="Fraction of VM-intervals below working set.")
     host_overflow_ticks = models.PositiveIntegerField()
+    emergency_deflates = models.PositiveIntegerField(
+        default=0, help_text="Times a guest pulled memory back from the balloon to avoid an OOM."
+    )
     forecast_miss_rate = models.FloatField(null=True, blank=True)
     slo_met = models.BooleanField()
     timeseries = models.JSONField(default=dict, blank=True)

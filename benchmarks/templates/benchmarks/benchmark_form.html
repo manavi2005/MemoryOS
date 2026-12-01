@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Run a benchmark{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'benchmarks:list' %}">Benchmarks</a> / New</div>
+<div class="page-header">
+  <div>
+    <h1>Run a benchmark</h1>
+    <p>Pick a workload and a host. The digital twin replays the same seeded demand under all five strategies, so the results differ only by policy.</p>
+  </div>
+</div>
+
+<div class="split">
+  <div class="card">
+    {% if not can_edit %}
+      <div class="callout callout-warn mb-0">
+        <strong>Read only</strong>
+        You are a viewer in this workspace, so you cannot start benchmarks. Ask an owner or operator.
+      </div>
+    {% endif %}
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="form-grid">
+        {% for field in form %}
+          <div class="field{% if field.name == 'name' %} field-wide{% endif %}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+      </div>
+      <div class="form-actions">
+        <a class="btn btn-ghost" href="{% url 'benchmarks:list' %}">Cancel</a>
+        <button class="btn btn-primary" type="submit" {% if not can_edit %}disabled{% endif %}>Run on the digital twin</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <h3 class="mt-0">What runs</h3>
+      <dl class="stat-list">
+        {% for key, label in strategies.items %}
+          <dt><span class="badge {% if key == 'memoryos' %}badge-accent{% endif %}">{% if key == 'memoryos' %}candidate{% else %}baseline{% endif %}</span></dt>
+          <dd>{{ label }}</dd>
+        {% endfor %}
+      </dl>
+    </div>
+    <div class="callout callout-info">
+      <strong>Simulation, not production</strong>
+      Numbers come from the MemoryOS digital twin. A 32 VM, 2 hour run takes a few seconds. If the host is too small for every VM's full allocation, it is enlarged so static allocation fits, and the results page says so.
+    </div>
+    <div class="callout">
+      <strong>The SLO</strong>
+      A strategy meets the SLO when it causes no OOM kills, never overflows the host, and keeps p99 latency within 5% of static allocation.
+    </div>
+  </div>
+</div>
+{% endblock %}
