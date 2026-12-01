@@ -8,6 +8,11 @@ The diagram is generated from the live models by
 
 Fourteen models in five apps. Each app owns one product feature.
 
+Every constraint and delete rule below is exercised by
+`python docs/data_model/validate_constraints.py`, which tries to break each one
+on a throwaway database and writes
+[constraint_validation.md](constraint_validation.md) (26 of 26 behave as designed).
+
 ## Tenancy: `accounts`
 
 | Model | What it represents | Why it exists |
