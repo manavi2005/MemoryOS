@@ -902,3 +902,15 @@ class CommittedRunsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MinPhase2MinutesOptionTests(unittest.TestCase):
+    def test_default_is_55_and_the_global_is_restored(self):
+        self.assertEqual(cc.MIN_PHASE2_MINUTES, 55)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "missing.json"
+            code = cc.main(["--rule", "ef", "--run-1", str(bad), "--run-2", str(bad),
+                                           "--out", tmp, "--min-phase2-minutes", "25"])
+            self.assertEqual(code, 1)
+        self.assertEqual(cc.MIN_PHASE2_MINUTES, 55)
+

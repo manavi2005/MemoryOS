@@ -1301,13 +1301,34 @@ def main(argv=None):
                         help="the second run's results.json, with the groups swapped (Run D under --rule cd, "
                              "Run F under --rule ef)")
     parser.add_argument("--out", required=True, help="folder for results.json and summary.md")
+    parser.add_argument("--min-phase2-minutes", type=float, default=55.0,
+                        help="validity (c) threshold in minutes (default 55, as written in both rules); a different "
+                             "value is recorded as an amendment in results.json and summary.md")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    global MIN_PHASE2_MINUTES
+    default_minutes = MIN_PHASE2_MINUTES
+    if not args.min_phase2_minutes > 0:
+        parser.error("--min-phase2-minutes must be above 0")
+    MIN_PHASE2_MINUTES = args.min_phase2_minutes
     try:
         results = run(args.run_1, args.run_2, args.out, rule=args.rule)
     except (OSError, ValueError) as err:
         log.error("%s", err)
         return 1
+    finally:
+        MIN_PHASE2_MINUTES = default_minutes
+    if args.min_phase2_minutes != default_minutes:
+        note = (
+            f"Amendment: validity (c) was applied with at least {args.min_phase2_minutes:g} minutes of Phase 2 "
+            f"samples instead of {default_minutes:g}, as recorded in the protocol before the run went live."
+        )
+        out = Path(args.out)
+        data = json.loads((out / "results.json").read_text())
+        data["amendment"] = {"min_phase2_minutes": args.min_phase2_minutes, "note": note}
+        (out / "results.json").write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
+        summary = (out / "summary.md").read_text()
+        (out / "summary.md").write_text(summary.rstrip("\n") + "\n\n## Amendment\n\n" + note + "\n")
     verdict = results["verdict"]
     print(f"verdict: {verdict['verdict']}")
     for reason in verdict["reasons"]:

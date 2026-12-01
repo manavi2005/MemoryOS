@@ -608,3 +608,16 @@ boots; the placebo check (b) is there to catch the last one.
 and activating "Balanced default" on `fc-e-managed`) at 13:55:18 UTC, exactly 20
 minutes later; end of Phase 2 at 14:55:18 UTC. Static on vm-0001, 0003, 0005, 0007;
 MemoryOS on vm-0002, 0004, 0006, 0008.
+
+**Amendment, written at 13:37 UTC, before Run E's go-live and before any of its data
+was looked at.** A hard deadline (all work finished by 14:55 UTC) leaves no time for
+Run F or for a 60-minute Phase 2. So: Run F is cancelled; Run E's Phase 2 is 30
+minutes (go-live 13:55:18 UTC, end 14:25:18 UTC); and Run E is judged alone by the
+same rule, which with one run reads r = r_E, w = w_E and P = p_E (computed by
+`combine_crossover.py --rule ef` with Run E given as both runs), with validity (c) at
+25 minutes of Phase 2 samples (`--min-phase2-minutes 25`). Every threshold is
+unchanged. Run E's interleaved layout puts one microVM of every adjacent pair of
+slots in each group, so the slot effect of Runs C and D falls on both groups; the
+placebo check (b) on Run E's own Phase 1 is what tests that. Without Run F, nothing
+cancels a slot effect that the interleaving leaves behind, and 30 minutes is half the
+planned window; both are limits of this result.
