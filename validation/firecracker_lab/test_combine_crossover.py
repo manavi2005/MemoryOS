@@ -12,6 +12,8 @@ import io
 import json
 import logging
 import math
+import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -72,10 +74,10 @@ class CrossoverTest(unittest.TestCase):
         tapr.write_csv(path, self.row_maker(run, **kwargs), range(tapr.T0, end or END + 300, STEP))
         return path
 
-    def results(self, run, end=None, groups=None, **kwargs):
+    def results(self, run, end=None, groups=None, serial_logs=None, **kwargs):
         """One run's results.json as analyze_paired_run.py writes it, parsed back."""
         path = self.write_run_csv(run, end=end, **kwargs)
-        results, _ = apr.analyze(apr.load_rows(path), LIVE, 60, **(groups or GROUPS[run]))
+        results, _ = apr.analyze(apr.load_rows(path), LIVE, 60, serial_logs=serial_logs, **(groups or GROUPS[run]))
         return json.loads(json.dumps(apr.clean_for_json(results)))
 
     def combine(self, c=None, d=None):
@@ -401,6 +403,501 @@ class OutputTests(CrossoverTest):
         for paragraph in cc.RULE:
             self.assertNotIn("\u2014", paragraph)
         self.assertNotIn("\u2014", Path(cc.__file__).read_text())
+        self.assertNotIn("\u2014", cc.RULE_EF)
+
+    def test_run_aliases_give_the_same_output(self):
+        run_c = self.write_results("C", managed2=900)
+        run_d = self.write_results("D", managed2=625)
+        outputs = []
+        for flags in (("--run-c", "--run-d"), ("--run-1", "--run-2")):
+            out = self.dir / flags[0].lstrip("-")
+            args = [flags[0], str(run_c), flags[1], str(run_d), "--out", str(out)]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cc.main(args), 0)
+            outputs.append(((out / "results.json").read_text(), (out / "summary.md").read_text()))
+        self.assertEqual(outputs[0], outputs[1])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cc.main(["--rule", "xy", "--run-1", str(run_c), "--run-2", str(run_d), "--out", str(self.dir / "x")])
+        with self.assertRaises(ValueError):
+            cc.run(run_c, run_d, self.dir / "y", rule="xy")
+
+    def test_cd_work_section_is_new_and_outside_the_verdict(self):
+        logs_c = work_logs(GROUPS["C"], static_steps=50, managed_steps=20)
+        logs_d = work_logs(GROUPS["D"], static_steps=50, managed_steps=10)
+        r = cc.combine(self.results("C", serial_logs=logs_c), self.results("D", serial_logs=logs_d))
+        plain = cc.combine(self.results("C"), self.results("D"))
+        self.assertEqual(r["verdict"], plain["verdict"])  # work is not part of the cd rule
+        steps = r["work"]["ratios_managed_over_static"]["phase2"]["steps"]
+        self.assertAlmostEqual(steps["C"], 0.4)
+        self.assertAlmostEqual(steps["D"], 0.2)
+        self.assertAlmostEqual(steps["combined"], math.sqrt(0.08))
+        self.assertIsNone(plain["work"]["ratios_managed_over_static"]["phase2"]["steps"]["combined"])
+        summary = cc.render_summary(r)
+        self.assertIn("## Work done (not part of this rule's verdict)", summary)
+        self.assertIn("| Steps finished, Phase 2, S / M | 200 / 80 | 200 / 40 |  |", summary)
+        self.assertIn("| Steps finished ratio, Phase 2 | 0.4000 | 0.2000 | 0.2828 |", summary)
+        self.assertLess(summary.index("## Work done"), summary.index("## Warnings"))
+
+
+# ---------------------------------------------------------------- --rule ef
+
+# Guest uptimes: Phase 2 is [1200, 4800) here (LIVE = T0 + 20 min).
+P2_START = LIVE - tapr.T0
+
+
+def guest_log(vm, phase1_steps, phase2_steps, mib, stall_at=None):
+    """A serial log with 60 s steps: phase1_steps finish before go-live, phase2_steps after it.
+
+    Every step uses `mib`; meminfo lines come every 10 s, with 120 s of silence from stall_at if given.
+    """
+    lines = [tapr.workload(vm, 30, "start seed=11 total_mib=983 plan=0 start_uptime_s=30.00")]
+    planned = 0
+    for index in range(phase1_steps):
+        lines.append(tapr.step_line(vm, P2_START - 600 + index, planned, 60, mib))
+        planned += 60
+    for index in range(phase2_steps):
+        lines.append(tapr.step_line(vm, P2_START + 60 * index + 30, planned, 60, mib))
+        planned += 60
+    for t in range(40, 5000, 10):
+        if stall_at is not None and stall_at < t < stall_at + 120:
+            continue
+        lines.append(tapr.meminfo_line(vm, t, 300))
+    return "\n".join(lines) + "\n"
+
+
+def work_logs(groups, static_steps, managed_steps, static_mib=100, managed_mib=100, phase1_steps=5,
+              managed_phase1_steps=None, stall_at=None):
+    """{vm: (path, text)} for one run.
+
+    Every static VM finishes static_steps in Phase 2 and every managed VM managed_steps.
+    """
+    logs = {}
+    for vm in groups["static_vms"]:
+        logs[vm] = (f"{vm}.log", guest_log(vm, phase1_steps, static_steps, static_mib))
+    for vm in groups["managed_vms"]:
+        first = phase1_steps if managed_phase1_steps is None else managed_phase1_steps
+        logs[vm] = (f"{vm}.log", guest_log(vm, first, managed_steps, managed_mib, stall_at))
+    return logs
+
+
+# Run E and Run F use Run C's and Run D's layouts: the groups swap between the slot blocks.
+RUNS_EF = cc.RUNS_EF
+EF_LAYOUT = {"E": "C", "F": "D"}
+EF_GROUPS = {run: GROUPS[layout] for run, layout in EF_LAYOUT.items()}
+MEMORY_OK = {"mib": 200.0, "vm": "vm-0005", "vms_without_reading": []}
+
+
+def decide_ef(r_e=0.8, r_f=0.8, w_e=1.0, w_f=1.0, p_e=1.0, p_f=1.0, static_kills=None, managed_kills=None,
+              covered=None, static_progress=None, managed_lowest=None, host=None):
+    """combine_crossover.decide_verdict_ef with every check passing unless a value says otherwise."""
+    return cc.decide_verdict_ef(
+        {"r_E": r_e, "r_F": r_f, "w_E": w_e, "w_F": w_f, "p_E": p_e, "p_F": p_f},
+        static_kills or {"E": (0, 0), "F": (0, 0)},
+        managed_kills or {"E": (0, 0), "F": (0, 0)},
+        covered or {"E": 59.0, "F": 59.0},
+        static_progress or {"E": 12000.0, "F": 12000.0},
+        managed_lowest or {"E": MEMORY_OK, "F": MEMORY_OK},
+        host or {"E": 4000.0, "F": 4000.0},
+    )
+
+
+def lowest(mib, vm="vm-0006"):
+    return {"E": {"mib": mib, "vm": vm, "vms_without_reading": []}, "F": MEMORY_OK}
+
+
+class RuleEfVerdictTests(unittest.TestCase):
+    def test_rule_text_is_verbatim(self):
+        self.assertEqual(
+            cc.RULE_EF,
+            "MEMORY: r_E and r_F are the managed/static ratios of mean summed Firecracker RSS over Phase 2 (sample "
+            "means); R_mem = sqrt(r_E x r_F); reduction = 1 - R_mem. WORK: w_E and w_F are the managed/static ratios "
+            "of schedule progress over Phase 2; R_work = sqrt(w_E x w_F). PLACEBO: P = sqrt(p_E x p_F) where p are "
+            "the Phase 1 managed/static ratios of mean summed Firecracker RSS. VALIDITY: (a) no OOM kill or killed "
+            "workload step in either static group in Phase 2; (b) 0.90 <= P <= 1.10; (c) both Phase 2 windows have "
+            "at least 55 minutes of samples; (d) both static groups made schedule progress in Phase 2. VERDICT: "
+            "SUCCESS if reduction >= 0.15 and R_work >= 0.90 and no managed guest had an OOM kill or killed step in "
+            "Phase 2 and no managed guest's MemAvailable fell below 32 MiB in Phase 2 and the Linux VM stayed at or "
+            "above 256 MiB available; PARTIAL if not SUCCESS and reduction >= 0.05 and R_work >= 0.75 and the Linux "
+            "VM stayed at or above 256 MiB; FAILURE otherwise. If invalid, still report every number.",
+        )
+
+    def test_reduction_boundaries(self):
+        self.assertEqual(decide_ef(r_e=0.85, r_f=0.85)[0], "SUCCESS")  # exactly 15%
+        self.assertEqual(decide_ef(r_e=0.851, r_f=0.851)[0], "PARTIAL")
+        self.assertEqual(decide_ef(r_e=0.95, r_f=0.95)[0], "PARTIAL")  # exactly 5%
+        verdict, reasons, _ = decide_ef(r_e=0.951, r_f=0.951)
+        self.assertEqual(verdict, "FAILURE")
+        self.assertEqual(reasons, ["The reduction was 4.9%, below 5%."])
+        self.assertEqual(decide_ef(r_e=0.68, r_f=1.0625)[0], "SUCCESS")  # sqrt(0.7225) = 0.85
+
+    def test_work_boundaries(self):
+        self.assertEqual(decide_ef(w_e=0.9, w_f=0.9)[0], "SUCCESS")
+        verdict, reasons, _ = decide_ef(w_e=0.899, w_f=0.899)
+        self.assertEqual(verdict, "PARTIAL")
+        self.assertIn("R_work was 0.8990, below 0.90", reasons[0])
+        self.assertEqual(decide_ef(w_e=0.81, w_f=1.0)[0], "SUCCESS")  # sqrt(0.81) = 0.9
+        self.assertEqual(decide_ef(w_e=0.75, w_f=0.75)[0], "PARTIAL")
+        verdict, reasons, _ = decide_ef(w_e=0.749, w_f=0.749)
+        self.assertEqual(verdict, "FAILURE")
+        self.assertEqual(reasons, ["R_work was 0.7490, below 0.75."])
+        self.assertEqual(decide_ef(w_e=0.0, w_f=1.0)[0], "FAILURE")  # a managed group that got nothing done
+
+    def test_placebo_boundaries(self):
+        self.assertEqual(decide_ef(p_e=0.9, p_f=0.9)[0], "SUCCESS")
+        self.assertEqual(decide_ef(p_e=0.81, p_f=1.0)[0], "SUCCESS")  # P = 0.9
+        self.assertEqual(decide_ef(p_e=1.1, p_f=1.1)[0], "SUCCESS")
+        self.assertEqual(decide_ef(p_e=1.21, p_f=1.0)[0], "SUCCESS")  # P = 1.1
+        for p in (0.8999, 1.1001):
+            verdict, reasons, validity = decide_ef(p_e=p, p_f=p)
+            self.assertEqual(verdict, "INVALID")
+            self.assertFalse(validity["b_placebo_within_band"])
+            self.assertIn("outside 0.90 to 1.10", reasons[0])
+        # Opposite sides of 1 are not enough on their own, unlike the cd rule.
+        self.assertEqual(decide_ef(p_e=0.6679, p_f=1.2843)[0], "SUCCESS")  # P = 0.9261
+        self.assertEqual(decide_ef(p_e=0.6, p_f=1.2)[0], "INVALID")  # P = 0.8485
+
+    def test_managed_memavailable_boundary(self):
+        self.assertEqual(decide_ef(managed_lowest=lowest(32.0))[0], "SUCCESS")
+        verdict, reasons, _ = decide_ef(managed_lowest=lowest(31.0))
+        self.assertEqual(verdict, "PARTIAL")
+        self.assertEqual(reasons, ["Run E's managed guest vm-0006 went down to 31 MiB MemAvailable in Phase 2, below "
+                                   "32 MiB."])
+        unknown = {"E": {"mib": 200.0, "vm": "vm-0005", "vms_without_reading": ["vm-0007"]}, "F": MEMORY_OK}
+        verdict, reasons, _ = decide_ef(managed_lowest=unknown)
+        self.assertEqual(verdict, "PARTIAL")
+        self.assertIn("lacks a Phase 2 MemAvailable reading for vm-0007", reasons[0])
+
+    def test_host_boundary(self):
+        self.assertEqual(decide_ef(host={"E": 256.0, "F": 4000.0})[0], "SUCCESS")
+        verdict, reasons, _ = decide_ef(host={"E": 4000.0, "F": 255.0})
+        self.assertEqual(verdict, "FAILURE")
+        self.assertEqual(reasons, ["Run F's Linux VM host_available_mib fell to 255 MiB in Phase 2 (the limit is 256 "
+                                   "MiB)."])
+        verdict, reasons, _ = decide_ef(host={"E": None, "F": 4000.0})
+        self.assertEqual(verdict, "FAILURE")
+        self.assertIn("could not be made", reasons[0])
+
+    def test_managed_kills_cap_at_partial(self):
+        verdict, reasons, _ = decide_ef(managed_kills={"E": (0, 2), "F": (0, 0)})
+        self.assertEqual(verdict, "PARTIAL")
+        self.assertEqual(reasons, ["Run E's managed group had 0 guest OOM kills and 2 killed steps in Phase 2."])
+        self.assertEqual(decide_ef(managed_kills={"E": (None, None), "F": (0, 0)})[0], "PARTIAL")
+
+    def test_failure_lists_the_other_misses_too(self):
+        verdict, reasons, _ = decide_ef(r_e=0.97, r_f=0.97, w_e=0.8, w_f=0.8, managed_lowest=lowest(3.0))
+        self.assertEqual(verdict, "FAILURE")
+        self.assertEqual(reasons[0], "The reduction was 3.0%, below 5%.")
+        self.assertIn("R_work was 0.8000, below 0.90", reasons[1])
+        self.assertIn("went down to 3 MiB", reasons[2])
+        self.assertEqual(len(reasons), 3)  # "below 15%" is not repeated
+
+    def test_invalid_conditions(self):
+        verdict, reasons, validity = decide_ef(static_kills={"E": (1, 0), "F": (0, 0)})
+        self.assertEqual((verdict, validity["a_static_groups_unbroken"]), ("INVALID", False))
+        self.assertIn("Run E's static group had 1 guest OOM kills", reasons[0])
+        verdict, reasons, validity = decide_ef(covered={"E": 59.0, "F": 54.9})
+        self.assertEqual((verdict, validity["c_phase2_complete"]), ("INVALID", False))
+        self.assertEqual(decide_ef(covered={"E": 55.0, "F": 59.0})[0], "SUCCESS")
+        verdict, reasons, validity = decide_ef(w_f=None, static_progress={"E": 12000.0, "F": 0.0})
+        self.assertEqual((verdict, validity["d_static_progress"]), ("INVALID", False))
+        self.assertFalse(validity["ratios_computable"])
+        self.assertEqual(len(reasons), 2)
+        self.assertIn("w_F cannot be computed", reasons[0])
+        self.assertEqual(reasons[1], "Run F's static group made no schedule progress in Phase 2 (validity d).")
+        verdict, _, validity = decide_ef(static_progress={"E": None, "F": 12000.0})
+        self.assertEqual((verdict, validity["d_static_progress"]), ("INVALID", None))
+        verdict, reasons, validity = decide_ef(r_e=None)
+        self.assertEqual(verdict, "INVALID")
+        self.assertIn("r_E cannot be computed", reasons[0])
+        verdict, _, validity = decide_ef(p_e=None)
+        self.assertEqual((verdict, validity["b_placebo_within_band"]), ("INVALID", None))
+
+    def test_every_failed_check_is_listed(self):
+        verdict, reasons, validity = decide_ef(
+            p_e=0.5, p_f=0.5, static_kills={"E": (0, 1), "F": (0, 0)}, covered={"E": 10.0, "F": 59.0},
+            static_progress={"E": 12000.0, "F": 0.0},
+        )
+        self.assertEqual(verdict, "INVALID")
+        self.assertEqual(len(reasons), 4)  # (a), (b), (c) and (d)
+        self.assertFalse(validity["valid"])
+        self.assertTrue(validity["ratios_computable"])
+        self.assertTrue(all(validity[key] is False for key in (
+            "a_static_groups_unbroken", "b_placebo_within_band", "c_phase2_complete", "d_static_progress")))
+
+    def test_labels_name_the_runs_in_the_reasons(self):
+        labels = {"E": "Run E2", "F": "Run F2"}
+        _, reasons, _ = cc.decide_verdict_ef(
+            {"r_E": 0.8, "r_F": 0.8, "w_E": 1.0, "w_F": 1.0, "p_E": 1.0, "p_F": 1.0},
+            {"E": (0, 0), "F": (0, 0)}, {"E": (0, 0), "F": (0, 0)}, {"E": 59.0, "F": 59.0},
+            {"E": 1.0, "F": 1.0}, {"E": MEMORY_OK, "F": MEMORY_OK}, {"E": 100.0, "F": 4000.0}, labels,
+        )
+        self.assertTrue(reasons[0].startswith("Run E2's Linux VM"))
+
+    def test_geometric_mean(self):
+        self.assertEqual(cc.geometric_mean(0.0, 0.9), 0.0)
+        self.assertAlmostEqual(cc.geometric_mean(0.81, 1.0), 0.9)
+        self.assertIsNone(cc.geometric_mean(None, 0.9))
+        self.assertIsNone(cc.geometric_mean(-0.1, 0.9))
+
+
+class RuleEfCombineTests(CrossoverTest):
+    def ef_results(self, run, name=None, logs=None, **kwargs):
+        data = self.results(EF_LAYOUT[run], serial_logs=logs, **kwargs)
+        if name is not None:
+            data["inputs"]["run_name"] = name
+        return data
+
+    def test_hand_computed_numbers(self):
+        # Run E: managed 1080 then 900 per VM against 1000 (p_E = 1.08, r_E = 0.9); managed guests finish 45 of
+        # the static guests' 50 steps (w_E = 0.9), filling 50 MiB a step against 100 (MiB ratio 0.45).
+        # Run F: 750 then 625 (p_F = 0.75, r_F = 0.625); 40 of 50 steps (w_F = 0.8), MiB ratio 0.4.
+        # R_mem = sqrt(0.5625) = 0.75, reduction 25%; R_work = sqrt(0.72); P = sqrt(0.81) = 0.9.
+        e = self.ef_results("E", "Run E", work_logs(EF_GROUPS["E"], 50, 45, managed_mib=50, stall_at=2000),
+                            managed1=1080, managed2=900)
+        f = self.ef_results("F", "Run F", work_logs(EF_GROUPS["F"], 50, 40, managed_mib=50),
+                            managed1=750, managed2=625)
+        r = cc.combine(e, f, rule="ef")
+        v = r["verdict"]
+        self.assertAlmostEqual(r["ratios"]["r_E"], 0.9)
+        self.assertAlmostEqual(r["ratios"]["r_F"], 0.625)
+        self.assertAlmostEqual(r["ratios"]["w_E"], 0.9)
+        self.assertAlmostEqual(r["ratios"]["w_F"], 0.8)
+        self.assertAlmostEqual(r["ratios"]["p_E"], 1.08)
+        self.assertAlmostEqual(r["ratios"]["p_F"], 0.75)
+        self.assertAlmostEqual(v["R_mem"], 0.75)
+        self.assertAlmostEqual(v["reduction"], 0.25)
+        self.assertAlmostEqual(v["R_work"], math.sqrt(0.72))
+        self.assertAlmostEqual(v["P"], 0.9)
+        self.assertTrue(v["valid"])
+        self.assertEqual(v["verdict"], "PARTIAL")  # R_work 0.849 is below 0.90
+        self.assertIn("R_work was 0.8485, below 0.90", v["reasons"][0])
+        self.assertEqual(v["rule"], cc.RULE_EF)
+        along = r["alongside"]
+        self.assertAlmostEqual(along["placebo_adjusted_memory_ratio"], 0.75 / 0.9)
+        self.assertAlmostEqual(along["placebo_adjusted_reduction"], 1 - 0.75 / 0.9)
+        self.assertAlmostEqual(along["steps_ratio"]["combined"], math.sqrt(0.72))
+        self.assertAlmostEqual(along["mib_filled_ratio"]["E"], 0.45)
+        self.assertAlmostEqual(along["mib_filled_ratio"]["F"], 0.4)
+        self.assertAlmostEqual(along["mib_filled_ratio"]["combined"], math.sqrt(0.18))
+        # 120 s of silence from 2000: the gap is 2000 to 2120, so 110 s per managed VM in Run E.
+        self.assertEqual(along["stall_s_phase2"]["E"], {"static": 0, "managed": 440})
+        self.assertEqual(along["stall_s_phase2"]["F"], {"static": 0, "managed": 0})
+        self.assertEqual(along["lowest_managed_available_mib_phase2"]["E"]["mib"], 700)
+        self.assertEqual(r["labels"], {"E": "Run E", "F": "Run F"})
+        self.assertEqual(r["warnings"], [])
+        self.assertEqual(r["runs"]["E"]["own_verdict"], "INVALID")  # its own Phase 1 match fails, as stored
+
+    def test_mirrored_crossover(self):
+        # Run F is Run E with every VM's rows and log moved to its twin slot: every ratio repeats.
+        logs = work_logs(EF_GROUPS["E"], 50, 30, managed_mib=40)
+        e = self.ef_results("E", "Run E", logs, managed2=820)
+        twin = {**dict(zip(apr.STATIC_VMS, apr.MANAGED_VMS)), **dict(zip(apr.MANAGED_VMS, apr.STATIC_VMS))}
+        path = self.dir / "run-F.csv"
+        tapr.write_csv(path, tapr.mirrored(self.row_maker("C", managed2=820)), range(tapr.T0, END + 300, STEP))
+        mirrored_logs = {twin[vm]: entry for vm, entry in logs.items()}
+        f, _ = apr.analyze(apr.load_rows(path), LIVE, 60, serial_logs=mirrored_logs, **EF_GROUPS["F"])
+        f = json.loads(json.dumps(apr.clean_for_json(f)))
+        f["inputs"]["run_name"] = "Run F"
+        r = cc.combine(e, f, rule="ef")
+        self.assertAlmostEqual(r["ratios"]["r_E"], 0.82)
+        self.assertAlmostEqual(r["ratios"]["r_F"], 0.82)
+        self.assertAlmostEqual(r["verdict"]["R_mem"], 0.82)
+        self.assertAlmostEqual(r["verdict"]["R_work"], 0.6)
+        self.assertAlmostEqual(r["verdict"]["P"], 1.0)
+        self.assertAlmostEqual(r["alongside"]["mib_filled_ratio"]["combined"], 0.6 * 0.4)
+        self.assertEqual(r["runs"]["E"]["work"], r["runs"]["F"]["work"])
+        self.assertEqual(r["verdict"]["verdict"], "FAILURE")  # R_work 0.6 is below 0.75
+        self.assertEqual(r["warnings"], [])
+
+    def test_success_and_invalid_end_to_end(self):
+        logs = {run: work_logs(EF_GROUPS[run], 50, 48) for run in RUNS_EF}
+        r = cc.combine(self.ef_results("E", "Run E", logs["E"], managed2=800),
+                       self.ef_results("F", "Run F", logs["F"], managed2=800), rule="ef")
+        self.assertEqual(r["verdict"]["verdict"], "SUCCESS")
+        self.assertAlmostEqual(r["verdict"]["R_work"], 0.96)
+
+        def static_oom(t, vm, row):  # vm-0006 is static in Run F
+            if vm == "vm-0006" and t >= LIVE + 600:
+                row["oom_kill_total"] = 1
+
+        r = cc.combine(self.ef_results("E", "Run E", logs["E"], managed2=800),
+                       self.ef_results("F", "Run F", logs["F"], managed2=800, change=static_oom), rule="ef")
+        self.assertEqual(r["verdict"]["verdict"], "INVALID")
+        self.assertIn("Run F's static group had 1 guest OOM kills", r["verdict"]["reasons"][0])
+        # Every number is still reported.
+        self.assertAlmostEqual(r["verdict"]["reduction"], 0.2)
+        self.assertAlmostEqual(r["verdict"]["R_work"], 0.96)
+        self.assertAlmostEqual(r["verdict"]["P"], 1.0)
+        self.assertAlmostEqual(r["alongside"]["steps_ratio"]["combined"], 0.96)
+
+    def test_without_serial_logs_it_is_invalid(self):
+        r = cc.combine(self.ef_results("E", "Run E", managed2=800), self.ef_results("F", "Run F", managed2=800),
+                       rule="ef")
+        self.assertEqual(r["verdict"]["verdict"], "INVALID")
+        self.assertIsNone(r["verdict"]["R_work"])
+        self.assertIsNone(r["verdict"]["validity"]["d_static_progress"])
+        self.assertAlmostEqual(r["verdict"]["reduction"], 0.2)
+
+    def test_managed_memavailable_from_every_row(self):
+        def dip(t, vm, row):  # vm-0002 is managed in Run F; its row dips while vm-0005's row is missing
+            if vm == "vm-0002" and t == LIVE + 600:
+                row["guest_available_mib"] = 20
+
+        logs = {run: work_logs(EF_GROUPS[run], 50, 48) for run in RUNS_EF}
+        e = self.ef_results("E", "Run E", logs["E"], managed2=800)
+        path = self.write_run_csv("D", managed2=800, change=dip)
+        rows = [row for row in apr.load_rows(path) if not (row["vm"] == "vm-0005" and row["epoch"] == LIVE + 600)]
+        f, _ = apr.analyze(rows, LIVE, 60, serial_logs=logs["F"], **EF_GROUPS["F"])
+        f = json.loads(json.dumps(apr.clean_for_json(f)))
+        f["inputs"]["run_name"] = "Run F"
+        r = cc.combine(e, f, rule="ef")
+        self.assertEqual(r["runs"]["F"]["lowest_guest_available_mib_phase2"]["managed"]["mib"], 700)
+        self.assertEqual(r["alongside"]["lowest_managed_available_mib_phase2"]["F"]["mib"], 20)
+        self.assertEqual(r["verdict"]["verdict"], "PARTIAL")
+        self.assertIn("vm-0002 went down to 20 MiB", r["verdict"]["reasons"][0])
+
+    def test_labels(self):
+        logs = {run: work_logs(EF_GROUPS[run], 50, 48) for run in RUNS_EF}
+        r = cc.combine(self.ef_results("E", None, logs["E"]), self.ef_results("F", "Run F", logs["F"]), rule="ef")
+        self.assertEqual(r["labels"], {"E": "Run 1", "F": "Run F"})
+        self.assertIn("Run 1's results.json has no run_name, so it is labelled by its position.", r["warnings"])
+        r = cc.combine(self.ef_results("E", "Run X", logs["E"]), self.ef_results("F", "Run X", logs["F"]), rule="ef")
+        self.assertEqual(r["labels"], {"E": "Run X (1)", "F": "Run X (2)"})
+
+    def test_main_writes_the_ef_results_and_summary(self):
+        paths = {}
+        for run, managed2, managed_steps in (("E", 800, 48), ("F", 780, 45)):
+            data = self.ef_results(run, f"Run {run}", work_logs(EF_GROUPS[run], 50, managed_steps),
+                                   managed2=managed2)
+            paths[run] = self.dir / f"run-{run.lower()}.json"
+            paths[run].write_text(json.dumps(data))
+        out = self.dir / "ef"
+        (out).mkdir()
+        (out / cc.CHECKS_FILE).write_text(json.dumps({"work_steps_ratio": 0.287}))  # only the cd rule quotes it
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(cc.main(["--rule", "ef", "--run-1", str(paths["E"]), "--run-2", str(paths["F"]),
+                                      "--out", str(out)]), 0)
+        self.assertIn("verdict: SUCCESS", printed.getvalue())
+        results = json.loads((out / "results.json").read_text())
+        self.assertEqual(results["rule_name"], "ef")
+        self.assertEqual(results["verdict"]["rule"], cc.RULE_EF)
+        self.assertEqual(results["verdict"]["applied_order"], list(cc.APPLIED_ORDER_EF))
+        self.assertEqual(results["inputs"], {"run_e": str(paths["E"]), "run_f": str(paths["F"])})
+        self.assertAlmostEqual(results["verdict"]["R_work"], math.sqrt(0.96 * 0.9))
+        summary = (out / "summary.md").read_text()
+        self.assertTrue(summary.startswith("# Run E and Run F combined: crossover analysis (rule ef)\n"))
+        self.assertIn(f"\n> {cc.RULE_EF}\n", summary)
+        self.assertIn("Verdict: **SUCCESS**", summary)
+        self.assertIn("| Placebo-adjusted memory ratio R_mem / P |  |  | 0.7899 (reduction 21.0%) |", summary)
+        self.assertIn("| Steps finished ratio, Phase 2 | 0.9600 | 0.9000 | 0.9295 |", summary)
+        self.assertIn("|  | Run E | Run F |", summary)
+        self.assertIn("Run F's own verdict reasons:", summary)
+        self.assertNotIn("independent-checks.json", summary)
+        self.assertNotIn("\u2014", summary)
+
+
+# ---------------------------------------------------------------- the committed Runs C and D
+
+REPO = Path(__file__).resolve().parents[2]
+COMMITTED = REPO / "docs" / "validation" / "firecracker"
+
+
+@contextlib.contextmanager
+def working_directory(path):
+    previous = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
+
+
+def contained(old, new, where="$"):
+    """Where `old` is not inside `new`: new keys are allowed, nothing may change or go."""
+    if isinstance(old, dict):
+        if not isinstance(new, dict):
+            return [where]
+        return [p for key in old for p in (contained(old[key], new[key], f"{where}.{key}") if key in new
+                                           else [f"{where}.{key} removed"])]
+    if isinstance(old, list):
+        if not isinstance(new, list) or len(old) != len(new):
+            return [where]
+        return [p for i, (a, b) in enumerate(zip(old, new)) for p in contained(a, b, f"{where}[{i}]")]
+    return [] if old == new and type(old) is type(new) else [f"{where}: {old!r} -> {new!r}"]
+
+
+def without_section(text, heading):
+    """The text with the section that starts at `heading` cut out, up to the next '## ' heading."""
+    lines = text.split("\n")
+    start = lines.index(heading)
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("## "))
+    return "\n".join(lines[:start - 1] + lines[end - 1:])
+
+
+@unittest.skipUnless((COMMITTED / "run-c" / "run-c.csv").is_file(), "the committed Runs C and D are not here")
+class CommittedRunsTests(unittest.TestCase):
+    """Runs C and D and their crossover regenerate as committed, apart from new keys and the new work sections."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.out = Path(cls._tmp.name) / "docs" / "validation" / "firecracker"
+        fc = Path("docs/validation/firecracker")
+        with working_directory(REPO):  # the committed files record their inputs relative to the repository
+            for name, live, groups, run_name in (
+                ("c", "2026-12-01T08:38:41Z", {}, None),
+                ("d", "2026-12-01T10:10:54Z", {"static_vms": apr.MANAGED_VMS, "managed_vms": apr.STATIC_VMS},
+                 "Run D"),
+            ):
+                run_dir = fc / f"run-{name}"
+                apr.run(run_dir / f"run-{name}.csv", apr.parse_live_start(live), cls.out / f"run-{name}", 60.0,
+                        serial_dir=run_dir / "serial", agent_log=run_dir / "agent" / f"agent-{name}-managed-phase2.log",
+                        agent_log_utc_offset=-6, chart=False, run_name=run_name, **groups)
+        (cls.out / "crossover").mkdir()
+        shutil.copy(COMMITTED / "crossover" / cc.CHECKS_FILE, cls.out / "crossover" / cc.CHECKS_FILE)
+        with working_directory(Path(cls._tmp.name)):
+            cc.run(fc / "run-c" / "results.json", fc / "run-d" / "results.json", fc / "crossover")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def committed_and_new(self, rel):
+        return (COMMITTED / rel).read_text(), (self.out / rel).read_text()
+
+    def test_results_only_gain_keys(self):
+        for rel in ("run-c/results.json", "run-d/results.json", "crossover/results.json"):
+            with self.subTest(rel):
+                old, new = self.committed_and_new(rel)
+                self.assertEqual(contained(json.loads(old), json.loads(new)), [])
+
+    def test_summaries_only_gain_the_work_sections(self):
+        for rel, heading in (
+            ("run-c/summary.md", "## Work done (from the serial logs, not part of the verdict)"),
+            ("run-d/summary.md", "## Work done (from the serial logs, not part of the verdict)"),
+            ("crossover/summary.md", "## Work done (not part of this rule's verdict)"),
+        ):
+            with self.subTest(rel):
+                old, new = self.committed_and_new(rel)
+                self.assertIn(heading, new)
+                self.assertEqual(without_section(new, heading), old)
+
+    def test_verdicts_are_unchanged(self):
+        crossover = json.loads((self.out / "crossover" / "results.json").read_text())
+        self.assertEqual(crossover["verdict"]["verdict"], "SUCCESS")
+        self.assertEqual(crossover["rule_name"], "cd")
+        self.assertAlmostEqual(crossover["verdict"]["combined_reduction"], 0.249, places=3)
+
+    def test_work_matches_the_independent_checks(self):
+        checks = json.loads((COMMITTED / "crossover" / cc.CHECKS_FILE).read_text())["work_steps"]
+        for name in ("c", "d"):
+            results = json.loads((self.out / f"run-{name}" / "results.json").read_text())
+            self.assertEqual(results["groups"]["M"]["phase2"]["work"]["steps"], checks[f"run_{name}"]["managed"])
+            self.assertEqual(results["groups"]["S"]["phase2"]["work"]["steps"], checks[f"run_{name}"]["static"])
+            self.assertEqual(results["groups"]["S"]["phase2"]["work"]["stall_s"], 0)
+        crossover = json.loads((self.out / "crossover" / "results.json").read_text())
+        steps = crossover["work"]["ratios_managed_over_static"]["phase2"]["steps"]["combined"]
+        self.assertAlmostEqual(steps, math.sqrt(102 / 350 * 100 / 351))
 
 
 if __name__ == "__main__":

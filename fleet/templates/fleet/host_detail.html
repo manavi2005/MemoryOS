@@ -120,7 +120,7 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
   {% if stopped_vms %}<p class="card-sub">{{ stopped_vms }} more microVM{{ stopped_vms|pluralize }} stopped reporting over {{ stale_vm_minutes }} minutes ago. They are left out of this table, the totals above, policy CI and the risk dial until they report again.</p>{% endif %}
   <div class="table-wrap">
     <table class="table table-compact">
-      <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">Ballooned</th>{% if show_backed %}<th class="num" title="Host memory backing this VM: Firecracker process RSS">Backed</th>{% endif %}<th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>
+      <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">Ballooned</th>{% if show_backed %}<th class="num" title="Host memory backing this VM: Firecracker process RSS">Backed</th>{% endif %}{% if show_available %}<th class="num" title="Memory the guest reports as available (MemAvailable). Below {{ guest_free_floor_mib }} MiB the controller counts the VM as squeezed, unless it already has its whole allocation.">Guest free</th>{% endif %}<th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>
       <tbody>
         {% for vm in vms %}
           <tr>
@@ -130,6 +130,7 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
             <td class="num">{{ vm.current_limit_mib }} MiB</td>
             <td class="num {% if vm.reclaimed %}text-ok{% endif %}">{{ vm.reclaimed }} MiB</td>
             {% if show_backed %}<td class="num">{% if vm.backed_mib is not None %}{{ vm.backed_mib }} MiB{% else %}<span class="faint">n/a</span>{% endif %}</td>{% endif %}
+            {% if show_available %}<td class="num {% if vm.low_free %}text-warn{% endif %}">{% if vm.available_mib is not None %}{{ vm.available_mib }} MiB{% else %}<span class="faint">n/a</span>{% endif %}</td>{% endif %}
             <td><progress class="meter" value="{{ vm.current_limit_mib }}" max="{{ vm.allocated_mib }}">{{ vm.limit_pct }}%</progress></td>
             <td>{% if vm.latency_critical %}<span class="badge badge-accent">Latency critical</span>{% endif %}</td>
             <td class="num">{% if vm.last_squeeze is not None %}<span class="text-warn">t{{ vm.last_squeeze }}</span>{% else %}<span class="faint">never</span>{% endif %}</td>

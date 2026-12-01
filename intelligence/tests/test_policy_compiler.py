@@ -208,7 +208,7 @@ class ValidateFieldsTests(TestCase):
 
     def test_valid_defaults_have_no_warnings(self):
         _, errors, warnings = validate_fields(
-            {"risk_budget": 0.02, "headroom_pct": 10, "min_vm_mib": 256, "max_step_mib": 512,
+            {"risk_budget": 0.02, "headroom_pct": 10, "min_vm_mib": 256, "max_step_mib": 128,
              "latency_budget_pct": 5, "protect_latency_critical": True, "adaptive_enabled": True},
             self.workspace,
         )
@@ -264,7 +264,7 @@ class CompileRulesRouteTests(CompilerTestCase):
         self.assertEqual(result.fields["risk_budget"], 0.01)
         self.assertEqual(result.fields["headroom_pct"], 15.0)
         self.assertEqual(result.fields["min_vm_mib"], 1024)
-        self.assertEqual(result.fields["max_step_mib"], 512)  # untouched: model default
+        self.assertEqual(result.fields["max_step_mib"], 128)  # untouched: model default
         self.assertEqual(result.fields["name"], "Conservative policy for fc-b1")
         changed = set(result.changed_fields)
         self.assertEqual(changed, {"name", "host", "risk_budget", "headroom_pct", "min_vm_mib"})

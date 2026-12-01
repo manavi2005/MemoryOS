@@ -8,7 +8,7 @@ simple-fraction,simple_numbers,risk budget 0.005,rules,correct,yes,1,1,"{""risk_
 units-gib-floor,units,never shrink a VM below 1 GiB,rules,correct,yes,1,1,"{""min_vm_mib"": 1024}","{""min_vm_mib"": 1024}",no,,no,,0,min_vm_mib,not run,n/a,n/a,n/a,n/a
 units-mb-step,units,reclaim at most 256 MB per tick,rules,correct,yes,1,1,"{""max_step_mib"": 256}","{""max_step_mib"": 256}",no,,no,,0,max_step_mib,not run,n/a,n/a,n/a,n/a
 units-gb-floor,units,minimum VM memory 2 GB,rules,correct,yes,1,1,"{""min_vm_mib"": 2048}","{""min_vm_mib"": 2048}",no,,no,,0,min_vm_mib,not run,n/a,n/a,n/a,n/a
-units-mib-step,units,step size 128 MiB,rules,correct,yes,1,1,"{""max_step_mib"": 128}","{""max_step_mib"": 128}",no,,no,,0,max_step_mib,not run,n/a,n/a,n/a,n/a
+units-mib-step,units,step size 128 MiB,rules,correct,yes,1,1,"{""max_step_mib"": 128}","{""max_step_mib"": 128}",no,,no,,0,,not run,n/a,n/a,n/a,n/a
 units-decimal-gib,units,keep a 1.5 GiB floor,rules,correct,yes,1,1,"{""min_vm_mib"": 1536}","{""min_vm_mib"": 1536}",no,,no,,0,min_vm_mib,not run,n/a,n/a,n/a,n/a
 units-ratio,units,1 in 50 intervals may run short,rules,correct,yes,1,1,"{""risk_budget"": 0.02}","{""risk_budget"": 0.02}",no,,no,,0,,not run,n/a,n/a,n/a,n/a
 preset-conservative,presets,be conservative,rules,correct,yes,2,2,"{""headroom_pct"": 15.0, ""risk_budget"": 0.01}","{""headroom_pct"": 15.0, ""risk_budget"": 0.01}",no,,no,,0,risk_budget headroom_pct,not run,n/a,n/a,n/a,n/a

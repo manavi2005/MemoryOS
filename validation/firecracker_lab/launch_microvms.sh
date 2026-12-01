@@ -7,9 +7,9 @@
 #   bash launch_microvms.sh balloon VM MIB            set one balloon by hand and watch it move
 #   bash launch_microvms.sh watch [SECONDS] [FILE]    one CSV row per microVM every SECONDS (default 5), new FILE only
 #   bash launch_microvms.sh summary FILE              summarise a CSV written by watch
-#   bash launch_microvms.sh agent-config URL [HOST] [FIRST-LAST]
+#   bash launch_microvms.sh agent-config URL [HOST] [VMS]
 #                                                     print a MemoryOS agent config for the running microVMs
-#                                                     (optionally only VMs FIRST to LAST, for example 5-8)
+#                                                     (optionally only some: a range such as 5-8 or a list such as 1,3,5,7)
 #   bash launch_microvms.sh down                      stop every microVM (logs are kept)
 #
 # Every microVM is set up through its own Firecracker API socket with curl --unix-socket,
@@ -24,7 +24,12 @@
 # Settings (environment variables): LAB_DIR (default /srv/fc-lab), VCPUS (default 1),
 # VM_MEM_MIB (one size for every VM instead of the table below), PAIRS (PAIRS=K makes
 # VM K+1 a copy of VM 1, K+2 of VM 2 and so on: same size, profile and seed, so
-# `PAIRS=4 bash launch_microvms.sh up 8` boots two identical groups side by side).
+# `PAIRS=4 bash launch_microvms.sh up 8` boots two identical groups side by side),
+# PAIR_LAYOUT (how PAIRS places the copies: 'blocks', the default, is the layout just
+# described; 'interleaved' makes VMs 2k-1 and 2k the pair instead, both on table row k,
+# so `PAIRS=4 PAIR_LAYOUT=interleaved bash launch_microvms.sh up 8` boots VMs 1 and 2 as
+# web 1024 MiB seed 11, 3 and 4 as batch, 5 and 6 as agent_sandbox and 7 and 8 as
+# ci_build, and `agent-config URL HOST 1,3,5,7` hands one VM of each pair to MemoryOS).
 #
 # This script was run on 1 December 2026 for the first static against MemoryOS
 # comparison: 4 microVMs on Firecracker 1.18, in a Lima Linux VM with nested
@@ -39,6 +44,7 @@ RUN="$LAB_DIR/run"
 VCPUS=${VCPUS:-1}
 VM_MEM_MIB=${VM_MEM_MIB:-}
 PAIRS=${PAIRS:-0}
+PAIR_LAYOUT=${PAIR_LAYOUT:-blocks}
 MAX_VMS=16
 
 die() {
@@ -48,7 +54,7 @@ die() {
 note() { printf '%s\n' "$*" >&2; }
 
 usage() {
-  sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 need() {
@@ -62,10 +68,13 @@ need() {
 # The microVM table: index -> "memory_MiB workload_family". The family names are the
 # MemoryOS workload families, so the same word is the guest's workload profile and the
 # agent's "workload" field. Seeds are 10 + index, so a rerun repeats the same schedules.
-# The table row (and seed) a VM uses: its own index, or with PAIRS=K the VM it copies.
+# The table row (and seed) a VM uses: its own index, or with PAIRS=K the VM it copies
+# (PAIR_LAYOUT=blocks) or row k for VMs 2k-1 and 2k (PAIR_LAYOUT=interleaved).
 spec_index() {
   local i=$1
-  if [ "$PAIRS" -gt 0 ] && [ "$i" -gt "$PAIRS" ]; then
+  if [ "$PAIRS" -gt 0 ] && [ "$PAIR_LAYOUT" = interleaved ]; then
+    echo $(((i + 1) / 2))
+  elif [ "$PAIRS" -gt 0 ] && [ "$i" -gt "$PAIRS" ]; then
     echo $(((i - 1) % PAIRS + 1))
   else
     echo "$i"
@@ -253,6 +262,14 @@ cmd_up() {
   [ -z "$VM_MEM_MIB" ] || [[ "$VM_MEM_MIB" =~ ^[0-9]+$ ]] || die "VM_MEM_MIB must be a whole number of MiB"
   [[ "$PAIRS" =~ ^[0-9]+$ ]] || die "PAIRS must be a whole number, got '$PAIRS'"
   [ "$PAIRS" -eq 0 ] || [ "$n" -eq $((2 * PAIRS)) ] || die "PAIRS=$PAIRS needs exactly $((2 * PAIRS)) microVMs, got $n"
+  case $PAIR_LAYOUT in
+    blocks) ;;
+    interleaved)
+      [ "$PAIRS" -gt 0 ] ||
+        die "PAIR_LAYOUT=interleaved needs PAIRS=K as well, for example: PAIRS=4 PAIR_LAYOUT=interleaved bash $0 up 8"
+      ;;
+    *) die "PAIR_LAYOUT must be blocks or interleaved, got '$PAIR_LAYOUT'" ;;
+  esac
   need curl jq setsid pgrep cp awk seq
   load_env
   ensure_kvm
@@ -494,15 +511,28 @@ cmd_summary() {
 }
 
 cmd_agent_config() {
-  local url=${1:-} host=${2:-fc-lab} range=${3:-} first=1 last=999999 insecure=false
+  local url=${1:-} host=${2:-fc-lab} range=${3:-} first=1 last=999999 pick="" insecure=false n
+  local -a picked=()
+  # The VMs: a range FIRST-LAST (pick stays empty) or a comma list (pick holds it).
   if [ -n "$range" ]; then
-    [[ "$range" =~ ^([0-9]+)-([0-9]+)$ ]] || die "the VM range must look like 5-8, got '$range'"
-    first=${BASH_REMATCH[1]}
-    last=${BASH_REMATCH[2]}
+    if [[ "$range" =~ ^([0-9]+)-([0-9]+)$ ]]; then
+      first=${BASH_REMATCH[1]}
+      last=${BASH_REMATCH[2]}
+    elif [[ "$range" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+      pick=$range
+      IFS=, read -r -a picked <<<"$pick"
+    else
+      die "the VMs must be a range such as 5-8 or a comma list such as 1,3,5,7, got '$range'"
+    fi
   fi
   need jq
   [ -n "$url" ] || die "usage: $0 agent-config CONSOLE_URL [HOST_NAME], for example: $0 agent-config http://127.0.0.1:8000 fc-lab"
   [ -f "$RUN/vms.txt" ] || die "no microVMs have been started (no $RUN/vms.txt). Run: bash $0 up 4"
+  # A listed VM that the last 'up' did not boot is a typo; a config without it would hide that.
+  for n in ${picked[@]+"${picked[@]}"}; do
+    awk -v n="$n" 'substr($1, 4) + 0 == n + 0 { found = 1 } END { exit !found }' "$RUN/vms.txt" ||
+      die "VM $n is not one of the microVMs in $RUN/vms.txt"
+  done
   case $url in
     https://*) ;;
     http://127.0.0.1:* | http://127.0.0.1 | http://localhost:* | http://localhost | http://\[::1\]:* | http://\[::1\]) ;;
@@ -513,7 +543,13 @@ cmd_agent_config() {
       ;;
     *) die "CONSOLE_URL must start with http:// or https://" ;;
   esac
-  awk -v first="$first" -v last="$last" '{ i = substr($1, 4) + 0; if (i >= first && i <= last) print $1, $2, $3 }' "$RUN/vms.txt" | jq -R -s \
+  awk -v first="$first" -v last="$last" -v pick="$pick" '
+    BEGIN { if (pick != "") { np = split(pick, p, ","); for (k = 1; k <= np; k++) want[p[k] + 0] = 1 } }
+    {
+      i = substr($1, 4) + 0
+      if (pick != "") keep = (i in want); else keep = (i >= first && i <= last)
+      if (keep) print $1, $2, $3
+    }' "$RUN/vms.txt" | jq -R -s \
     --arg url "$url" --arg host "$host" --arg run "$RUN" --argjson insecure "$insecure" '
     {
       console_url: $url,

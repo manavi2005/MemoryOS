@@ -528,3 +528,78 @@ working squeeze guard, it should leave guests alone when the host is not short o
 memory, the rule needs throughput (steps finished, memory filled) as a co-primary
 measure, and the test should run on a host without nested virtualization, where
 faulting memory back in is far cheaper.
+
+## Runs E and F: the guest floor, with throughput as a co-primary measure
+
+### Protocol, written before Run E boots
+
+Written on 1 December 2026, after Runs C and D were analysed and before Run E boots.
+Runs C and D met their memory rule but showed that memory alone can mislead: the
+managed guests saved memory partly by doing far less work, two were squeezed to 3 and
+0 MiB available, and the Console's squeeze guard could not fire on Firecracker. Runs E
+and F test the fixed controller and count work as well as memory.
+
+**What changed since Runs C and D.**
+
+- *Guest free-memory floor.* The agent reports each guest's MemAvailable. When a guest falls below 128 MiB available, the controller gives memory back at
+  once. It reclaims only while the guest keeps at least 192 MiB available (the 128
+  MiB floor plus the 64 MiB deadband), so it does not take a guest down to the floor
+  and then immediately hand memory back.
+- *A squeeze guard that works on Firecracker.* A guest below 128 MiB available whose limit is below its allocation counts as
+  squeezed, which starts the existing back-off.
+- *Smaller balloon steps.* A limit drops by at most 128 MiB per decision (was 512), including under the
+  stored policy, whose step setting is now 128 too.
+- Everything else is as in Runs C and D: the backed-memory cap, the hysteresis, the
+  policy "Balanced default" (2% risk budget, 10% headroom), the machine (Linux VM with
+  8 vCPUs and 14 GiB, nested virtualization on the M4 Pro), the guest image and
+  workloads, and one agent per group.
+
+**Design.**
+
+- *Interleaved pairs* (`PAIRS=4 PAIR_LAYOUT=interleaved launch_microvms.sh up 8`):
+  microVMs 2k-1 and 2k run identical workloads (web, batch, agent_sandbox, ci_build,
+  seeds 11 to 14), so each group holds one VM from every adjacent pair of slots and the
+  slot effect seen in Runs C and D falls on both groups.
+- *Run E:* static on vm-0001, 0003, 0005, 0007; MemoryOS on vm-0002, 0004, 0006, 0008.
+  *Run F:* the roles swapped. Fresh Console hosts per run (`fc-e-static`,
+  `fc-e-managed`, `fc-f-static`, `fc-f-managed`).
+- *Before Phase 1:* a new default does not change a stored policy, so set "Largest
+  reclaim step" to 128 MiB on "Balanced default" and on its 25% headroom fallback through
+  the policy edit page. An edit turns a policy back into a draft, so the one used is
+  certified and activated again as below.
+- *Phase 1:* both agents in `--dry-run` for exactly 20 minutes from the first sample;
+  then "Balanced default" is certified on the managed host's own Phase 1 telemetry
+  (if it fails, the same policy with 25% headroom; if that fails, stop and report).
+  *Phase 2:* the managed agent live for 60 minutes; the static agent stays in
+  `--dry-run`. Then the recorder stops first, then the agents.
+- *Analysis:* `analyze_paired_run.py` on each run, and
+  `combine_crossover.py --rule ef` on the pair, both committed with this protocol.
+
+**The rule** (implemented verbatim as `--rule ef`).
+
+- *Memory:* r_E and r_F are the managed/static ratios of mean summed Firecracker RSS
+  over Phase 2 (sample means); R_mem = sqrt(r_E x r_F); reduction = 1 - R_mem.
+- *Work:* w_E and w_F are the managed/static ratios of schedule progress over Phase 2
+  (for each VM, the planned end of the last workload step finished by the end of the
+  phase minus that by its start, summed over the group); R_work = sqrt(w_E x w_F).
+- *Placebo:* P = sqrt(p_E x p_F), where p are the Phase 1 managed/static ratios of
+  mean summed Firecracker RSS, when nothing differs between the groups.
+- *Validity:* (a) no OOM kill or killed workload step in either static group in
+  Phase 2; (b) 0.90 <= P <= 1.10; (c) both Phase 2 windows have at least 55 minutes of
+  samples; (d) both static groups made schedule progress in Phase 2. If invalid,
+  every number is still reported.
+- **Success:** reduction of at least 15%, and R_work of at least 0.90, and no OOM kill
+  or killed step in a managed guest in Phase 2, and no managed guest below 32 MiB
+  MemAvailable in Phase 2, and the Linux VM at or above 256 MiB available.
+- **Partial:** not a success, with a reduction of at least 5%, R_work of at least
+  0.75, and the Linux VM at or above 256 MiB available.
+- **Failure:** anything else.
+- Reported alongside, not part of the verdict: each run's own numbers and its Run C
+  style verdict, R_mem / P, steps finished and memory filled combined the same way,
+  stall time per group, the lowest managed MemAvailable, balloons held, reversals and
+  kills.
+
+**Limits stated in advance.** One machine, two runs, nested virtualization (where
+faulting memory back in is unusually slow, so the work criterion is harsh on any
+balloon), invented workload schedules, and slot effects that may still differ between
+boots; the placebo check (b) is there to catch the last one.

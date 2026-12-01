@@ -14,6 +14,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from engine.catalog import WORKLOAD_FAMILIES
+from engine.memoryos_strategy import DEFAULT_MIN_GUEST_FREE_MIB
 from engine.simulator import apply_capacity_allocator, prepare_strategy, simulate
 from engine.strategies import build_strategy
 from engine.types import HISTORY_TICKS, HostConfig, Observation, VMSpec
@@ -34,6 +35,12 @@ VM_ID_RE = re.compile(r"[A-Za-z0-9._:-]+")  # ASCII only, so ids cannot imitate 
 INSTANCE_ID_MAX = 64
 PRUNE_EVERY_TICKS = 360  # agent hosts drop old telemetry once an hour of reports
 REASON_GUEST_REBOOTED = "guest rebooted: history reset"
+# Free memory (MiB) a guest should keep: the engine's default min_guest_free_mib,
+# imported so the squeeze that starts a back-off and the floor the controller
+# holds cannot drift apart. Where the agent reports the guest's MemAvailable, a
+# VM whose balloon holds memory and that has less than this counts as squeezed.
+# Kept as an int so the pages show "128", not "128.0".
+SQUEEZE_FREE_MIB = int(DEFAULT_MIN_GUEST_FREE_MIB)
 
 
 class TwinError(Exception):
@@ -438,6 +445,8 @@ def validate_ingest_payload(payload):
         resident = _whole_mib(row.get("resident_mib", demand), "resident_mib", vm_id)
         backed = row.get("backed_mib")
         backed = None if backed is None else _whole_mib(backed, "backed_mib", vm_id)
+        available = row.get("available_mib")
+        available = None if available is None else _whole_mib(available, "available_mib", vm_id)
         instance_id = row.get("instance_id")
         if instance_id is not None and (
             not isinstance(instance_id, str)
@@ -458,6 +467,7 @@ def validate_ingest_payload(payload):
                 "limit_mib": min(limit, allocated),
                 "resident_mib": resident,
                 "backed_mib": backed,
+                "available_mib": available,
                 "instance_id": instance_id,
             }
         )
@@ -649,8 +659,23 @@ def controller_step_from_ingest(host, payload):
         backed = np.array(
             [np.nan if r["backed_mib"] is None else float(r["backed_mib"]) for r in rows], dtype=np.float64
         )
-        squeezed = demand > limits + 1.0
-        shortfall = np.where(squeezed, demand - limits, 0.0)
+        # The guest's MemAvailable (Firecracker balloon statistics); NaN where the agent did not report it.
+        available = np.array(
+            [np.nan if r["available_mib"] is None else float(r["available_mib"]) for r in rows], dtype=np.float64
+        )
+        known_available = np.isfinite(available)
+        # Where the guest reports its free memory, it is squeezed once that falls below SQUEEZE_FREE_MIB
+        # while its limit is below its allocation, short by the difference. A guest that already has its
+        # whole allocation is short of memory on its own, not squeezed by a balloon; the floor in the
+        # engine still covers it. Elsewhere, demand above the limit. The demand rule does not fire on
+        # Firecracker: guest MemTotal sits about 41 MiB under the allocation, so the demand estimate stays
+        # under the limit even when the guest has run out of memory.
+        squeezed = np.where(
+            known_available, (available < SQUEEZE_FREE_MIB) & (limits < allocated), demand > limits + 1.0
+        )
+        shortfall = np.where(
+            squeezed, np.where(known_available, SQUEEZE_FREE_MIB - available, demand - limits), 0.0
+        )
 
         # History: the last HISTORY_TICKS - 1 stored demand values per VM, then this sample.
         # Samples from before a VM's history_start_tick belong to a guest that has since rebooted.
@@ -730,6 +755,7 @@ def controller_step_from_ingest(host, payload):
                 host_pressure=float(host_part["psi_some_avg10"]),
                 capacity_mib=capacity,
                 backed_mib=backed,
+                available_mib=available,
             )
             decision = strategy.decide(obs)
             target = np.asarray(decision.target_limit, dtype=np.float64).reshape(-1)
@@ -812,6 +838,7 @@ def controller_step_from_ingest(host, payload):
                     resident_mib=r["resident_mib"],
                     forecast_upper_mib=forecast[j],
                     backed_mib=r["backed_mib"],
+                    available_mib=r["available_mib"],
                     squeezed=bool(squeezed[j]),
                 )
                 for j, (vm, r) in enumerate(zip(vms, rows))

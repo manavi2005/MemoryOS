@@ -25,6 +25,13 @@ The verdict rule (VERDICT_RULE below) was written before the run and is applied
 exactly as written; summary.md quotes it. The script writes results.json (every
 number), summary.md (the verdict and the tables) and paired-run.png into --out.
 
+Memory alone can mislead (in Runs C and D the managed guests saved memory partly by
+doing less work), so the script also counts the work each guest got done, from the
+serial logs: steps finished, MiB filled, schedule progress and stall time, per VM,
+per group and per phase (vms.<vm>.<phase>.work and groups.<S|M>.<phase>.work), with
+the managed/static ratios in work.ratios_managed_over_static. They are not part of
+VERDICT_RULE; summary.md shows them under "Work done".
+
 Usage:
     python validation/firecracker_lab/analyze_paired_run.py --csv run-c.csv \\
         --live-start 2026-12-01T09:10:00Z --serial-dir run-c-serial \\
@@ -63,6 +70,27 @@ MIN_PHASE2_COVERAGE = 0.95
 # Ratios are rounded to this many decimal places before they are compared, so a
 # reduction of exactly 15% is not lost to floating point (1 - 0.85 is 0.15000000000000002).
 DECIMALS = 9
+# Work done (not part of the verdict). The guest writes a memoryos-meminfo line every
+# MEMINFO_EVERY_S seconds; a gap between two of them longer than STALL_GAP_S is a stall,
+# and it counts gap - MEMINFO_EVERY_S seconds (the time after the next line was due).
+MEMINFO_EVERY_S = 10
+STALL_GAP_S = 45
+# The work numbers that get a managed/static ratio, in the order summary.md shows them.
+WORK_RATIO_KEYS = ("steps", "memory_steps", "mib_filled", "schedule_progress_s")
+WORK_DEFINITIONS = (
+    "Steps finished: workload step lines with result=ok whose guest uptime (t=) falls inside the phase.",
+    "Memory steps and MiB filled: the finished steps with mib > 0, and the sum of their mib.",
+    "Schedule progress: for each VM, the planned end (planned_start + secs) of the last step finished (result=ok) "
+    "by the end of the phase minus that by the start of the phase (0 before its first finished step), summed over "
+    "the group. It counts the seconds of the planned schedule the guests got through.",
+    f"Stall time: the guest writes a memoryos-meminfo line every {MEMINFO_EVERY_S} s. Every gap longer than "
+    f"{STALL_GAP_S} s between consecutive lines counts gap - {MEMINFO_EVERY_S} s, the time from "
+    f"{MEMINFO_EVERY_S} s after the line before the gap to the line after it; a gap that spans a phase boundary is "
+    "split at the boundary.",
+    "Ratios are managed over static (M/S), n/a when the static value is 0 or unknown. A group's sums are n/a when "
+    "one of its VMs has no serial log (or, for stall time, no meminfo line).",
+    "None of these numbers is part of the verdict.",
+)
 
 VERDICT_RULE = (
     "reduction = 1 - meanM/meanS over Phase 2 (sample means). VALIDITY first: if in Phase 1 "
@@ -100,6 +128,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 KERNEL_TIME = re.compile(r"\[\s*(\d+\.\d+)\]")
 FIELD = re.compile(r"(\w+)=(\S+)")
 WORKLOAD_MARK = "memoryos-workload vm="
+MEMINFO_MARK = "memoryos-meminfo vm="
 START_LINE = re.compile(r"\sstart\s+seed=")
 KILLED_PROCESS = re.compile(r"killed process", re.IGNORECASE)
 AGENT_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})")
@@ -386,13 +415,15 @@ def kernel_uptime(line):
 
 
 def parse_serial_log(text):
-    """Workload start lines, finished steps, killed steps and OOM kills from one guest's serial log.
+    """Workload start lines, finished steps, killed steps, OOM kills and meminfo lines from one guest's serial log.
 
     Every entry carries the guest uptime in seconds when the line was written, or
     None when the line has none: the workload's t= field, else the kernel's
     [uptime] stamp. Repeated identical "Killed process" lines are counted once.
+    Steps keep mib, secs and planned_start (NaN when the line has none); meminfo
+    entries keep the guest's available_mib.
     """
-    starts, steps, killed, oom = [], [], [], []
+    starts, steps, killed, oom, meminfo = [], [], [], [], []
     seen_oom = set()
     for raw in text.splitlines():
         line = ANSI.sub("", raw).replace("\r", "")
@@ -409,17 +440,26 @@ def parse_serial_log(text):
                     "late_s": parse_number(fields["late_s"]),
                     "step": fields.get("step"),
                     "result": fields.get("result"),
+                    "mib": parse_number(fields.get("mib")),
+                    "secs": parse_number(fields.get("secs")),
+                    "planned_start": parse_number(fields.get("planned_start")),
                 })
             if fields.get("result") == "killed":
                 killed.append(uptime)
             continue
+        at = line.find(MEMINFO_MARK)
+        if at >= 0:
+            fields = dict(FIELD.findall(line[at + len("memoryos-meminfo "):]))
+            uptime = parse_number(fields.get("t"))
+            uptime = kernel_uptime(line) if is_nan(uptime) else uptime
+            meminfo.append({"uptime": uptime, "available_mib": parse_number(fields.get("available_mib"))})
         if KILLED_PROCESS.search(line):
             key = line.strip()
             if key in seen_oom:
                 continue
             seen_oom.add(key)
             oom.append(kernel_uptime(line))
-    return {"starts": starts, "steps": steps, "killed_steps": killed, "oom_kills": oom}
+    return {"starts": starts, "steps": steps, "killed_steps": killed, "oom_kills": oom, "meminfo": meminfo}
 
 
 def parse_agent_log(text):
@@ -561,6 +601,99 @@ def decide_verdict(phase1_ratio, reduction, s_oom_kills, s_killed_steps, m_oom_k
             f"{m_killed_steps} killed steps in Phase 2."
         ]
     return "PARTIAL", [f"The reduction was {reduction:.1%}: at least 5% but below 15%."]
+
+
+def planned_end_by(steps, bound):
+    """The planned end (planned_start + secs) of the last step finished (result=ok) before guest uptime `bound`.
+
+    Steps are taken in log order. 0 when no step had finished: the planned clock starts at 0.
+    """
+    end = 0.0
+    for step in steps:
+        if step["result"] != "ok" or is_nan(step["uptime"]) or step["uptime"] >= bound:
+            continue
+        if is_nan(step["planned_start"]) or is_nan(step["secs"]):
+            continue
+        end = step["planned_start"] + step["secs"]
+    return end
+
+
+def stall_time(meminfo, lo, hi):
+    """(stall seconds, stalls, longest gap or None) inside guest uptimes [lo, hi).
+
+    A gap longer than STALL_GAP_S between consecutive meminfo lines is a stall. Its
+    stalled time runs from MEMINFO_EVERY_S after the line before the gap to the line
+    after it, so it is gap - MEMINFO_EVERY_S long; only the part inside [lo, hi)
+    counts, so a stall that spans a phase boundary is split between the phases.
+    """
+    times = [m["uptime"] for m in meminfo if not is_nan(m["uptime"])]
+    total, stalls, longest = 0.0, 0, None
+    for before, after in zip(times, times[1:]):
+        gap = after - before
+        if gap <= STALL_GAP_S:
+            continue
+        inside = min(after, hi) - max(before + MEMINFO_EVERY_S, lo)
+        if inside > 0:
+            total += inside
+            stalls += 1
+            longest = gap if longest is None else max(longest, gap)
+    return total, stalls, longest
+
+
+def work_done(parsed, lo, hi):
+    """What one guest got done between guest uptimes lo (inclusive) and hi (exclusive), from parse_serial_log()."""
+    finished = [
+        s for s in parsed["steps"]
+        if s["result"] == "ok" and not is_nan(s["uptime"]) and lo <= s["uptime"] < hi
+    ]
+    memory = [s for s in finished if not is_nan(s["mib"]) and s["mib"] > 0]
+    at_start, at_end = planned_end_by(parsed["steps"], lo), planned_end_by(parsed["steps"], hi)
+    stall, stalls, longest = stall_time(parsed["meminfo"], lo, hi)
+    if not any(not is_nan(m["uptime"]) for m in parsed["meminfo"]):
+        stall = stalls = None  # no timed meminfo line at all, so a stall cannot be seen
+    lines = [m for m in parsed["meminfo"] if not is_nan(m["uptime"]) and lo <= m["uptime"] < hi]
+    available = [m["available_mib"] for m in lines if not is_nan(m["available_mib"])]
+    return {
+        "uptime_window_s": [lo, hi],
+        "steps": len(finished),
+        "memory_steps": len(memory),
+        "mib_filled": float(sum(s["mib"] for s in memory)),
+        "planned_end_at_start_s": at_start,
+        "planned_end_at_end_s": at_end,
+        "schedule_progress_s": at_end - at_start,
+        "stall_s": stall,
+        "stalls": stalls,
+        "longest_gap_s": longest,
+        "meminfo_lines": len(lines),
+        "lowest_meminfo_available_mib": min(available) if available else None,
+    }
+
+
+def work_sum(entries, members):
+    """A group's work in one phase: the members' work_done() summed.
+
+    A sum is None when a member has no serial log, or (for stall time) no meminfo line.
+    """
+    missing = [vm for vm, entry in zip(members, entries) if entry is None]
+    known = [entry for entry in entries if entry is not None]
+    total = {}
+    for key in ("steps", "memory_steps", "mib_filled", "schedule_progress_s", "stall_s", "stalls"):
+        values = [entry[key] for entry in known]
+        total[key] = None if missing or any(v is None for v in values) else sum(values)
+    gaps = [entry["longest_gap_s"] for entry in known if entry["longest_gap_s"] is not None]
+    lows = [entry["lowest_meminfo_available_mib"] for entry in known
+            if entry["lowest_meminfo_available_mib"] is not None]
+    total["longest_gap_s"] = max(gaps) if gaps else None
+    total["lowest_meminfo_available_mib"] = min(lows) if lows else None
+    total["vms_without_serial_log"] = missing
+    return total
+
+
+def work_ratio(managed, static):
+    """managed / static, or None when either is unknown or static is not positive."""
+    if managed is None or static is None or static <= 0:
+        return None
+    return managed / static
 
 
 def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=None, agent_log_utc_offset=None,
@@ -720,6 +853,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
                 )
             baseline_target = last_reading_before(vm_rows, "balloon_target_mib", start)
             baseline_actual = last_reading_before(vm_rows, "balloon_actual_mib", start)
+            available_every = [r["guest_available_mib"] for r in phase_rows if not is_nan(r["guest_available_mib"])]
             vms[vm][phase] = {
                 "rss": describe([s["epoch"] for s in by_phase[phase]], [r["fc_rss_mib"] for r in complete]),
                 "min_guest_available_mib": min(available) if available else None,
@@ -738,6 +872,9 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
                 "balloon_target": count_reversals([r["balloon_target_mib"] for r in phase_rows], baseline_target),
                 "balloon_actual": count_reversals([r["balloon_actual_mib"] for r in phase_rows], baseline_actual),
                 "rows_without_rss": not_running,
+                # Every row of the phase counts here, as for the host check, so a dip in a dropped sample shows.
+                "min_guest_available_mib_all_rows": min(available_every) if available_every else None,
+                "work": None if vm not in serial else work_done(serial[vm], start - t0, windows[phase][1] - t0),
             }
         for phase in PHASES:
             moved = vms[vm][phase]["balloon_target"]["changes"]
@@ -786,6 +923,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
                     "p95_s": percentile(lateness, 95),
                     "max_s": max(lateness) if lateness else None,
                 },
+                "work": work_sum([vms[vm][phase]["work"] for vm in members], members),
             }
 
     # The Linux VM: every row counts, so a dip during a dropped sample is not hidden.
@@ -847,6 +985,45 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
         host["phase2"]["min_available_mib_all_rows"],
     )
 
+    # Work done, from the serial logs (not part of the verdict). Notes go here rather than in
+    # the warnings, so the warnings stay what the verdict's analysis found.
+    work_notes = []
+    phase2_end_uptime = live_end - t0
+    for vm in all_vms:
+        if vm not in serial:
+            work_notes.append(f"{vm}: no serial log, so its work and its group's sums are unknown.")
+            continue
+        parsed = serial[vm]
+        untimed = sum(1 for s in parsed["steps"] if is_nan(s["uptime"]))
+        untimed += sum(1 for m in parsed["meminfo"] if is_nan(m["uptime"]))
+        if untimed:
+            work_notes.append(f"{vm}: {untimed} step or meminfo lines carry no guest uptime and are left out.")
+        timed = [m["uptime"] for m in parsed["meminfo"] if not is_nan(m["uptime"])]
+        if not timed:
+            work_notes.append(f"{vm}: no memoryos-meminfo line, so its stall time is unknown.")
+        elif timed[-1] < phase2_end_uptime - STALL_GAP_S:
+            work_notes.append(
+                f"{vm}: its last memoryos-meminfo line is at guest uptime {timed[-1]:.0f} s, "
+                f"{phase2_end_uptime - timed[-1]:.0f} s before the end of Phase 2, so a stall at the end of the log "
+                "is not counted."
+            )
+    work = {
+        "time_mapping": (
+            f"wall time = first sample's epoch ({utc_text(t0)}) + guest uptime, as for the kill and lateness counts; "
+            f"Phase 1 is guest uptime 0 to {live_start - t0:.0f} s and Phase 2 is {live_start - t0:.0f} to "
+            f"{phase2_end_uptime:.0f} s. Each VM's mapping is in vms.<vm>.serial.mapping."
+        ),
+        "ratios_managed_over_static": {
+            phase: {
+                key: work_ratio(groups["M"][phase]["work"][key], groups["S"][phase]["work"][key])
+                for key in WORK_RATIO_KEYS
+            }
+            for phase in PHASES
+        },
+        "definitions": list(WORK_DEFINITIONS),
+        "notes": work_notes,
+    }
+
     pairs = []
     for profile, static_vm, managed_vm in pair_list:
         s_mean = vms[static_vm]["phase2"]["rss"]["mean"]
@@ -886,6 +1063,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
         "host": host,
         "agent_log": agent,
         "warnings": warnings,
+        "work": work,
     }
     series = {
         "minutes": [(s["epoch"] - t0) / 60 for s in samples],
@@ -934,6 +1112,61 @@ def table(header, rows):
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     lines += ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
     return lines
+
+
+def four(value):
+    return "n/a" if value is None else f"{value:.4f}"
+
+
+def render_work(results):
+    """The "Work done" section of summary.md, as lines (empty when results has no work numbers)."""
+    work = results.get("work")
+    if not isinstance(work, dict):
+        return []
+    groups, vms = results["groups"], results["vms"]
+    out = [
+        "",
+        "## Work done (from the serial logs, not part of the verdict)",
+        "",
+        "Memory alone can mislead: a guest that gets less done needs less memory. These numbers count what each "
+        "group got done in each phase.",
+        "",
+    ]
+    rows = []
+    for phase, label in (("phase1", "Phase 1"), ("phase2", "Phase 2")):
+        for name, title in (("S", "static"), ("M", "MemoryOS")):
+            w = groups[name][phase]["work"]
+            rows.append([
+                label, f"{name} ({title})", count(w["steps"]), count(w["memory_steps"]), mib(w["mib_filled"]),
+                mib(w["schedule_progress_s"]), mib(w["stall_s"]), count(w["stalls"]), mib(w["longest_gap_s"]),
+            ])
+    out += table(["Phase", "Group", "Steps finished", "Memory steps", "MiB filled", "Schedule progress (s)",
+                  "Stall (s)", "Stalls", "Longest gap (s)"], rows)
+    out += ["", "Managed over static (M/S):", ""]
+    ratios = work["ratios_managed_over_static"]
+    out += table(
+        ["Phase", "Steps finished", "Memory steps", "MiB filled", "Schedule progress"],
+        [[label, *(four(ratios[phase][key]) for key in WORK_RATIO_KEYS)]
+         for phase, label in (("phase1", "Phase 1"), ("phase2", "Phase 2"))],
+    )
+    out += ["", "Per VM in Phase 2:", ""]
+    rows = []
+    for vm, d in vms.items():
+        w = d["phase2"].get("work")
+        if w is None:
+            rows.append([vm, d["group"]] + ["n/a"] * 6)
+            continue
+        rows.append([
+            vm, d["group"], count(w["steps"]), mib(w["mib_filled"]), mib(w["schedule_progress_s"]), mib(w["stall_s"]),
+            mib(w["longest_gap_s"]), mib(w["lowest_meminfo_available_mib"]),
+        ])
+    out += table(["VM", "Group", "Steps finished", "MiB filled", "Schedule progress (s)", "Stall (s)",
+                  "Longest gap (s)", "Lowest MemAvailable in the serial log (MiB)"], rows)
+    out += ["", f"Times: {work['time_mapping']}", "", "How they are counted:", ""]
+    out += [f"- {line}" for line in work["definitions"]]
+    out += ["", "Notes:", ""]
+    out += [f"- {note}" for note in work["notes"]] or ["- None."]
+    return out
 
 
 def render_summary(results, csv_path=None):
@@ -1083,6 +1316,7 @@ def render_summary(results, csv_path=None):
     out += table(["Group", "Steps", "Mean", "p95", "Max"], rows)
     out += ["", "Serial log time mapping per VM:", ""]
     out += [f"- {vm}: {d['serial']['mapping']}" for vm, d in vms.items()]
+    out += render_work(results)
     out += ["", "## Balloon direction reversals in Phase 2", ""]
     agent = results["agent_log"]
     rows = []

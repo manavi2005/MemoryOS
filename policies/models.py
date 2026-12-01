@@ -42,7 +42,7 @@ class Policy(models.Model):
     )
     min_vm_mib = models.PositiveIntegerField(default=256, validators=[MinValueValidator(128)])
     max_step_mib = models.PositiveIntegerField(
-        default=512, validators=[MinValueValidator(64), MaxValueValidator(8192)]
+        default=128, validators=[MinValueValidator(64), MaxValueValidator(8192)]
     )
     latency_budget_pct = models.FloatField(
         default=5.0,

@@ -76,7 +76,7 @@ Strategy, SimResult, HISTORY_TICKS). Canonical keys live in `engine/catalog.py`.
 - Baseline forecasters: `LastValueForecaster`, `RollingMaxForecaster`, `EwmaForecaster`, same `predict_mib` interface.
 - `train_default_forecaster(seed=0, ...) -> (QuantileForecaster, metrics)`.
 - `AdaptiveConformal(n, alpha, gamma, window, adaptive)` per-VM calibration with `bound(point) -> (upper, alpha_t)` and `update(...)`.
-- `MemoryOSStrategy(forecaster=None, risk_budget=0.02, headroom_pct=10, min_vm_mib=256, max_step_mib=512, protect_latency_critical=True, adaptive=True, ...)`.
+- `MemoryOSStrategy(forecaster=None, risk_budget=0.02, headroom_pct=10, min_vm_mib=256, max_step_mib=128, protect_latency_critical=True, adaptive=True, ..., min_guest_free_mib=128)`.
 
 ### `engine/metrics.py`, `engine/replay.py`, `engine/density.py`
 - `summarize(result, *, capacity_mib, static_p99_ms=None, static_peak_committed_mib=None, latency_budget_pct=5.0) -> dict` with the fields of `benchmarks.BenchmarkResult`.

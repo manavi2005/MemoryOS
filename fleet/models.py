@@ -238,6 +238,12 @@ class VMSample(models.Model):
         help_text="Host memory backing this VM as the hypervisor reports it (Firecracker process RSS). "
         "Empty when unknown, and always for digital-twin VMs.",
     )
+    available_mib = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Memory the guest kernel reports as available (MemAvailable, from Firecracker balloon statistics). "
+        "Empty when unknown, and always for digital-twin VMs.",
+    )
     squeezed = models.BooleanField(default=False)
     latency_ms = models.FloatField(default=0.0)
 

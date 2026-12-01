@@ -655,6 +655,228 @@ class GroupOptionTests(TempDirTest):
         self.assertFalse((self.dir / "bad").exists())
 
 
+def meminfo_line(vm, t, available=500):
+    return (f"[{t:>12.6f}] memoryos-workload[300]: memoryos-meminfo vm={vm} t={int(t)} total_mib=983 "
+            f"available_mib={available} free_mib={available}")
+
+
+def step_line(vm, t, planned_start, secs, mib, result="ok"):
+    return workload(vm, t, f"step=spike mib={mib} secs={secs} base_mib=400 result={result} "
+                           f"planned_start={planned_start} fill_s=1.00 late_s=0.00")
+
+
+# Guest uptimes: Phase 1 is [0, 1200) and Phase 2 is [1200, 4800) (LIVE = T0 + 20 min, END = LIVE + 60 min).
+P1_END, P2_END = LIVE - T0, END - T0
+
+
+def static_log(vm):
+    """Four 600 s steps of 300 MiB (the third idle); meminfo every 10 s with no gap."""
+    lines = [workload(vm, 30, "start seed=11 total_mib=983 plan=0 start_uptime_s=30.00")]
+    lines += [meminfo_line(vm, t, 400) for t in range(40, 1200, 10)]
+    lines.append(step_line(vm, 700, 0, 600, 300))  # Phase 1
+    lines += [meminfo_line(vm, t, 300) for t in range(1200, 5000, 10)]
+    lines += [
+        step_line(vm, 1250, 600, 600, 300),  # Phase 2
+        step_line(vm, 1900, 1200, 600, 0),  # Phase 2, idle
+        step_line(vm, 2500, 1800, 600, 300),  # Phase 2
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def managed_log(vm):
+    """Steps that finish late or are killed, and meminfo gaps: one across go-live, one of exactly 45 s, one of 46 s."""
+    lines = [workload(vm, 30, "start seed=11 total_mib=983 plan=0 start_uptime_s=30.00")]
+    lines += [meminfo_line(vm, t) for t in range(40, 1160, 10)]  # last line at 1150, then 80 s of silence
+    lines += [
+        step_line(vm, 400, 0, 100, 200),  # Phase 1
+        step_line(vm, 1100, 100, 50, 0),  # Phase 1, idle; planned end 150
+        step_line(vm, 1300, 150, 60, 100, result="killed"),  # Phase 2, killed: not finished
+        step_line(vm, 1500, 210, 40, 150),  # Phase 2
+        step_line(vm, 2000, 250, 30, 0),  # Phase 2, idle; planned end 280
+        step_line(vm, 5000, 280, 20, 80),  # after Phase 2
+    ]
+    lines += [meminfo_line(vm, t, 20 if t == 1500 else 500) for t in range(1230, 2010, 10)]
+    lines.append(meminfo_line(vm, 2045))  # 45 s after 2000: not a stall
+    lines += [meminfo_line(vm, t) for t in range(2091, 5000, 10)]  # 46 s after 2045: a stall of 36 s
+    return "\n".join(lines) + "\n"
+
+
+def work_logs(static_vms=apr.STATIC_VMS, managed_vms=apr.MANAGED_VMS, skip=()):
+    """{vm: (path, text)} as load_serial_logs() returns it; `skip` VMs get no log."""
+    logs = {vm: (f"{vm}.log", static_log(vm)) for vm in static_vms}
+    logs.update({vm: (f"{vm}.log", managed_log(vm)) for vm in managed_vms})
+    return {vm: entry for vm, entry in logs.items() if vm not in skip}
+
+
+class WorkTests(TempDirTest):
+    def test_per_vm_work(self):
+        r = self.analyze(scenario(), serial_logs=work_logs())
+        s1, s2 = r["vms"]["vm-0001"]["phase1"]["work"], r["vms"]["vm-0001"]["phase2"]["work"]
+        self.assertEqual((s1["steps"], s1["memory_steps"], s1["mib_filled"]), (1, 1, 300))
+        self.assertEqual((s1["planned_end_at_start_s"], s1["planned_end_at_end_s"], s1["schedule_progress_s"]),
+                         (0, 600, 600))
+        self.assertEqual((s2["steps"], s2["memory_steps"], s2["mib_filled"]), (3, 2, 600))
+        self.assertEqual((s2["planned_end_at_start_s"], s2["planned_end_at_end_s"], s2["schedule_progress_s"]),
+                         (600, 2400, 1800))
+        self.assertEqual((s2["stall_s"], s2["stalls"], s2["longest_gap_s"]), (0, 0, None))
+        self.assertEqual(s2["lowest_meminfo_available_mib"], 300)
+        self.assertEqual(s2["meminfo_lines"], 360)  # 1200 to 4790 every 10 s
+        self.assertEqual(s2["uptime_window_s"], [P1_END, P2_END])
+
+        m1, m2 = r["vms"]["vm-0005"]["phase1"]["work"], r["vms"]["vm-0005"]["phase2"]["work"]
+        self.assertEqual((m1["steps"], m1["memory_steps"], m1["mib_filled"], m1["schedule_progress_s"]),
+                         (2, 1, 200, 150))
+        # The killed step does not count; the step at uptime 5000 is past the end of Phase 2.
+        self.assertEqual((m2["steps"], m2["memory_steps"], m2["mib_filled"]), (2, 1, 150))
+        self.assertEqual((m2["planned_end_at_start_s"], m2["planned_end_at_end_s"], m2["schedule_progress_s"]),
+                         (150, 280, 130))
+        # The 80 s gap from 1150 to 1230 stalls 1160 to 1230: 40 s in Phase 1 and 30 s in Phase 2.
+        self.assertEqual((m1["stall_s"], m1["stalls"], m1["longest_gap_s"]), (40, 1, 80))
+        # Phase 2 adds the 46 s gap (36 s); the gap of exactly 45 s is not a stall.
+        self.assertEqual((m2["stall_s"], m2["stalls"], m2["longest_gap_s"]), (66, 2, 80))
+        self.assertEqual(m2["lowest_meminfo_available_mib"], 20)
+        self.assertEqual(m1["meminfo_lines"], 112)  # 40 to 1150
+
+    def test_group_sums_and_ratios(self):
+        r = self.analyze(scenario(), serial_logs=work_logs())
+        s2, m2 = r["groups"]["S"]["phase2"]["work"], r["groups"]["M"]["phase2"]["work"]
+        self.assertEqual((s2["steps"], s2["memory_steps"], s2["mib_filled"], s2["schedule_progress_s"]),
+                         (12, 8, 2400, 7200))
+        self.assertEqual((m2["steps"], m2["memory_steps"], m2["mib_filled"], m2["schedule_progress_s"]),
+                         (8, 4, 600, 520))
+        self.assertEqual((s2["stall_s"], s2["stalls"], m2["stall_s"], m2["stalls"]), (0, 0, 264, 8))
+        self.assertEqual((m2["longest_gap_s"], m2["lowest_meminfo_available_mib"]), (80, 20))
+        self.assertEqual(m2["vms_without_serial_log"], [])
+        ratios = r["work"]["ratios_managed_over_static"]
+        self.assertAlmostEqual(ratios["phase2"]["steps"], 8 / 12)
+        self.assertAlmostEqual(ratios["phase2"]["memory_steps"], 0.5)
+        self.assertAlmostEqual(ratios["phase2"]["mib_filled"], 0.25)
+        self.assertAlmostEqual(ratios["phase2"]["schedule_progress_s"], 520 / 7200)
+        self.assertAlmostEqual(ratios["phase1"]["steps"], 2.0)
+        self.assertAlmostEqual(ratios["phase1"]["schedule_progress_s"], 600 / 2400)
+        self.assertEqual(r["groups"]["M"]["phase1"]["work"]["stall_s"], 160)
+        self.assertIn("wall time = first sample's epoch", r["work"]["time_mapping"])
+        self.assertIn("Phase 2 is 1200 to 4800 s", r["work"]["time_mapping"])
+        self.assertEqual(r["work"]["notes"], [])
+
+    def test_work_does_not_change_the_verdict(self):
+        without = self.analyze(scenario(m_phase2=800))
+        with_logs = self.analyze(scenario(m_phase2=800), serial_logs=work_logs())
+        self.assertEqual(with_logs["verdict"], without["verdict"])
+        self.assertEqual(with_logs["groups"]["M"]["phase2"]["rss"], without["groups"]["M"]["phase2"]["rss"])
+
+    def test_missing_log_leaves_the_group_sums_unknown(self):
+        r = self.analyze(scenario(), serial_logs=work_logs(skip=("vm-0003",)))
+        self.assertIsNone(r["vms"]["vm-0003"]["phase2"]["work"])
+        s2 = r["groups"]["S"]["phase2"]["work"]
+        self.assertIsNone(s2["steps"])
+        self.assertIsNone(s2["schedule_progress_s"])
+        self.assertEqual(s2["vms_without_serial_log"], ["vm-0003"])
+        self.assertIsNone(r["work"]["ratios_managed_over_static"]["phase2"]["steps"])
+        self.assertEqual(r["groups"]["M"]["phase2"]["work"]["steps"], 8)  # the other group is complete
+        self.assertIn("vm-0003: no serial log, so its work and its group's sums are unknown.", r["work"]["notes"])
+
+    def test_no_meminfo_lines_or_an_early_end(self):
+        logs = work_logs()
+        text = logs["vm-0006"][1]
+        logs["vm-0006"] = ("vm-0006.log", "\n".join(l for l in text.splitlines() if "meminfo" not in l))
+        def before_4000(line):  # meminfo lines stop at uptime 3991; the step lines stay
+            return "meminfo" not in line or int(line.split(" t=")[1].split()[0]) < 4000
+
+        logs["vm-0007"] = ("vm-0007.log", "\n".join(filter(before_4000, logs["vm-0007"][1].splitlines())))
+        r = self.analyze(scenario(), serial_logs=logs)
+        self.assertIsNone(r["vms"]["vm-0006"]["phase2"]["work"]["stall_s"])
+        self.assertEqual(r["vms"]["vm-0006"]["phase2"]["work"]["steps"], 2)
+        self.assertIsNone(r["groups"]["M"]["phase2"]["work"]["stall_s"])
+        self.assertEqual(r["groups"]["M"]["phase2"]["work"]["steps"], 8)
+        notes = r["work"]["notes"]
+        self.assertIn("vm-0006: no memoryos-meminfo line, so its stall time is unknown.", notes)
+        self.assertTrue(any(n.startswith("vm-0007: its last memoryos-meminfo line is at guest uptime 3991 s, 809 s")
+                            for n in notes))
+
+    def test_static_zero_gives_no_ratio(self):
+        logs = work_logs()
+        for vm in apr.STATIC_VMS:  # the static guests finish nothing
+            logs[vm] = (f"{vm}.log", "\n".join(l for l in logs[vm][1].splitlines() if "result=" not in l))
+        r = self.analyze(scenario(), serial_logs=logs)
+        self.assertEqual(r["groups"]["S"]["phase2"]["work"]["schedule_progress_s"], 0)
+        self.assertIsNone(r["work"]["ratios_managed_over_static"]["phase2"]["schedule_progress_s"])
+        self.assertEqual(apr.work_ratio(0, 10), 0)
+        self.assertIsNone(apr.work_ratio(5, 0))
+        self.assertIsNone(apr.work_ratio(None, 10))
+
+    def test_mirrored_layout_gives_the_same_work(self):
+        original = self.analyze(scenario(), serial_logs=work_logs())
+        mirrored_logs = work_logs(static_vms=apr.MANAGED_VMS, managed_vms=apr.STATIC_VMS)
+        swapped = self.analyze(mirrored(scenario()), serial_logs=mirrored_logs, **SWAPPED)
+        for phase in apr.PHASES:
+            for group in ("S", "M"):
+                self.assertEqual(swapped["groups"][group][phase]["work"], original["groups"][group][phase]["work"])
+        self.assertEqual(swapped["work"]["ratios_managed_over_static"], original["work"]["ratios_managed_over_static"])
+        self.assertEqual(swapped["vms"]["vm-0001"]["phase2"]["work"], original["vms"]["vm-0005"]["phase2"]["work"])
+
+    def test_helpers(self):
+        steps = [
+            {"result": "ok", "uptime": 10, "planned_start": 0, "secs": 30},
+            {"result": "killed", "uptime": 20, "planned_start": 30, "secs": 30},
+            {"result": "ok", "uptime": 40, "planned_start": math.nan, "secs": 30},  # no planned clock: skipped
+            {"result": "ok", "uptime": math.nan, "planned_start": 60, "secs": 30},  # untimed: skipped
+            {"result": "ok", "uptime": 50, "planned_start": 90, "secs": 10},
+        ]
+        self.assertEqual(apr.planned_end_by(steps, 10), 0)
+        self.assertEqual(apr.planned_end_by(steps, 11), 30)
+        self.assertEqual(apr.planned_end_by(steps, 45), 30)
+        self.assertEqual(apr.planned_end_by(steps, 51), 100)
+        lines = [{"uptime": t} for t in (0, 10, 100, 110, 156, 202)]  # gaps 90 (stall 80), 46 (stall 36), 46
+        self.assertEqual(apr.stall_time(lines, 0, 1000), (80 + 36 + 36, 3, 90))
+        self.assertEqual(apr.stall_time(lines, 50, 60), (10, 1, 90))  # the slice of one stall
+        self.assertEqual(apr.stall_time(lines, 0, 20), (0, 0, None))  # the stall starts at 20
+        self.assertEqual(apr.stall_time(lines, 100, 166), (36, 1, 46))  # 120 to 156; 166 to 202 is outside
+        self.assertEqual(apr.stall_time([{"uptime": 0}, {"uptime": 45}], 0, 100), (0, 0, None))
+
+    def test_parse_keeps_step_fields_and_meminfo(self):
+        parsed = apr.parse_serial_log(managed_log("vm-0005"))
+        first = parsed["steps"][0]
+        self.assertEqual((first["mib"], first["secs"], first["planned_start"], first["result"]), (200, 100, 0, "ok"))
+        self.assertEqual(parsed["meminfo"][0], {"uptime": 40, "available_mib": 500})
+        self.assertEqual(len(parsed["killed_steps"]), 1)
+        self.assertEqual(parsed["oom_kills"], [])
+
+    def test_min_available_over_every_row(self):
+        def change(t, vm, row):
+            if vm == "vm-0006" and t == LIVE + 600:
+                row["guest_available_mib"] = 12
+        # The dip falls in a sample dropped because vm-0002 has no row then.
+        r = self.analyze(scenario(change=change), skip=lambda t, vm: t == LIVE + 600 and vm == "vm-0002")
+        self.assertEqual(r["vms"]["vm-0006"]["phase2"]["min_guest_available_mib"], 700)
+        self.assertEqual(r["vms"]["vm-0006"]["phase2"]["min_guest_available_mib_all_rows"], 12)
+
+    def test_summary_work_section(self):
+        serial = self.dir / "serial"
+        serial.mkdir()
+        for vm, (name, text) in work_logs().items():
+            (serial / name).write_text(text)
+        path = self.dir / "run.csv"
+        write_csv(path, scenario(m_phase2=800))
+        out = self.dir / "out"
+        apr.run(path, LIVE, out, 60, serial_dir=serial, chart=False)
+        summary = (out / "summary.md").read_text()
+        heading = "## Work done (from the serial logs, not part of the verdict)"
+        self.assertLess(summary.index("Serial log time mapping per VM:"), summary.index(heading))
+        self.assertLess(summary.index(heading), summary.index("## Balloon direction reversals in Phase 2"))
+        self.assertIn("| Phase 2 | S (static) | 12 | 8 | 2,400 | 7,200 | 0 | 0 | n/a |", summary)
+        self.assertIn("| Phase 2 | M (MemoryOS) | 8 | 4 | 600 | 520 | 264 | 8 | 80 |", summary)
+        self.assertIn("| Phase 2 | 0.6667 | 0.5000 | 0.2500 | 0.0722 |", summary)
+        self.assertIn("| vm-0005 | M | 2 | 150 | 130 | 66 | 80 | 20 |", summary)
+        for line in apr.WORK_DEFINITIONS:
+            self.assertIn(f"- {line}\n", summary)
+        self.assertNotIn("\u2014", summary)
+        results = json.loads((out / "results.json").read_text())
+        self.assertEqual(results["groups"]["M"]["phase2"]["work"]["schedule_progress_s"], 520)
+        self.assertEqual(results["work"]["definitions"], list(apr.WORK_DEFINITIONS))
+        self.assertEqual(results["verdict"]["verdict"], "SUCCESS")
+
+
 class RecorderBeatsLateSerialTimesTests(TempDirTest):
     def test_a_kill_the_recorder_saw_in_phase1_is_not_moved_into_phase2(self):
         # The recorder column is 0 throughout Phase 2 for vm-0005; a serial line mapped late by the

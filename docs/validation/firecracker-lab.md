@@ -576,8 +576,9 @@ python3 agent/memoryos_agent.py --config /srv/fc-lab/agent.json
 Each balloon change gets its own log line, for example
 `vm-0002: balloon 0 -> 512 MiB (limit 512 MiB) inflate: ...`, and the local clamp is
 logged when it trims a request. Two separate limits slow reclaim: the Console takes at
-most 512 MiB from a VM per interval, and the agent lets a balloon grow by at most
-1024 MiB per step. Giving memory back is never slowed by the agent.
+most the policy's largest reclaim step from a VM per interval (128 MiB in a new
+policy; a policy saved before that default keeps its own value until it is edited),
+and the agent lets a balloon grow by at most 1024 MiB per step. Giving memory back is never slowed by the agent.
 
 **Stopping the live agent.** On Ctrl-C (SIGINT), SIGTERM or SIGHUP (which a closed
 terminal or a dropped SSH connection sends), the agent deflates every balloon it moved

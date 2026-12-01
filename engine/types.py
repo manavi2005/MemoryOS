@@ -78,6 +78,10 @@ class Observation:
     # the VMM process VmRSS, which includes about 30 MiB of fixed overhead); NaN
     # where unknown. None when the hypervisor reports nothing.
     backed_mib: np.ndarray | None = None
+    # (n,) memory the guest can still use, page cache included, like Linux
+    # MemAvailable (for Firecracker the balloon statistics' available_memory);
+    # NaN where unknown. None when nothing reports it.
+    available_mib: np.ndarray | None = None
 
 
 @dataclass
@@ -158,6 +162,10 @@ class SimResult:
     # record_vm_series is on.
     backed_mib: np.ndarray | None = None
     vm_backed_mib: np.ndarray | None = None
+    # (ticks, n) memory each guest could still use, the true value (memory it can
+    # see minus its working set), when record_vm_series is on. The controller's
+    # Observation.available_mib is derived from the noisy estimate instead.
+    available_mib: np.ndarray | None = None
 
     @property
     def oom_kills(self):

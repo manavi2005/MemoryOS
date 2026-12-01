@@ -100,7 +100,12 @@ tick, vectorised over VMs:
    across VMs adds the rest.
 8. **Observation.** `demand_estimate = max(0, d * (1 + N(0, wss_noise)))`
    (DAMON or idle page tracking error), up to 36 ticks of history, and for
-   squeezed VMs `shortfall_mib = max(0, estimate - L)`. With `host.lazy_backing`,
+   squeezed VMs `shortfall_mib = max(0, estimate - L)`. `available_mib =
+   max(0, visible - min(estimate, visible))`, where `visible` is the limit in
+   force (the demand during a deflate-on-OOM tick, the allocation for
+   non-enforcing strategies), so the controller's free-memory reading carries the
+   estimate's noise; `SimResult.available_mib` keeps the true value, `visible`
+   minus the working set held. With `host.lazy_backing`,
    `backed_mib` is each VM's backed memory plus `host.backed_overhead_mib`, the way
    Firecracker's VmRSS includes the VMM process itself; otherwise it is None.
 9. **Actuation.** `strategy.decide(obs)` returns targets. They are clipped to
@@ -236,18 +241,19 @@ Baselines (`baselines.py`, defaults in `BASELINE_DEFAULTS`):
 `MemoryOSStrategy` forecasts each VM's peak working set over the next 2 ticks
 (20 seconds), calibrates that forecast to the risk budget with adaptive conformal
 inference, and turns the bound into a balloon limit. Its other defaults:
-`risk_budget=0.02`, `headroom_pct=10`, `min_vm_mib=256`, `max_step_mib=512`,
-`backoff_ticks=6`, latency-critical VMs protected. Three parameters control how
+`risk_budget=0.02`, `headroom_pct=10`, `min_vm_mib=256`, `max_step_mib=128`,
+`backoff_ticks=6`, latency-critical VMs protected. Four parameters control how
 it takes memory:
 
 | Parameter | Default | Rule |
 |---|---|---|
 | `inflate_dwell_ticks` | 3 | a lower target must persist for this many decisions in a row before the limit falls (3 ticks is 30 seconds). 1 lowers at once |
-| `min_reclaim_mib` | 64 | deadband: a target less than this far below the limit holds the limit. Raising is never delayed |
+| `min_reclaim_mib` | 64 | deadband: a target less than this far below the limit holds the limit. Raising is never delayed. Also the margin above `min_guest_free_mib` at which reclaim stops |
 | `backed_overhead_mib` | 32 | fixed host memory in `Observation.backed_mib` that is not guest memory (about 30 MiB for Firecracker), subtracted before the backed-memory cap |
+| `min_guest_free_mib` | 128 | memory each guest keeps available (Linux MemAvailable, page cache included) where `Observation.available_mib` reports it. Below it the guest gets memory back; reclaim stops `min_reclaim_mib` above it. Finite and >= 0 |
 
 Each decision, per VM, in this order (`limit` is the limit in force, `estimate`
-the working-set estimate):
+the working-set estimate, `available` the guest's `Observation.available_mib`):
 
 1. **Bound.** `target = min(max(upper * (1 + headroom_pct / 100), floor), allocated)`,
    where `upper` is the calibrated bound and `floor = min(max(min_vm_mib, VM
@@ -261,7 +267,30 @@ the working-set estimate):
    by more than the memory the host has backed and the guest is not using (page
    cache counts as not in use). Where `backed_mib` is None or NaN there is no cap;
    in the twin the cap is therefore active only with `host.lazy_backing` on.
-4. **Hysteresis**, slow to take and fast to give, on the capped target:
+4. **Guest free-memory floor, with a deadband.** Where `available` is given and
+   finite (a negative value counts as 0):
+   * `available < min_guest_free_mib`: `target = max(target, limit + (min_guest_free_mib - available))`.
+     The guest gets the difference back: the target is a rise, so the next step
+     applies it at once and clears the VM's streak.
+   * otherwise, with `spare = available - (min_guest_free_mib + min_reclaim_mib)`:
+     `target = max(target, min(limit, limit - spare))`. One decision never lowers
+     a limit by more than would leave the guest `min_guest_free_mib +
+     min_reclaim_mib` available (192 MiB with the defaults), and a guest with
+     128 to 192 MiB available is held. Without the deadband the controller
+     reclaimed guests to exactly 128 MiB, so the next 1 MiB rise in the working
+     set put them below the floor, which on a live host also counts as a squeeze
+     and starts a back-off, and the balloon cycled.
+
+   Either way `target >= limit - (available - min_guest_free_mib)`. The rule
+   works on differences, so it does not depend on how the guest's MemTotal
+   relates to its allocation (on Firecracker MemTotal is about 41 MiB below it).
+   Where `available` is None or NaN there is no floor. On a live host
+   `available` is the guest's MemAvailable from Firecracker's balloon
+   statistics. The twin reports the memory the guest can see (the limit in
+   force for enforcing strategies, the allocation otherwise) minus the noisy
+   working-set estimate, so the controller never sees the true working set;
+   page cache counts as available.
+5. **Hysteresis**, slow to take and fast to give, on the capped target:
    * `target > limit`: applied at once, and the VM's streak is cleared.
    * `limit - min_reclaim_mib <= target <= limit`: the limit holds, and the
      streak is cleared.
@@ -269,45 +298,90 @@ the working-set estimate):
      streak, which also remembers the highest target seen in it. On the
      `inflate_dwell_ticks`-th such decision in a row the limit falls to that
      highest target and the streak is cleared; before that the limit holds.
+     Each target in the streak passed steps 3 and 4, so the drop still keeps the
+     latest floor.
    * Protected latency-critical VMs never build a streak.
-5. **Step cap.** `target = max(target, limit - max_step_mib)`. Because the streak
+6. **Step cap.** `target = max(target, limit - max_step_mib)`. Because the streak
    restarts after every drop, a reclaim larger than `max_step_mib` proceeds one
-   step every `inflate_dwell_ticks` decisions (512 MiB every 30 seconds with the
-   defaults).
-6. **Protection.** Latency-critical VMs get their allocation (when
+   step every `inflate_dwell_ticks` decisions (128 MiB every 30 seconds with the
+   defaults). Returning memory, including a rise from step 4, is not capped.
+7. **Protection.** Latency-critical VMs get their allocation (when
    `protect_latency_critical` is on), and no target exceeds the allocation.
 
 The simulator's balloon rate limits then apply as usual. A `decide()` call for
 the same tick as the previous one is a retry: the streaks are restored to where
 they were before that decision, so nothing is counted twice. `get_state()` saves
 the streaks (`inflate_streak`, `inflate_streak_max`); a state saved before they
-existed restores with every streak at zero. `inflate_dwell_ticks=1` with
-`min_reclaim_mib=0` reproduces the behaviour before hysteresis. Each decision's
-reason says which rule applied, for example `wait 2/3: forecast low, ...`,
-`reclaim 512 MiB (limited to unused host memory): ...` or
-`hold: host never allocated this memory (host RSS ...)`. Resetting a VM's
-history when its guest reboots is done by the Console
+existed restores with every streak at zero. The floor keeps no state.
+`inflate_dwell_ticks=1` with `min_reclaim_mib=0` reproduces the behaviour before
+hysteresis. `min_guest_free_mib=0` with `max_step_mib=512` is not quite the
+controller before the floor, because reclaim still stops `min_reclaim_mib` above
+the floor; in the twin runs below it reclaimed within 0.01 GiB of it. Each
+decision's reason says which rule applied, for example `wait 2/3: forecast low, ...`,
+`reclaim 512 MiB (limited to unused host memory): ...`,
+`reclaim 72 MiB (limited to keep 192 MiB free): ...`,
+`return 88 MiB: guest free memory 40 MiB, below the 128 MiB floor`,
+`hold: guest free memory 158 MiB, keeping the 128 MiB floor` or
+`hold: host never allocated this memory (host RSS ...)`. A back-off keeps its own
+reason while it lasts, even when the floor raises the limit further. No other
+reason contains "back" or "squeez", which the Console reads as a back-off.
+Resetting a VM's history when its guest reboots is done by the Console
 (`fleet/twin_service.py`, from the instance id the agent reports), not by the
 engine.
 
-Effect in the twin, from runs on seeds 101 to 103 with 32 VMs, 720 ticks and the
-trained forecaster. These are the twin's numbers, not measurements. "Before" is
-the controller's earlier defaults, "now" the current ones. Host memory saved is
-measured with `lazy_backing` on, against static's backed memory (static's mean
-backed memory: 64.19 GiB on `ai_sandboxes`, 67.15 GiB on `web_mix`).
+Effect in the twin, from runs on seeds 101 to 103 with 32 VMs, 720 ticks, the
+trained forecaster and a host of 1.1 times the fleet's allocation. These are the
+twin's numbers, not measurements. "Before" is the controller before the floor,
+with 512 MiB steps (run with `Observation.available_mib` hidden from it); "now"
+is the current defaults, with the controller reading free memory from the noisy
+estimate (step 4). Values are means over the three seeds; emergency deflates are
+summed. "Under 128 MiB free" is the share of VM-ticks with less than 128 MiB of
+free memory (the memory the guest can see minus its true working set). "Drops
+under 128 MiB" is the share of the controller's limit drops that left a guest
+less than 128 MiB above the true working set it held when the controller decided.
+Host memory saved is measured with `lazy_backing` on, against static's backed
+memory (static's mean backed memory: 64.19 GiB on `ai_sandboxes`, 67.15 GiB on
+`web_mix`).
 
-| Scenario | Defaults | Mean reclaimed (limits) | Balloon reversals per VM | Host memory saved, lazy backing |
-|---|---|---|---|---|
-| `ai_sandboxes` | before | 46.52 GiB | 236.6 | 31.1 GiB |
-| `ai_sandboxes` | now | 44.21 GiB | 25.2 | 29.2 GiB |
-| `web_mix` | before | 46.85 GiB | 324.0 | 26.6 GiB |
-| `web_mix` | now | 45.18 GiB | 35.9 | 25.5 GiB |
+| Scenario | Defaults | Lazy backing | Mean reclaimed (limits) | p99 inflation | Squeeze rate | Emergency deflates | Balloon reversals per VM | Under 128 MiB free | Drops under 128 MiB | Mean backed (saved) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `ai_sandboxes` | before | off | 44.21 GiB | 2.52% | 0.350% | 189 | 25.2 | 19.5% | 6.0% | |
+| `ai_sandboxes` | now | off | 38.47 GiB | 1.82% | 0.299% | 148 | 18.9 | 2.9% | 0% | |
+| `ai_sandboxes` | before | on | 43.64 GiB | 2.46% | 0.344% | 184 | 23.6 | 19.3% | 5.2% | 34.96 GiB (29.2 GiB) |
+| `ai_sandboxes` | now | on | 38.24 GiB | 1.81% | 0.299% | 147 | 18.6 | 2.9% | 0% | 39.39 GiB (24.8 GiB) |
+| `web_mix` | before | off | 45.18 GiB | 0.89% | 0.179% | 64 | 35.9 | 18.0% | 6.2% | |
+| `web_mix` | now | off | 41.83 GiB | 0.54% | 0.139% | 41 | 26.2 | 1.3% | 0% | |
+| `web_mix` | before | on | 44.60 GiB | 0.92% | 0.177% | 63 | 35.5 | 17.4% | 5.5% | 41.69 GiB (25.5 GiB) |
+| `web_mix` | now | on | 41.63 GiB | 0.54% | 0.136% | 41 | 26.0 | 1.3% | 0% | 43.92 GiB (23.2 GiB) |
 
-On `ai_sandboxes`, p99 inflation went from 2.84% to 2.52% and emergency deflates
-from 205 to 189; both settings met the SLO at 3 of 3 seeds with 0 OOM kills. So
-the new defaults cut balloon reversals about ninefold for 3.6% (`web_mix`) to
-5.0% (`ai_sandboxes`) less reclaimed memory, and 4.1% to 6.1% less host memory
-saved under lazy backing.
+Every row had 0 OOM kills and met the SLO at 3 of 3 seeds. Before, the lowest
+drop left a guest 36 MiB above its working set. Now none of the 6,006 drops on
+`ai_sandboxes` and 4,225 on `web_mix` (three seeds, lazy backing off) left less
+than 160 MiB, even though the controller saw only the noisy estimate, and the
+largest one-tick drop is 128 MiB instead of 512 MiB. The deadband is part of
+this: with the floor and the noisy reading but no deadband, 0.4% to 0.9% of
+drops left less than 128 MiB (the lowest 111 MiB) and reversals were 20.0 and
+32.0 per VM; the deadband cost 0.31 to 0.35 GiB of mean reclaimed memory. The
+lowest per-VM free memory (the 10th percentile over VMs of each VM's minimum)
+is 0 MiB in every row: 59% to 74% of VMs run short at least once, mostly from
+bursts that arrive within one tick (an agent sandbox's tool run adds 15% to 60%
+of its allocation), which a 128 MiB floor cannot cover. The cost is reclaimed
+memory: 13.0% less on `ai_sandboxes` and 7.4% less on `web_mix`, and 15.2% and
+8.8% less host memory saved under lazy backing. Most of it comes from the
+smaller step, not the floor: with `max_step_mib=512` the floor and its deadband
+alone cost 0.7 GiB of mean reclaimed memory on either scenario and cut the
+VM-ticks under 128 MiB free to 3.2% (`ai_sandboxes`) and 1.4% (`web_mix`). With
+128 MiB steps the balloons take 59 to 66 ticks instead of 14 to 20 to reach 95%
+of their steady reclaim after boot (lazy backing off), and steady reclaim (the mean over ticks 240
+to 719) is 9.5% lower on `ai_sandboxes` and 2.2% lower on `web_mix` from the
+smaller step alone, and 10.9% and 3.8% lower with the floor as well. The twin
+cannot show the gain that motivated the change, because its demand does not
+slow down when a guest runs short (see Limitations).
+
+Before these defaults, the inflation hysteresis (`inflate_dwell_ticks=3`,
+`min_reclaim_mib=64`) cut balloon reversals about ninefold on the same runs
+(236.6 to 25.2 per VM on `ai_sandboxes`, 324.0 to 35.9 on `web_mix`) for 3.6% to
+5.0% less reclaimed memory.
 
 ## Metrics (`metrics.py`)
 

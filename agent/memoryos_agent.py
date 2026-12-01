@@ -543,7 +543,8 @@ class VMReading:
     limit_mib: int  # allocated minus the balloon's actual size
     resident_mib: int  # memory the guest has touched (total minus free)
     major_faults: int  # major page faults during the last interval
-    available_mib: int  # guest MemAvailable
+    available_mib: int | None  # guest MemAvailable, rounded down; None when the guest does not report it
+    available_estimate_mib: int  # available_mib, or free plus page cache without it (what the fail-safe uses)
     balloon_target_mib: int
     balloon_actual_mib: int
     major_faults_total: int | None = None  # the guest's cumulative counter, kept for the next delta
@@ -559,6 +560,7 @@ class VMReading:
             "demand_mib": self.demand_mib,
             "limit_mib": self.limit_mib,
             "resident_mib": self.resident_mib,
+            "available_mib": self.available_mib,
             "major_faults": self.major_faults,
             "backed_mib": self.backed_mib,
             "instance_id": self.instance_id,
@@ -572,6 +574,9 @@ def stats_to_vm_reading(vm, stats, previous_major_faults=None, deflate_on_oom=Fa
     - demand (working set) = total_memory - available_memory
     - resident = total_memory - free_memory
     - limit = allocated_mib - actual_mib
+    - available = available_memory (the guest's MemAvailable), rounded down to
+      whole MiB and at most allocated_mib; None when the guest does not report
+      it, since free_memory + disk_caches is only a stand-in
 
     A Linux guest removes inflated balloon pages from MemTotal only when the
     balloon was configured without deflate_on_oom. With deflate_on_oom the
@@ -589,7 +594,8 @@ def stats_to_vm_reading(vm, stats, previous_major_faults=None, deflate_on_oom=Fa
     actual = _stat_int(stats, "actual_mib")
     total = _stat_int(stats, "total_memory")
     free = _stat_int(stats, "free_memory", required=False)
-    available = _stat_int(stats, "available_memory", required=False)
+    reported_available = _stat_int(stats, "available_memory", required=False)
+    available = reported_available
     if available is None:
         # Guest kernels that do not report MemAvailable: free plus page cache
         # is the closest stand-in.
@@ -600,6 +606,11 @@ def stats_to_vm_reading(vm, stats, previous_major_faults=None, deflate_on_oom=Fa
         free = available
     available = min(available, total)
     free = min(free, total)
+
+    # MemAvailable already leaves out pages the balloon holds, with or without
+    # deflate_on_oom, so it needs no balloon correction.
+    available_estimate = min(available // MIB, allocated)
+    available_mib = None if reported_available is None else available_estimate
 
     balloon_in_total = actual if deflate_on_oom else 0
     demand = max(0, bytes_to_mib(total - available) - balloon_in_total)
@@ -619,7 +630,8 @@ def stats_to_vm_reading(vm, stats, previous_major_faults=None, deflate_on_oom=Fa
         limit_mib=max(0, allocated - actual),
         resident_mib=min(resident, allocated),
         major_faults=faults,
-        available_mib=bytes_to_mib(available),
+        available_mib=available_mib,
+        available_estimate_mib=available_estimate,
         balloon_target_mib=target,
         balloon_actual_mib=actual,
         major_faults_total=faults_total,
@@ -1214,6 +1226,7 @@ class Agent:
         self._previous_faults = {}
         self._vm_errors = {}
         self._backing_missing = set()  # VMs whose missing Firecracker process was already logged
+        self._available_missing = set()  # VMs whose missing MemAvailable was already logged
         self._instances = {}  # vm_id -> the instance_id last reported
         self._psi_warned = False
         # Every VM whose balloon this process asked Firecracker to resize, in
@@ -1271,6 +1284,16 @@ class Agent:
                 log.info("%s: readings are back", vm_id)
                 del self._vm_errors[vm_id]
             self._previous_faults[vm_id] = reading.major_faults_total
+            if reading.available_mib is None:
+                if vm_id not in self._available_missing:
+                    log.warning(
+                        "%s: the guest does not report MemAvailable, so available_mib is sent as null "
+                        "(the fail-safe uses free memory plus page cache instead)",
+                        vm_id,
+                    )
+                    self._available_missing.add(vm_id)
+            else:
+                self._available_missing.discard(vm_id)
             reading.backed_mib, reading.instance_id = self._read_backing(vm)
             readings.append(reading)
         return host, readings
@@ -1497,7 +1520,8 @@ class Agent:
         """While the Console is unreachable, deflate balloons of starving guests.
 
         Acts only after `after_seconds` without a successful answer, only on
-        guests whose MemAvailable is below `guest_min_available_mib`, by at most
+        guests whose MemAvailable (free plus page cache when the guest does
+        not report MemAvailable) is below `guest_min_available_mib`, by at most
         `step_mib` per guest per interval, and only while the host keeps
         `host_min_available_mib` of its own MemAvailable. It never inflates:
         the new target is at most the balloon's actual size minus the step, so
@@ -1514,8 +1538,8 @@ class Agent:
         room = host.available_mib - settings["host_min_available_mib"]
         deflated = 0
         warned_room = False
-        for reading in sorted(readings, key=lambda r: r.available_mib):
-            if reading.available_mib >= settings["guest_min_available_mib"] or reading.balloon_target_mib <= 0:
+        for reading in sorted(readings, key=lambda r: r.available_estimate_mib):
+            if reading.available_estimate_mib >= settings["guest_min_available_mib"] or reading.balloon_target_mib <= 0:
                 continue
             held = min(reading.balloon_target_mib, reading.balloon_actual_mib)
             amount = max(0, held - int(settings["step_mib"]))
@@ -1532,7 +1556,7 @@ class Agent:
             if self.dry_run:
                 log.warning(
                     "fail-safe (dry run): would deflate %s balloon %d -> %d MiB (guest has %d MiB available)",
-                    reading.vm_id, reading.balloon_target_mib, amount, reading.available_mib,
+                    reading.vm_id, reading.balloon_target_mib, amount, reading.available_estimate_mib,
                 )
             else:
                 try:
@@ -1542,7 +1566,7 @@ class Agent:
                     continue
                 log.warning(
                     "fail-safe: Console unreachable, deflated %s balloon %d -> %d MiB (guest had %d MiB available)",
-                    reading.vm_id, reading.balloon_target_mib, amount, reading.available_mib,
+                    reading.vm_id, reading.balloon_target_mib, amount, reading.available_estimate_mib,
                 )
             room -= returned
             deflated += 1

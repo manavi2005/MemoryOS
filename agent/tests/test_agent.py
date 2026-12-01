@@ -12,6 +12,7 @@ import ast
 import email.utils
 import http.server
 import json
+import math
 import os
 import shutil
 import signal
@@ -36,7 +37,7 @@ KEY = "mos_TestKeyDoNotUse_0123456789abcdefghijklmnop"
 MIB = 1024 * 1024
 LOGGER = ma.LOGGER_NAME
 VM_INT_FIELDS = {"allocated_mib", "demand_mib", "limit_mib", "resident_mib", "major_faults"}
-VM_FIELDS = VM_INT_FIELDS | {"vm_id", "workload", "backed_mib", "instance_id"}
+VM_FIELDS = VM_INT_FIELDS | {"vm_id", "workload", "available_mib", "backed_mib", "instance_id"}
 FC_BIN = "/usr/local/bin/firecracker"
 
 MEMINFO = """MemTotal:       {total} kB
@@ -382,6 +383,41 @@ class StatsConversionTests(unittest.TestCase):
         del stats["available_memory"]
         reading = ma.stats_to_vm_reading(self.VM, stats)
         self.assertEqual(reading.demand_mib, 1096)
+        # The stand-in is good enough for demand and the fail-safe, but it is
+        # not the guest's MemAvailable, so the Console is told it is unknown.
+        self.assertEqual(reading.available_estimate_mib, 3000)
+        self.assertIsNone(reading.available_mib)
+        self.assertIsNone(reading.to_payload()["available_mib"])
+
+    def test_available_mib_is_memavailable_rounded_down(self):
+        stats = fc_stats(total_mib=3584, available_mib=40, free_mib=10, target_mib=512, actual_mib=512)
+        stats["available_memory"] += MIB - 1  # one byte short of 41 MiB
+        reading = ma.stats_to_vm_reading(self.VM, stats)
+        self.assertEqual((reading.available_mib, reading.available_estimate_mib), (40, 40))
+        payload = reading.to_payload()
+        self.assertEqual(payload["available_mib"], 40)
+        self.assertIs(type(payload["available_mib"]), int)
+        # Firecracker sends integers, but a float that is still a byte count is read the same way.
+        stats["available_memory"] = 40.9 * MIB
+        self.assertEqual(ma.stats_to_vm_reading(self.VM, stats).available_mib, 40)
+        stats["available_memory"] = MIB - 1
+        self.assertEqual(ma.stats_to_vm_reading(self.VM, stats).available_mib, 0)
+
+    def test_available_mib_needs_no_balloon_correction(self):
+        # MemAvailable leaves out the pages the balloon holds either way, so
+        # deflate_on_oom changes demand and resident but not available_mib.
+        stats = fc_stats(total_mib=4096, available_mib=1000, free_mib=800, target_mib=1024, actual_mib=1024)
+        plain = ma.stats_to_vm_reading(self.VM, stats, deflate_on_oom=False)
+        corrected = ma.stats_to_vm_reading(self.VM, stats, deflate_on_oom=True)
+        self.assertEqual((plain.available_mib, corrected.available_mib), (1000, 1000))
+
+    def test_available_mib_is_never_above_total_or_allocation(self):
+        stats = fc_stats(total_mib=3000, available_mib=2000, free_mib=1000)
+        stats["available_memory"] = 3500 * MIB  # more than the guest's MemTotal
+        self.assertEqual(ma.stats_to_vm_reading(self.VM, stats).available_mib, 3000)
+        stats["total_memory"] = stats["available_memory"] = 2**64 - 1  # nonsense from a broken guest
+        reading = ma.stats_to_vm_reading(self.VM, stats)
+        self.assertEqual((reading.available_mib, reading.available_estimate_mib), (4096, 4096))
 
     def test_missing_required_fields_raise(self):
         stats = fc_stats(total_mib=4096, available_mib=3000, free_mib=2000)
@@ -715,6 +751,9 @@ class SimulateModeTests(unittest.TestCase):
             # Simulated VMs have no Firecracker process, so the host side is sent as null.
             self.assertIsNone(vm["backed_mib"])
             self.assertIsNone(vm["instance_id"])
+            # The fake guest reports MemAvailable like a real one: what its limit leaves over its demand.
+            self.assertIs(type(vm["available_mib"]), int)
+            self.assertLessEqual(abs(vm["available_mib"] + vm["demand_mib"] - vm["limit_mib"]), 1)
         output = "\n".join(logs.output)
         # Asked for 2048 MiB of reclaim; the clamp allows 1024 in the first step.
         self.assertIn("vm-0001: balloon 0 -> 1024 MiB (limit 3072 MiB) inflate", output)
@@ -763,6 +802,36 @@ class SimulateModeTests(unittest.TestCase):
         last = self.console.requests[-1]["payload"]["vms"][0]
         self.assertEqual(last["limit_mib"], 2096)
         self.assertEqual(fleet.vm("vm-0002").balloon_target, 0)
+
+    def test_a_squeezed_simulated_guest_reports_little_available_memory(self):
+        config = make_config(self.console.url, SIM_VMS[:1], simulate=True)
+        fleet = ma.SimulatedFleet(config["vms"], seed=3)
+        agent = ma.Agent(config, ma.ConsoleClient(self.console.url, KEY), fleet, jitter_fraction=0)
+        sim = fleet.vm("vm-0001")
+        with self.assertLogs(LOGGER, level="INFO"):
+            agent.run_once()
+            row = self.console.requests[-1]["payload"]["vms"][0]
+            self.assertGreater(row["available_mib"], 1024)  # a "web" guest uses about 45% of 4096 MiB
+            self.console.limits = {"vm-0001": 1024}  # far below that demand
+            for _ in range(12):
+                agent.run_once()
+                row = self.console.requests[-1]["payload"]["vms"][0]
+                if row["limit_mib"] == 1024:
+                    break
+        self.assertEqual(row["limit_mib"], 1024)
+        self.assertGreater(sim.shortfall_mib, 0)
+        # The guest is left with 3% of its limit: the simulator's MemAvailable, rounded down.
+        self.assertEqual(row["available_mib"], math.floor(sim.guest_free_mib + sim.guest_cache_mib))
+        self.assertLess(row["available_mib"], 128)
+
+        # Give the memory back: the next reading shows the guest with room again.
+        self.console.limits = {"vm-0001": 4096}
+        with self.assertLogs(LOGGER, level="INFO"):
+            agent.run_once()
+            agent.run_once()
+        row = self.console.requests[-1]["payload"]["vms"][0]
+        self.assertEqual(row["limit_mib"], 4096)
+        self.assertGreater(row["available_mib"], 1024)
 
     def test_simulation_is_deterministic_and_bounded(self):
         config = make_config(self.console.url, SIM_VMS, simulate=True)
@@ -856,6 +925,7 @@ class LiveModeTests(LiveModeBase):
                 "demand_mib": 1096,
                 "resident_mib": 1596,
                 "limit_mib": 4096,
+                "available_mib": 3000,
                 "major_faults": 0,
                 "backed_mib": 1630,
                 "instance_id": "4242:31337",
@@ -1236,8 +1306,74 @@ class BackingReportTests(LiveModeBase):
         self.assertNotIn("backed", line)
 
 
+class AvailableReportTests(LiveModeBase):
+    """available_mib in the agent's report, from a fake Firecracker's balloon statistics."""
+
+    def test_rows_carry_the_guests_memavailable(self):
+        roomy = fc_stats(983, available_mib=600, free_mib=500)
+        roomy["available_memory"] += 700 * 1024  # 600 MiB and 700 kB: rounded down
+        # The Run C case: a guest whose balloon took 512 MiB, left with 3 MiB available.
+        squeezed = fc_stats(983, available_mib=3, free_mib=1, target_mib=512, actual_mib=512)
+        self.start_vm("vm-0001", roomy)
+        self.start_vm("vm-0002", squeezed, deflate_on_oom=True)
+        agent = self.make_agent([self.vm("vm-0001", allocated=1024), self.vm("vm-0002", allocated=1024)])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+        rows = {row["vm_id"]: row for row in self.console.requests[0]["payload"]["vms"]}
+        self.assertEqual(rows["vm-0001"]["available_mib"], 600)
+        self.assertEqual(rows["vm-0002"]["available_mib"], 3)
+        self.assertEqual(rows["vm-0002"]["limit_mib"], 512)
+        self.assertFalse(any("MemAvailable" in line for line in logs.output), logs.output)
+
+    def test_a_guest_without_memavailable_sends_null_and_warns_once(self):
+        stats = fc_stats(1024, available_mib=600, free_mib=500)
+        del stats["available_memory"]
+        fake = self.start_vm("vm-0001", stats)
+        agent = self.make_agent([self.vm("vm-0001", allocated=1024)])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            first = agent.run_once()
+            agent.run_once()
+        self.assertEqual(first.status, "ok")  # the row still goes out
+        for request in self.console.requests:
+            row = request["payload"]["vms"][0]
+            self.assertIn("available_mib", row)
+            self.assertIsNone(row["available_mib"])
+            self.assertEqual(row["demand_mib"], 424)  # from free_memory + disk_caches, as before
+        warnings = [line for line in logs.output if "MemAvailable" in line]
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(warnings[0].startswith("WARNING:"), warnings[0])
+        self.assertIn("vm-0001: the guest does not report MemAvailable, so available_mib is sent as null", warnings[0])
+
+        # The guest starts reporting it: the value goes out, with no new warning.
+        fake.stats["available_memory"] = 610 * MIB
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+        self.assertEqual(self.console.requests[-1]["payload"]["vms"][0]["available_mib"], 610)
+        self.assertFalse(any("MemAvailable" in line for line in logs.output), logs.output)
+
+        # It goes missing again: one new warning.
+        del fake.stats["available_memory"]
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+            agent.run_once()
+        self.assertEqual(sum("MemAvailable" in line for line in logs.output), 1)
+
+
 class FailsafeTests(LiveModeBase):
     STARVING =fc_stats(3072, available_mib=64, free_mib=32, target_mib=1024, actual_mib=1024)
+
+    def test_uses_free_plus_cache_when_the_guest_has_no_memavailable(self):
+        stats = dict(self.STARVING)
+        del stats["available_memory"]  # free 32 + cache 32 = 64 MiB, below the 128 MiB floor
+        fake = self.start_vm("vm-0001", stats)
+        now = [0.0]
+        agent = self.make_agent([self.vm("vm-0001")], console_url=closed_port_url(), clock=lambda: now[0])
+        now[0] = 3600.0
+        with self.assertLogs(LOGGER, level="WARNING") as logs:
+            report = agent.run_once()
+        self.assertEqual(report.failsafe_deflated, 1)
+        self.assertEqual(fake.patches, [{"amount_mib": 768}])
+        self.assertIn("(guest had 64 MiB available)", "\n".join(logs.output))
 
     def test_deflates_a_starving_guest_after_the_console_goes_quiet(self):
         fake = self.start_vm("vm-0001", self.STARVING)

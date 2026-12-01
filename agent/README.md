@@ -66,6 +66,13 @@ What it works out from those numbers:
 - **Host used** = `MemTotal - MemAvailable`, in MiB.
 - **Demand** (working-set estimate) = `total_memory - available_memory`, in MiB.
 - **Resident** = `total_memory - free_memory`, in MiB.
+- **Available** (`available_mib`) = `available_memory`, the guest's own
+  `MemAvailable`, in whole MiB (rounded down, and never above `allocated_mib`).
+  It is the guest kernel's estimate of how much more it can use without
+  swapping, so the Console can see a guest being squeezed even though
+  Firecracker guests report a `MemTotal` below their allocation (about 41 MiB
+  below it in the 1 December runs). The balloon's pages are already left out
+  of it, with or without `deflate_on_oom`, so it needs no correction.
 - **Limit** = `allocated_mib - actual_mib`: what the guest may use while the balloon holds the rest.
 - **Major faults** = faults since the previous interval. The guest's counter is
   cumulative, so the agent sends the difference (0 on the first reading and after a guest restart).
@@ -87,7 +94,10 @@ What it works out from those numbers:
   `deflate_on_oom`: the guests' `MemTotal` stayed at 983, 983, 732 and 983 MiB
   while their balloons reached 735, 739, 512 and 767 MiB. A balloon without
   `deflate_on_oom` has not been measured on a live guest.
-- If a guest does not report `available_memory`, the agent uses `free_memory + disk_caches` instead.
+- If a guest does not report `available_memory`, the agent uses `free_memory + disk_caches`
+  instead for demand and for the fail-safe. That sum is only a stand-in, so
+  `available_mib` is then sent as `null`, and the agent logs one warning for that
+  VM until the guest reports it again.
 
 ### How it finds each VM's Firecracker process
 
@@ -131,6 +141,7 @@ Content-Type: application/json
       "demand_mib": 1310,
       "limit_mib": 3072,
       "resident_mib": 1702,
+      "available_mib": 1721,
       "major_faults": 0,
       "backed_mib": 1734,
       "instance_id": "48213:1735802"
@@ -139,12 +150,13 @@ Content-Type: application/json
 }
 ```
 
-Every MiB value is a non-negative whole number. `backed_mib` and `instance_id`
-are `null` when the agent could not find or read the VM's Firecracker process,
-and always `null` in `--simulate` mode, where there is no process. The agent
-sends nothing else. It sends no guest memory contents, no process names or
-command lines (`instance_id` is only a pid and a start time), and no hostnames
-beyond the User-Agent header (`memoryos-agent/0.1.0 (host fc-a1)`). The Console
+Every MiB value is a non-negative whole number. `available_mib` is `null` when
+the guest's balloon statistics have no `available_memory`. `backed_mib` and
+`instance_id` are `null` when the agent could not find or read the VM's
+Firecracker process, and always `null` in `--simulate` mode, where there is no
+process. The agent sends nothing else. It sends no guest memory contents, no
+process names or command lines (`instance_id` is only a pid and a start time),
+and no hostnames beyond the User-Agent header (`memoryos-agent/0.1.0 (host fc-a1)`). The Console
 works out which host is posting from the key.
 
 The Console answers:
@@ -208,6 +220,7 @@ it never touches a VM that is not listed in its own config file.
 | One VM cannot be read (socket missing, statistics off, bad JSON) | Logs it once, leaves that VM out, keeps going with the others |
 | No VM can be read at all (for example, right after boot, before the guests report statistics) | Posts nothing that interval, because the Console rejects a report with no VMs; logs one warning per interval and tries again at the next one. This is not counted as a Console failure, so there is no backoff. A `--once` run exits with code 1 |
 | A VM's Firecracker process cannot be found or read | Sends that VM's row with `backed_mib` and `instance_id` as `null`; logs one warning for that VM until the process is found again |
+| A guest's balloon statistics have no `available_memory` | Sends that VM's row with `available_mib` as `null`; logs one warning for that VM until the guest reports it again |
 | A balloon cannot be resized | Logs it and keeps going |
 | Console answers 401 or 403 | Logs a clear message and **stops** with exit code 3 |
 | Console answers 429 | Waits for `Retry-After` (seconds or an HTTP date, kept between 1 and 600 s), and never less than one interval |
@@ -411,6 +424,9 @@ This unit has not been run under systemd yet, so check it with
 - A fake guest whose demand does not fit under its limit behaves like a real one.
   Its demand is reported close to the limit, available memory drops to almost
   nothing, and major faults climb. Host pressure rises with the shortfall.
+- Each fake guest reports `available_memory` like a real one (its limit minus
+  what it uses, or 3% of the limit while squeezed), so `available_mib` is sent
+  as a number, never `null`.
 - There is no Firecracker process, so `backed_mib` and `instance_id` are sent as `null`.
 - `--seed` makes a run repeatable.
 
@@ -424,7 +440,7 @@ MEMORYOS_AGENT_KEY='mos_...' python3 agent/memoryos_agent.py \
 
 ## What has been tested, and what has not
 
-Tested: 128 unit tests (`agent/tests/test_agent.py` and
+Tested: 137 unit tests (`agent/tests/test_agent.py` and
 `agent/tests/test_agent_adversarial.py`). They take about four seconds and pass
 on Python 3.9.6 and 3.11.9:
 
@@ -436,6 +452,10 @@ They cover:
 
 - PSI and meminfo parsing.
 - Converting balloon statistics from bytes to MiB, including the `deflate_on_oom` correction.
+- `available_mib` in every row: the guest's `MemAvailable` rounded down, `null` with
+  one warning when the guest does not report it, the fail-safe falling back to free
+  memory plus page cache then, and simulate mode, where a squeezed fake guest
+  reports less than 128 MiB.
 - The safety clamp.
 - Retry-After parsing and backoff.
 - The Console client against a real local `ThreadingHTTPServer`: the bearer header, the payload, and the 401, 403, 429, 5xx, redirect and malformed answers.
@@ -482,6 +502,9 @@ Details and raw logs:
 - SIGINT and SIGHUP handling, and a guest reboot changing `instance_id`, against
   real Firecracker. (The deflate on exit on SIGTERM, `backed_mib` and `instance_id`
   ran against real Firecracker in Runs C and D.)
+- `available_mib` in a live run. The agent has read `available_memory` from real
+  Firecracker in every run (demand is worked out from it), but the field was
+  added to the report after Runs C and D.
 - The jailer layout, and `/proc` mounted with `hidepid`, on a real host.
 - A balloon without `deflate_on_oom` on a live guest.
 - Every error text real Firecracker can return.

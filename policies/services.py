@@ -136,6 +136,7 @@ def adopt_default_policy(workspace, user, hosts):
         defaults={
             "risk_budget": 0.02,
             "headroom_pct": 10.0,
+            "max_step_mib": 128,
             "compiled_by": "form",
             "created_by": user,
         },

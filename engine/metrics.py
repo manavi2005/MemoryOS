@@ -49,6 +49,22 @@ def p99_latency(result):
     return float(np.percentile(samples, 99)) if samples.size else math.nan
 
 
+def lowest_free_mib(result, percentile=10.0):
+    """Percentile over VMs of each VM's lowest free memory during a run, in MiB.
+
+    Free memory is SimResult.available_mib: what the guest could still use,
+    the memory it could see minus its working set (0 while it ran short).
+    None when the run kept no per-VM series or has no ticks or VMs.
+    """
+    available = getattr(result, "available_mib", None)
+    if available is None:
+        return None
+    available = np.asarray(available, dtype=np.float64)
+    if available.ndim != 2 or available.size == 0:
+        return None
+    return float(np.percentile(available.min(axis=0), percentile))
+
+
 def default_warmup_ticks(result):
     """Ticks excluded from peak committed memory: the balloon ramp after a cold start.
 
