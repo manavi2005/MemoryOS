@@ -1,5 +1,6 @@
 """Tests for engine.baselines: construction, per-tick behaviour and state."""
 
+import functools
 import json
 import unittest
 
@@ -17,6 +18,12 @@ from engine.baselines import (
 from engine.simulator import simulate
 from engine.types import Decision, HostConfig, Observation, VMSpec
 from engine.workloads import demand_matrix, make_fleet
+
+
+# These tests pin the simulator's basic mechanics (residency, rate limits, the
+# capacity allocator, guest OOM counting), so they turn off the guest page cache
+# and Firecracker's deflate-on-OOM. engine/tests/test_fidelity.py covers both.
+HostConfig = functools.partial(HostConfig, deflate_on_oom=False, page_cache_fill=0.0)
 
 HOST = HostConfig(capacity_mib=100_000)
 

@@ -7,6 +7,7 @@ polluting the static reference, unit mix-ups in the risk budget, and
 strategies that misbehave.
 """
 
+import functools
 import json
 import unittest
 
@@ -18,6 +19,12 @@ from engine.replay import certify, stress_drift, stress_synchronized_burst
 from engine.simulator import prepare_strategy, simulate
 from engine.types import Decision, HostConfig, Strategy, VMSpec
 from engine.workloads import demand_matrix, make_fleet
+
+
+# These tests pin the simulator's basic mechanics (residency, rate limits, the
+# capacity allocator, guest OOM counting), so they turn off the guest page cache
+# and Firecracker's deflate-on-OOM. engine/tests/test_fidelity.py covers both.
+HostConfig = functools.partial(HostConfig, deflate_on_oom=False, page_cache_fill=0.0)
 
 BASELINES = ("static", "reactive_balloon", "free_page_reporting", "pressure_feedback")
 
@@ -97,7 +104,7 @@ class EmptyAndTinyInputTests(unittest.TestCase):
                 _strict_json(summarize(result, capacity_mib=host.capacity_mib))
         report = certify(specs, demand, host, lambda: make_baseline("reactive_balloon"), StaticAllocation,
                          risk_budget=0.02, latency_budget_pct=5.0)
-        self.assertEqual(len(report["gates"]), 5)
+        self.assertEqual(len(report["gates"]), 7)
         _strict_json(report)
 
     def test_zero_length_window_at_an_offset(self):

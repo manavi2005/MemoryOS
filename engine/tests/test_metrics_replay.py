@@ -203,7 +203,9 @@ class CertifyTests(unittest.TestCase):
         self.assertEqual(report["replay_ticks"], 240)
         self.assertEqual(
             [g["name"] for g in report["gates"]],
-            ["no_oom_kills", "latency_budget", "squeeze_rate", "forecast_calibration", "reclaim_vs_baseline"],
+            ["no_oom_kills",
+                "no_emergency_deflates",
+                "no_host_overflow", "latency_budget", "squeeze_rate", "forecast_calibration", "reclaim_vs_baseline"],
         )
         self.assertEqual(set(report["scenarios"]), {"recorded", "synchronized_burst", "drift"})
         for rows in report["scenarios"].values():
@@ -215,8 +217,11 @@ class CertifyTests(unittest.TestCase):
         report = self._certify(MinLimits)
         self.assertFalse(report["passed"])
         failed = {g["name"] for g in report["gates"] if not g["passed"]}
-        self.assertTrue({"no_oom_kills", "latency_budget", "squeeze_rate"} <= failed)
-        self.assertEqual(len(report["reasons"]), len(failed))
+        # With deflate-on-OOM the guest is not killed; the policy fails on the
+        # emergencies, the latency, and the squeeze rate it causes instead.
+        self.assertTrue({"no_emergency_deflates", "latency_budget", "squeeze_rate"} <= failed)
+        failed_required = [g for g in report["gates"] if g["required"] and not g["passed"]]
+        self.assertEqual(len(report["reasons"]), len(failed_required))
         info = report["gates"][-1]
         self.assertTrue(info["passed"])
         self.assertFalse(info["required"])

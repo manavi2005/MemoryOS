@@ -129,13 +129,20 @@ def simulate(
     record_decisions=False,
     record_vm_series=True,
     resume=False,
+    initial_cache=None,
 ):
     """Run `strategy` on `host` for every tick of `demand` (shape (ticks, n)).
 
     Per tick, vectorised over VMs:
-      1. Limits in force: resident = min(demand, limit) for enforcing strategies.
-      2. Host: used = sum(resident); overflow above capacity.
-      3. Latency, guest and host OOM (with OOM_COOLDOWN_TICKS), host pressure.
+      1. Limits in force: the working set that fits is min(demand, limit) for
+         enforcing strategies. A guest whose shortfall would trigger an OOM kill
+         instead deflates its balloon (deflate_on_oom, the default): it takes its
+         whole working set back this tick, after stalling.
+      2. Page cache fills part of the memory the guest can see but is not using.
+         Resident memory = working set held + page cache.
+         Host: used = sum(resident); overflow above capacity.
+      3. Latency, guest OOM (only when deflate_on_oom is off) and host OOM
+         (with OOM_COOLDOWN_TICKS), host pressure.
       4. Observation with a noisy working-set estimate and up to HISTORY_TICKS of history.
       5. strategy.decide; targets clipped to [min, allocated]; balloon rate limits
          (limits fall by at most host.inflate_rate_mib and rise by at most
@@ -148,6 +155,7 @@ def simulate(
         null) starts that VM at its allocation.
       initial_history: (k, n) earlier demand estimates, oldest first, to seed
         history. Must have n columns and finite values.
+      initial_cache: (n,) page cache at the first tick (default: none yet).
       rng_seed: seed of all simulator noise. Use the same seed to compare
         strategies. None is rejected (it would not be reproducible).
 
@@ -192,6 +200,16 @@ def simulate(
         strategy.reset(specs, host)
 
     limits = _initial_limits(initial_limits, allocated, mins)
+    cache = np.zeros(n)
+    if initial_cache is not None:
+        given = np.asarray(initial_cache, dtype=np.float64).reshape(-1)
+        if given.shape != (n,):
+            raise ValueError(f"initial_cache must have {n} entries, got {given.shape[0]}")
+        cache = np.clip(np.where(np.isfinite(given), given, 0.0), 0.0, allocated)
+    deflate_on_oom = enforcing and bool(host.deflate_on_oom)
+    cache_fill = float(host.page_cache_fill)
+    cache_growth = float(host.page_cache_growth) * allocated
+    emergency_deflates = 0
     if use_allocator:
         limits, _ = apply_capacity_allocator(limits, mins, capacity)
 
@@ -234,18 +252,32 @@ def simulate(
         d = demand[t]
         current = limits
 
-        # 1. Residency and squeeze.
+        # 1. Working set held, squeeze, and deflate-on-OOM.
         if enforcing:
-            resident = np.minimum(d, current)
+            working = np.minimum(d, current)
             shortfall = np.maximum(d - current, 0.0)
             squeezed = d > current + SQUEEZE_TOLERANCE_MIB
         else:
-            resident = d
+            working = d
             shortfall = zeros
             squeezed = no_squeeze
         shortfall_ratio = shortfall / np.maximum(d, 1.0)
+        emergency = no_squeeze
+        if deflate_on_oom:
+            emergency = shortfall_ratio > host.guest_oom_threshold
+            if emergency.any():
+                emergency_deflates += int(emergency.sum())
+                # The guest takes its whole working set back from the balloon now.
+                working = np.where(emergency, d, working)
 
-        # 2. Host overflow.
+        # 2. Page cache: grows into memory the guest can see but is not using;
+        # evicted at once when the working set or the balloon needs the room.
+        visible = np.where(emergency, d, current) if enforcing else allocated
+        cache_target = cache_fill * np.maximum(visible - working, 0.0)
+        cache = np.where(cache < cache_target, np.minimum(cache_target, cache + cache_growth), cache_target)
+        resident = working + cache
+
+        # Host overflow.
         used = float(resident.sum())
         overflow = max(0.0, used - capacity)
         overflow_ratio = overflow / capacity if capacity > 0 else 0.0
@@ -259,7 +291,7 @@ def simulate(
             * (1.0 + host.squeeze_latency_factor * shortfall_ratio)
             * (1.0 + host.overflow_latency_factor * overflow_ratio)
         )
-        over_threshold = shortfall_ratio > host.guest_oom_threshold
+        over_threshold = (shortfall_ratio > host.guest_oom_threshold) & (not deflate_on_oom)
         oom_streak = np.where(over_threshold, oom_streak + 1, 0)
         killed = (oom_streak > grace) & (t - last_guest_kill >= OOM_COOLDOWN_TICKS)
         if killed.any():
@@ -288,6 +320,7 @@ def simulate(
             latency_critical=critical,
             limit=current.copy(),
             demand_estimate=estimate,
+            resident_mib=resident.copy(),
             history=history,
             squeezed=squeezed.copy(),
             shortfall_mib=observed_shortfall,
@@ -310,6 +343,9 @@ def simulate(
                 next_limits, scaled = apply_capacity_allocator(proposed, mins, capacity)
                 if scaled:
                     scaled_down = next_limits < proposed - 1e-9
+            if emergency.any():
+                # Memory a guest pulled back is not subject to rate limits or the allocator.
+                next_limits = np.where(emergency, np.maximum(next_limits, np.minimum(d, allocated)), next_limits)
             committed[t] = float(current.sum())
         else:
             next_limits = target
@@ -356,6 +392,8 @@ def simulate(
         final_limits=np.array(limits),
         strategy_state=strategy.get_state(),
         latency_samples=latency.ravel(),
+        emergency_deflates=emergency_deflates,
+        final_cache=np.array(cache),
     )
     if record_vm_series:
         result.demand_mib = demand

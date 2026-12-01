@@ -144,6 +144,25 @@ def certify(
     )
 
     recorded_row = scenarios["recorded"]["candidate"]
+    emergencies = int(recorded_row.get("emergency_deflates", 0))
+    gates.append(
+        _gate(
+            "no_emergency_deflates",
+            emergencies == 0,
+            f"On recorded demand, guests had to pull memory back from the balloon {emergencies} times "
+            "to avoid an out-of-memory kill. Informational: the squeeze-rate and latency gates bound their cost.",
+            required=False,
+        )
+    )
+    overflow_ticks = int(recorded_row["host_overflow_ticks"])
+    gates.append(
+        _gate(
+            "no_host_overflow",
+            overflow_ticks == 0,
+            f"The host ran out of physical memory in {overflow_ticks} recorded intervals.",
+        )
+    )
+
     inflation = recorded_row["p99_inflation_pct"]
     gates.append(
         _gate(
