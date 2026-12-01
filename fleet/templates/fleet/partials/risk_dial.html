@@ -1,0 +1,24 @@
+{% load risk_dial_tags %}
+{% risk_dial_charts host as dial %}
+<section class="section" id="risk-dial">
+  <div class="card">
+    <div class="card-head">
+      <h2>Risk dial</h2>
+      <span class="badge badge-accent">Replays this host's own traffic</span>
+    </div>
+    <p class="card-sub">What each risk budget would have bought on {{ host.name }} over its last two recorded hours: memory reclaimed against the latency cost, next to the reactive balloon and free page reporting (dashed lines). Pick the risk level from evidence, then certify a policy at that level.</p>
+    <div class="grid grid-2">
+      <div>
+        <h3>Memory reclaimed</h3>
+        {{ dial.reclaim|json_script:"risk-dial-reclaim" }}
+        <div class="chart" data-vega-spec="risk-dial-reclaim" aria-label="Memory reclaimed at each risk budget"></div>
+      </div>
+      <div>
+        <h3>Latency cost</h3>
+        {{ dial.latency|json_script:"risk-dial-latency" }}
+        <div class="chart" data-vega-spec="risk-dial-latency" aria-label="p99 latency increase at each risk budget"></div>
+      </div>
+    </div>
+    <p class="legend-note">Each point is a full replay in the digital twin (simulation). The red line is the latency budget of the active policy. Hover a point for squeeze rate, emergency deflates, and the forecast miss rate it achieved.</p>
+  </div>
+</section>
