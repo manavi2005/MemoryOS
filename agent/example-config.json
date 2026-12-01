@@ -1,0 +1,39 @@
+{
+  "console_url": "https://memoryos.example.com",
+  "host_name": "fc-a1",
+  "interval_seconds": 10,
+  "vms": [
+    {
+      "vm_id": "vm-0001",
+      "api_socket": "/run/firecracker/vm-0001.sock",
+      "allocated_mib": 4096,
+      "workload": "web"
+    },
+    {
+      "vm_id": "vm-0002",
+      "api_socket": "/run/firecracker/vm-0002.sock",
+      "allocated_mib": 8192,
+      "workload": "ml_inference",
+      "min_limit_mib": 2048
+    },
+    {
+      "vm_id": "vm-0003",
+      "api_socket": "/run/firecracker/vm-0003.sock",
+      "allocated_mib": 2048,
+      "workload": "agent_sandbox"
+    },
+    {
+      "vm_id": "vm-0004",
+      "api_socket": "/run/firecracker/vm-0004.sock",
+      "allocated_mib": 4096,
+      "workload": "ci_build"
+    }
+  ],
+  "failsafe": {
+    "enabled": true,
+    "after_seconds": 60,
+    "guest_min_available_mib": 128,
+    "step_mib": 256,
+    "host_min_available_mib": 1024
+  }
+}
