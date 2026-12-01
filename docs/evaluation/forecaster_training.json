@@ -1,0 +1,272 @@
+{
+  "data_seconds": 0.288,
+  "eval_seconds": 8.042,
+  "feature_names": [
+    "last",
+    "mean_6",
+    "max_12",
+    "max_36",
+    "std_12",
+    "last_minus_mean_6",
+    "slope_12",
+    "max_jump_36",
+    "ticks_since_jump",
+    "frac_above_median_36",
+    "log2_alloc"
+  ],
+  "fit_seconds": 2.784,
+  "held_out": {
+    "ewma": {
+      "calibrated_at_risk": {
+        "mean_bound": 0.4429510345045544,
+        "miss_rate": 0.020295961002785516
+      },
+      "coverage": 0.9063838664812239,
+      "mean_prediction": 0.3878326415275307,
+      "pinball": 0.006130828258300428
+    },
+    "last_value": {
+      "calibrated_at_risk": {
+        "mean_bound": 0.4269134835015303,
+        "miss_rate": 0.019850278551532034
+      },
+      "coverage": 0.34797635605006955,
+      "mean_prediction": 0.3448322952455285,
+      "pinball": 0.009925293203032726
+    },
+    "model": {
+      "calibrated_at_risk": {
+        "mean_bound": 0.4189621792473637,
+        "miss_rate": 0.01985376044568245
+      },
+      "coverage": 0.8715785813630041,
+      "mean_prediction": 0.3641333635840105,
+      "pinball": 0.003763540943166983
+    },
+    "rolling_max": {
+      "calibrated_at_risk": {
+        "mean_bound": 0.4489650491657891,
+        "miss_rate": 0.0202541782729805
+      },
+      "coverage": 0.8017280945757997,
+      "mean_prediction": 0.3833536470768264,
+      "pinball": 0.007760741548673617
+    }
+  },
+  "horizon": 2,
+  "n_vms_per_scenario": 40,
+  "per_scenario": {
+    "ai_sandboxes": {
+      "ewma": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.34592548036920895,
+          "miss_rate": 0.020247214484679667
+        },
+        "coverage": 0.8964186369958276,
+        "mean_prediction": 0.24610472666538435,
+        "pinball": 0.008357623494693354
+      },
+      "last_value": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.3242149631866142,
+          "miss_rate": 0.019829387186629525
+        },
+        "coverage": 0.3200278164116829,
+        "mean_prediction": 0.1953772423836706,
+        "pinball": 0.010164210273668737
+      },
+      "model": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.3250258252133626,
+          "miss_rate": 0.02012534818941504
+        },
+        "coverage": 0.9067976356050069,
+        "mean_prediction": 0.2127746362939536,
+        "pinball": 0.005364259851140148
+      },
+      "rolling_max": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.34571031214000164,
+          "miss_rate": 0.020264623955431754
+        },
+        "coverage": 0.7853963838664813,
+        "mean_prediction": 0.23868301807635758,
+        "pinball": 0.009752256706436565
+      }
+    },
+    "batch_heavy": {
+      "ewma": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.4117784851670253,
+          "miss_rate": 0.020334261838440112
+        },
+        "coverage": 0.8793289290681502,
+        "mean_prediction": 0.37054209505693836,
+        "pinball": 0.007230910580367203
+      },
+      "last_value": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.38255084158762426,
+          "miss_rate": 0.019986072423398327
+        },
+        "coverage": 0.2721835883171071,
+        "mean_prediction": 0.30976017651749554,
+        "pinball": 0.012744911246820064
+      },
+      "model": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.3619597865571147,
+          "miss_rate": 0.02021239554317549
+        },
+        "coverage": 0.8889951321279554,
+        "mean_prediction": 0.33403737291907276,
+        "pinball": 0.0030625839473029572
+      },
+      "rolling_max": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.4261917316908491,
+          "miss_rate": 0.020525766016713094
+        },
+        "coverage": 0.6489916550764951,
+        "mean_prediction": 0.36253934640905067,
+        "pinball": 0.011765480750212878
+      }
+    },
+    "drifting": {
+      "ewma": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.6019124314142769,
+          "miss_rate": 0.020247214484679667
+        },
+        "coverage": 0.9339360222531293,
+        "mean_prediction": 0.5428928347121034,
+        "pinball": 0.005891773200876306
+      },
+      "last_value": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.5955364686144405,
+          "miss_rate": 0.019864206128133704
+        },
+        "coverage": 0.3989742698191933,
+        "mean_prediction": 0.5057906487942797,
+        "pinball": 0.010048141694202367
+      },
+      "model": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.5869045753715498,
+          "miss_rate": 0.018889275766016712
+        },
+        "coverage": 0.7593011126564673,
+        "mean_prediction": 0.5227032397255472,
+        "pinball": 0.00421208030097691
+      },
+      "rolling_max": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.6042118918749281,
+          "miss_rate": 0.019986072423398327
+        },
+        "coverage": 0.898191933240612,
+        "mean_prediction": 0.5406835317722181,
+        "pinball": 0.006089767239918788
+      }
+    },
+    "mixed_fleet": {
+      "ewma": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.4261240197426587,
+          "miss_rate": 0.020525766016713094
+        },
+        "coverage": 0.9069888734353269,
+        "mean_prediction": 0.38376916114549164,
+        "pinball": 0.005501039634605701
+      },
+      "last_value": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.4118164584972096,
+          "miss_rate": 0.019916434540389973
+        },
+        "coverage": 0.3465751043115438,
+        "mean_prediction": 0.343385176750044,
+        "pinball": 0.009394427920588986
+      },
+      "model": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.3985996542992186,
+          "miss_rate": 0.02017757660167131
+        },
+        "coverage": 0.9025034770514604,
+        "mean_prediction": 0.36266528716104307,
+        "pinball": 0.003195869343904002
+      },
+      "rolling_max": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.43427694698620595,
+          "miss_rate": 0.02038649025069638
+        },
+        "coverage": 0.8081015299026426,
+        "mean_prediction": 0.3793928205363105,
+        "pinball": 0.007115903275622122
+      }
+    },
+    "web_mix": {
+      "ewma": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.43077996023522425,
+          "miss_rate": 0.02016016713091922
+        },
+        "coverage": 0.9152468706536857,
+        "mean_prediction": 0.3958543900577362,
+        "pinball": 0.0036727943809595777
+      },
+      "last_value": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.42404833518958457,
+          "miss_rate": 0.019655292479108636
+        },
+        "coverage": 0.4021210013908206,
+        "mean_prediction": 0.3698482317821526,
+        "pinball": 0.007274774879883469
+      },
+      "model": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.42465279725346783,
+          "miss_rate": 0.019864206128133704
+        },
+        "coverage": 0.9002955493741307,
+        "mean_prediction": 0.38848628182043543,
+        "pinball": 0.002982911272510899
+      },
+      "rolling_max": {
+        "calibrated_at_risk": {
+          "mean_bound": 0.43654632304405,
+          "miss_rate": 0.020073119777158775
+        },
+        "coverage": 0.8679589707927677,
+        "mean_prediction": 0.395469518590195,
+        "pinball": 0.004080299771177733
+      }
+    }
+  },
+  "quantile": 0.9,
+  "quick": false,
+  "risk_alpha": 0.02,
+  "scenarios": [
+    "ai_sandboxes",
+    "web_mix",
+    "batch_heavy",
+    "mixed_fleet",
+    "drifting"
+  ],
+  "sklearn_version": "1.9.1",
+  "test_rows": 287600,
+  "test_seeds": [
+    500
+  ],
+  "ticks": 1440,
+  "train_rows": 287600,
+  "train_seeds": [
+    0,
+    1
+  ],
+  "training_seconds": 11.18
+}
