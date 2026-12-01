@@ -1,6 +1,8 @@
 from django.urls import path
+from django.urls import include
 
 from . import views
+from . import lab
 
 app_name = "fleet"
 
@@ -18,3 +20,13 @@ urlpatterns = [
     path("demo/", views.demo_fleet, name="demo_fleet"),
     path("agent/memoryos-agent.py", views.agent_script, name="agent_script"),
 ]
+
+# The Real hardware page lives in its own namespace (fleet:lab:...), so the main nav can highlight it on its own.
+lab_patterns = (
+    [
+        path("", lab.lab_page, name="page"),
+        path("run-c/paired-run.png", lab.run_c_chart, name="run_c_chart"),
+    ],
+    "lab",
+)
+urlpatterns += [path("fleet/lab/", include(lab_patterns))]

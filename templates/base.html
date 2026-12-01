@@ -21,6 +21,7 @@
         <a href="{% url 'fleet:host_list' %}" class="{% if ns == 'fleet' and name != 'dashboard' and name != 'alert_list' %}active{% endif %}">Hosts</a>
         <a href="{% url 'policies:list' %}" class="{% if ns == 'policies' %}active{% endif %}">Policies</a>
         <a href="{% url 'benchmarks:list' %}" class="{% if ns == 'benchmarks' %}active{% endif %}">Benchmarks</a>
+        <a href="{% url 'fleet:lab:page' %}" class="{% if ns == 'fleet:lab' %}active{% endif %}">Real hardware</a>
         <a href="{% url 'fleet:alert_list' %}" class="{% if name == 'alert_list' %}active{% endif %}">Alerts</a>
       </nav>
       {% endwith %}
