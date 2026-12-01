@@ -335,3 +335,9 @@ vm-0001,vm-0002,vm-0003,vm-0004`).
 **Limits.** The crossover cancels a slot effect only if it is stable from one boot to
 the next; the validity rule (b) is the check for that. Two runs of one machine are
 still two runs.
+
+**Run D timing, fixed at boot (09:42 UTC, before any Run D data was looked at).** Run
+D's first sample was at 09:42:16 UTC. Its managed agent goes live at the same offset
+from the first sample as Run C's did (28 minutes 38 seconds), at 10:10:54 UTC, so
+both runs switch at the same stage of the workload schedule; Phase 2 ends at 11:10:54
+UTC.
