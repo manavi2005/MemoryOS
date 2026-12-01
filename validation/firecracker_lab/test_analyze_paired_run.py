@@ -485,8 +485,152 @@ class OutputTests(TempDirTest):
         self.assertNotIn("\u2014", source)
 
 
-if __name__ == "__main__":
-    unittest.main()
+# vm-0001 <-> vm-0005, vm-0002 <-> vm-0006, ...: each VM and its twin in the other slot block.
+SWAP = {**dict(zip(apr.STATIC_VMS, apr.MANAGED_VMS)), **dict(zip(apr.MANAGED_VMS, apr.STATIC_VMS))}
+SWAPPED = {"static_vms": apr.MANAGED_VMS, "managed_vms": apr.STATIC_VMS}
+
+
+def mirrored(row_for):
+    """The same run with every VM's rows moved to its twin's slot (Run D's layout)."""
+    return lambda t, vm: row_for(t, SWAP[vm])
+
+
+def headline(r):
+    v = r["verdict"]
+    return {
+        "verdict": v["verdict"], "reasons": v["reasons"],
+        "reduction": round(v["reduction"], 9), "phase1_ratio": round(v["phase1_ratio"], 9),
+        "means": {(g, p): r["groups"][g][p]["rss"]["mean"] for g in ("S", "M") for p in apr.PHASES},
+        "kills": {(g, k): r["groups"][g]["phase2"][k] for g in ("S", "M") for k in ("oom_kills", "killed_steps")},
+    }
+
+
+class GroupOptionTests(TempDirTest):
+    def test_swapped_groups_give_the_mirrored_verdict(self):
+        def static_kill(t, vm, row):
+            if vm == "vm-0002" and t >= LIVE + 600:
+                row["oom_kill_total"] = 1
+
+        def managed_kill(t, vm, row):
+            if vm == "vm-0007" and t >= LIVE + 1200:
+                row["killed_steps"] = 1
+
+        cases = {
+            "SUCCESS": scenario(m_phase2=800),
+            "PARTIAL": scenario(m_phase2=900),
+            "FAILURE": scenario(m_phase2=960),
+            "INVALID": scenario(m_phase1=1060, m_phase2=700),
+            "INVALID static kill": scenario(change=static_kill),
+            "PARTIAL managed kill": scenario(m_phase2=800, change=managed_kill),
+        }
+        for expected, row_for in cases.items():
+            with self.subTest(expected):
+                original = self.analyze(row_for)
+                swapped = self.analyze(mirrored(row_for), **SWAPPED)
+                self.assertEqual(original["verdict"]["verdict"], expected.split()[0])
+                self.assertEqual(headline(swapped), headline(original))
+
+    def test_swapped_groups_label_everything_by_the_given_ids(self):
+        r = self.analyze(mirrored(scenario(m_phase2=800)), **SWAPPED)
+        self.assertEqual(r["inputs"]["static_vms"], list(apr.MANAGED_VMS))
+        self.assertEqual(r["inputs"]["managed_vms"], list(apr.STATIC_VMS))
+        self.assertEqual(r["groups"]["M"]["vms"], list(apr.STATIC_VMS))
+        self.assertEqual(r["vms"]["vm-0001"]["group"], "M")
+        self.assertEqual(r["vms"]["vm-0005"]["group"], "S")
+        self.assertEqual(
+            [(p["profile"], p["static_vm"], p["managed_vm"]) for p in r["pairs"]],
+            [("web", "vm-0005", "vm-0001"), ("batch", "vm-0006", "vm-0002"),
+             ("agent_sandbox", "vm-0007", "vm-0003"), ("ci_build", "vm-0008", "vm-0004")],
+        )
+        self.assertAlmostEqual(r["pairs"][0]["reduction"], 0.2)
+        # The same data read with Run C's groups shows the managed slots heavier, which is the point of the option.
+        default = self.analyze(mirrored(scenario(m_phase2=800)))
+        self.assertAlmostEqual(default["verdict"]["reduction"], -0.25)
+        self.assertEqual(default["verdict"]["verdict"], "FAILURE")
+
+    def test_swapped_groups_move_the_balloon_warnings_and_agent_log(self):
+        def change(t, vm, row):
+            if vm == "vm-0002" and t >= LIVE + 100:
+                row["balloon_target_mib"] = row["balloon_actual_mib"] = 300  # managed in the swapped layout
+            if vm == "vm-0006" and t >= LIVE + 100:
+                row["balloon_target_mib"] = row["balloon_actual_mib"] = 300  # static in the swapped layout
+
+        def stamp(epoch):  # the agent's log clock, here UTC
+            return apr.utc_text(epoch).replace("T", " ")[:-1] + ",100 memoryos-agent INFO"
+
+        lines = [
+            f"{stamp(LIVE + 10)} vm-0002: balloon 0 -> 300 MiB (limit 700 MiB) inflate: reclaim 300 MiB",
+            f"{stamp(LIVE + 20)} vm-0006: balloon 0 -> 300 MiB (limit 700 MiB) inflate: reclaim 300 MiB",
+        ]
+        r = self.analyze(scenario(change=change), agent_log_text="\n".join(lines), agent_log_utc_offset=0, **SWAPPED)
+        self.assertTrue(any(w.startswith("vm-0006 (S): its balloon target changed") for w in r["warnings"]))
+        self.assertFalse(any(w.startswith("vm-0002 (M)") for w in r["warnings"]))
+        self.assertEqual(sorted(r["agent_log"]["vms"]), list(apr.STATIC_VMS))
+        self.assertEqual(r["agent_log"]["vms"]["vm-0002"]["phase2"]["changes"], 1)
+        self.assertTrue(any("outside the managed group: vm-0006" in w for w in r["warnings"]))
+
+    def run_main(self, csv_path, out, extra=()):
+        args = ["--csv", str(csv_path), "--live-start", apr.utc_text(LIVE), "--out", str(out), "--no-chart", *extra]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(apr.main(args), 0)
+        return json.loads((out / "results.json").read_text()), (out / "summary.md").read_text()
+
+    def test_defaults_unchanged(self):
+        path = self.dir / "run.csv"
+        write_csv(path, scenario(m_phase2=820))
+        plain = self.run_main(path, self.dir / "plain")
+        explicit = self.run_main(path, self.dir / "explicit", [
+            "--static-vms", ",".join(apr.STATIC_VMS), "--managed-vms", " vm-0005, vm-0006,vm-0007 ,vm-0008",
+        ])
+        self.assertEqual(plain, explicit)
+        results, summary = plain
+        self.assertEqual(results["inputs"]["static_vms"], ["vm-0001", "vm-0002", "vm-0003", "vm-0004"])
+        self.assertEqual(results["inputs"]["managed_vms"], ["vm-0005", "vm-0006", "vm-0007", "vm-0008"])
+        self.assertEqual(results["inputs"]["live_start_epoch"], LIVE)
+        self.assertEqual(results["inputs"]["live_end_epoch"], END)
+        self.assertEqual(results["inputs"]["live_end_utc"], apr.utc_text(END))
+        self.assertEqual(results["inputs"]["live_minutes"], 60)
+        self.assertEqual(results["verdict"]["verdict"], "SUCCESS")
+        self.assertAlmostEqual(results["verdict"]["reduction"], 0.18)
+        self.assertIn("- Static group S: vm-0001, vm-0002, vm-0003, vm-0004. Managed group M: vm-0005, vm-0006, "
+                      "vm-0007, vm-0008.", summary)
+        self.assertIn("complete (all 8 VMs with a Firecracker RSS)", summary)
+        self.assertIn("| vm-0005 | 0 | 0 | 0 |", summary)  # the reversal table lists the managed VMs
+        self.assertEqual(apr.vm_span(apr.STATIC_VMS), "vm-0001 to vm-0004")
+        self.assertEqual(apr.vm_span(apr.MANAGED_VMS), "vm-0005 to vm-0008")
+
+    def test_main_with_swapped_groups(self):
+        path = self.dir / "run.csv"
+        write_csv(path, mirrored(scenario(m_phase2=820)))
+        results, summary = self.run_main(path, self.dir / "out", [
+            "--static-vms", "vm-0005,vm-0006,vm-0007,vm-0008", "--managed-vms", "vm-0001,vm-0002,vm-0003,vm-0004",
+        ])
+        self.assertEqual(results["inputs"]["static_vms"], list(apr.MANAGED_VMS))
+        self.assertEqual(results["inputs"]["managed_vms"], list(apr.STATIC_VMS))
+        self.assertEqual(results["verdict"]["verdict"], "SUCCESS")
+        self.assertAlmostEqual(results["verdict"]["reduction"], 0.18)
+        self.assertEqual(results["verdict"]["rule"], apr.VERDICT_RULE)
+        self.assertIn(apr.VERDICT_RULE, summary)
+        self.assertIn("- Static group S: vm-0005, vm-0006, vm-0007, vm-0008. Managed group M: vm-0001, vm-0002, "
+                      "vm-0003, vm-0004.", summary)
+        self.assertIn("| vm-0001 | 0 | 0 | 0 |", summary)
+        self.assertNotIn("| vm-0005 | 0 | 0 | 0 |", summary)
+        self.assertNotIn("\u2014", summary)
+
+    def test_bad_groups_are_refused(self):
+        for static, managed in (
+            (("vm-0001", "vm-0002", "vm-0003"), apr.MANAGED_VMS),
+            (apr.STATIC_VMS, ("vm-0004", "vm-0005", "vm-0006", "vm-0007")),
+            (("vm-0001", "vm-0001", "vm-0002", "vm-0003"), apr.MANAGED_VMS),
+        ):
+            with self.subTest(static=static, managed=managed), self.assertRaises(ValueError):
+                apr.check_groups(static, managed)
+        with self.assertRaises(apr.argparse.ArgumentTypeError):
+            apr.parse_vm_list("vm-0001,,vm-0003,vm-0004")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            apr.main(["--csv", "x.csv", "--live-start", "0", "--out", str(self.dir),
+                      "--managed-vms", "vm-0001,vm-0006,vm-0007,vm-0008"])
+        self.assertEqual(apr.vm_span(("vm-0002", "vm-0001")), "vm-0002, vm-0001")
 
 
 class RecorderBeatsLateSerialTimesTests(TempDirTest):
@@ -503,3 +647,6 @@ class RecorderBeatsLateSerialTimesTests(TempDirTest):
         self.assertEqual(r["vms"]["vm-0005"]["phase2"]["oom_kills"], 0)
         self.assertEqual(r["verdict"]["verdict"], "SUCCESS")
 
+
+if __name__ == "__main__":
+    unittest.main()

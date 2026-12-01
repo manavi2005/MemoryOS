@@ -8,6 +8,12 @@ run the same profiles with the same seeds, in pairs: vm-0001 and vm-0005 (web,
 1024 MiB), vm-0002 and vm-0006 (batch, 1024 MiB), vm-0003 and vm-0007
 (agent_sandbox, 768 MiB), vm-0004 and vm-0008 (ci_build, 1024 MiB).
 
+Run D is the same experiment with the groups swapped between the microVM slots.
+--static-vms and --managed-vms name the groups (comma-separated, four ids each);
+the defaults are Run C's. The i-th static VM is paired with the i-th managed VM,
+and the pair runs the i-th profile in the list above, so for Run D pass
+--static-vms vm-0005,vm-0006,vm-0007,vm-0008 --managed-vms vm-0001,vm-0002,vm-0003,vm-0004.
+
 Phase 1 runs from the first sample until the managed agent goes live (at least
 15 minutes). Both groups are static then, so it checks that they are matched.
 Phase 2 is the --live-minutes (default 60) after go-live.
@@ -35,13 +41,12 @@ from pathlib import Path
 
 log = logging.getLogger("analyze_paired_run")
 
+# Run C's groups, the defaults for --static-vms and --managed-vms.
 STATIC_VMS = ("vm-0001", "vm-0002", "vm-0003", "vm-0004")
 MANAGED_VMS = ("vm-0005", "vm-0006", "vm-0007", "vm-0008")
 ALL_VMS = STATIC_VMS + MANAGED_VMS
-GROUPS = (("S", STATIC_VMS), ("M", MANAGED_VMS))
-GROUP_OF = {vm: name for name, vms in GROUPS for vm in vms}
+# The i-th static VM and the i-th managed VM run the i-th profile.
 PAIR_PROFILES = ("web", "batch", "agent_sandbox", "ci_build")
-PAIRS = tuple(zip(PAIR_PROFILES, STATIC_VMS, MANAGED_VMS))
 PHASES = ("phase1", "phase2")
 
 MATCH_TOLERANCE = 0.05
@@ -228,6 +233,57 @@ def count_reversals(values, baseline=None):
 
 def round_ratio(value):
     return None if value is None else round(value, DECIMALS)
+
+
+VM_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def check_groups(static_vms, managed_vms):
+    """The two groups as tuples, or ValueError when they cannot be paired.
+
+    Each group needs one VM per profile in PAIR_PROFILES, no id twice, and no VM
+    in both groups.
+    """
+    static_vms, managed_vms = tuple(static_vms), tuple(managed_vms)
+    for label, vms in (("static", static_vms), ("managed", managed_vms)):
+        if len(vms) != len(PAIR_PROFILES):
+            raise ValueError(
+                f"the {label} group needs {len(PAIR_PROFILES)} VMs, one per profile "
+                f"({', '.join(PAIR_PROFILES)}); got {len(vms)}"
+            )
+        bad = [vm for vm in vms if not isinstance(vm, str) or not VM_ID.match(vm)]
+        if bad:
+            raise ValueError(f"the {label} group has ids that are not VM ids: {', '.join(map(repr, bad))}")
+        twice = sorted({vm for vm in vms if vms.count(vm) > 1})
+        if twice:
+            raise ValueError(f"the {label} group names {', '.join(twice)} more than once")
+    both = sorted(set(static_vms) & set(managed_vms))
+    if both:
+        raise ValueError(f"{', '.join(both)} cannot be in both groups")
+    return static_vms, managed_vms
+
+
+def parse_vm_list(text):
+    """Comma-separated VM ids, for --static-vms and --managed-vms."""
+    vms = tuple(part.strip() for part in str(text).split(","))
+    if not all(vms):
+        raise argparse.ArgumentTypeError(f"{text!r} has an empty VM id; use vm-0001,vm-0002,vm-0003,vm-0004")
+    bad = [vm for vm in vms if not VM_ID.match(vm)]
+    if bad:
+        raise argparse.ArgumentTypeError(f"{text!r}: {', '.join(map(repr, bad))} is not a VM id")
+    return vms
+
+
+def vm_span(vms):
+    """'vm-0001 to vm-0004' for ids numbered one after another, else the ids joined by commas."""
+    hits = [re.fullmatch(r"(.*?)(\d+)", vm) for vm in vms]
+    if len(vms) > 1 and all(hits):
+        prefix, width = hits[0].group(1), len(hits[0].group(2))
+        numbers = [int(hit.group(2)) for hit in hits]
+        same_form = all(hit.group(1) == prefix and len(hit.group(2)) == width for hit in hits)
+        if same_form and numbers == list(range(numbers[0], numbers[0] + len(numbers))):
+            return f"{vms[0]} to {vms[-1]}"
+    return ", ".join(vms)
 
 
 # ---------------------------------------------------------------- reading inputs
@@ -492,14 +548,21 @@ def decide_verdict(phase1_ratio, reduction, s_oom_kills, s_killed_steps, m_oom_k
     return "PARTIAL", [f"The reduction was {reduction:.1%}: at least 5% but below 15%."]
 
 
-def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=None, agent_log_utc_offset=None):
+def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=None, agent_log_utc_offset=None,
+            static_vms=STATIC_VMS, managed_vms=MANAGED_VMS):
     """Every number of the pre-registered analysis. Returns (results, chart series).
 
     rows: load_rows() output. serial_logs: {vm: (path, text)}. agent_log_text: the
     managed agent's log, or None. agent_log_utc_offset: hours, or None to infer it.
+    static_vms, managed_vms: the two groups, paired by position (Run C's by default).
     """
     if not rows:
         raise ValueError("the CSV has no rows")
+    static_vms, managed_vms = check_groups(static_vms, managed_vms)
+    all_vms = static_vms + managed_vms
+    group_list = (("S", static_vms), ("M", managed_vms))
+    group_of = {vm: name for name, vms in group_list for vm in vms}
+    pair_list = tuple(zip(PAIR_PROFILES, static_vms, managed_vms))
     serial_logs = serial_logs or {}
     warnings = []
     t0 = min(row["epoch"] for row in rows)
@@ -510,22 +573,23 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
         start, end = windows[phase]
         return start <= epoch < end
 
-    samples, info = build_samples(rows)
+    samples, info = build_samples(rows, all_vms)
     if info["dropped"]:
         log.info(
-            "dropped %d of %d sample times: %d without a row for all 8 VMs, %d with a VM missing its RSS",
-            info["dropped"], info["sample_times"], info["dropped_missing_rows"], info["dropped_missing_rss"],
+            "dropped %d of %d sample times: %d without a row for all %d VMs, %d with a VM missing its RSS",
+            info["dropped"], info["sample_times"], info["dropped_missing_rows"], len(all_vms),
+            info["dropped_missing_rss"],
         )
         warnings.append(
             f"{info['dropped']} of {info['sample_times']} sample times were dropped as incomplete "
-            f"({info['dropped_missing_rows']} without a row for all 8 VMs, "
+            f"({info['dropped_missing_rows']} without a row for all {len(all_vms)} VMs, "
             f"{info['dropped_missing_rss']} with a VM that had no Firecracker RSS)."
         )
     if info["duplicate_rows"]:
         warnings.append(f"{info['duplicate_rows']} duplicate rows (same VM, same epoch); the last one was kept.")
     by_phase = {phase: [s for s in samples if inside(s["epoch"], phase)] for phase in PHASES}
-    rows_by_vm = {vm: [r for r in rows if r["vm"] == vm] for vm in ALL_VMS}
-    missing_vms = [vm for vm in ALL_VMS if not rows_by_vm[vm]]
+    rows_by_vm = {vm: [r for r in rows if r["vm"] == vm] for vm in all_vms}
+    missing_vms = [vm for vm in all_vms if not rows_by_vm[vm]]
     if missing_vms:
         warnings.append(f"The CSV has no rows at all for {', '.join(missing_vms)}.")
 
@@ -556,11 +620,11 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
 
     # Per VM: fixed overhead from Phase 1, then what each VM did in each phase.
     vms = {}
-    for vm in ALL_VMS:
+    for vm in all_vms:
         raw, used = estimate_overhead(by_phase["phase1"], vm)
         allocated = [r["allocated_mib"] for r in rows_by_vm[vm] if not is_nan(r["allocated_mib"])]
         vms[vm] = {
-            "group": GROUP_OF[vm],
+            "group": group_of[vm],
             "allocated_mib": allocated[0] if allocated else None,
             "overhead_raw_mib": raw,
             "overhead_mib": None if raw is None else max(0.0, raw),
@@ -572,7 +636,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
             warnings.append(f"{vm}: the overhead estimate was {raw:.0f} MiB; 0 is used instead.")
 
     serial = {vm: parse_serial_log(text) for vm, (_, text) in serial_logs.items()}
-    for vm in ALL_VMS:
+    for vm in all_vms:
         entry = {"file": serial_logs[vm][0] if vm in serial_logs else None}
         if vm not in serial:
             entry["mapping"] = "no serial log"
@@ -616,7 +680,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
         start, end = windows[phase]
         return sum(1 for u in uptimes if start - t0 <= u < end - t0), len(uptimes)
 
-    for vm in ALL_VMS:
+    for vm in all_vms:
         vm_rows = rows_by_vm[vm]
         for phase in PHASES:
             start, _ = windows[phase]
@@ -662,10 +726,10 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
             }
         for phase in PHASES:
             moved = vms[vm][phase]["balloon_target"]["changes"]
-            if moved and (GROUP_OF[vm] == "S" or phase == "phase1"):
-                warnings.append(f"{vm} ({GROUP_OF[vm]}): its balloon target changed {moved} times in {phase}.")
+            if moved and (group_of[vm] == "S" or phase == "phase1"):
+                warnings.append(f"{vm} ({group_of[vm]}): its balloon target changed {moved} times in {phase}.")
 
-    for profile, static_vm, managed_vm in PAIRS:
+    for profile, static_vm, managed_vm in pair_list:
         a, b = vms[static_vm]["allocated_mib"], vms[managed_vm]["allocated_mib"]
         if a is not None and b is not None and a != b:
             warnings.append(
@@ -674,7 +738,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
 
     # Per group: sums over complete samples, kills, lateness.
     groups = {}
-    for name, members in GROUPS:
+    for name, members in group_list:
         groups[name] = {"vms": list(members), "overhead_sum_mib": None}
         overheads = [vms[vm]["overhead_mib"] for vm in members]
         overhead_sum = None if any(o is None for o in overheads) else sum(overheads)
@@ -717,7 +781,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
             if inside(r["epoch"], phase) and not is_nan(r["host_available_mib"])
         ]
         complete = [
-            s["vms"][vm]["host_available_mib"] for s in by_phase[phase] for vm in ALL_VMS
+            s["vms"][vm]["host_available_mib"] for s in by_phase[phase] for vm in all_vms
             if not is_nan(s["vms"][vm]["host_available_mib"])
         ]
         host[phase] = {
@@ -735,7 +799,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
         agent = {"alignment": how, "utc_offset_hours": None if offset is None else offset / 3600, "vms": {}}
         if "uncertain" in how or offset is None:
             warnings.append(f"Agent log: {how}.")
-        for vm in MANAGED_VMS:
+        for vm in managed_vms:
             mine = [m for m in moves if m["vm"] == vm]
             whole = direction_changes(m["to"] - m["from"] for m in mine)
             phase2 = None
@@ -745,14 +809,14 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
                     if m["local"] is not None and inside(m["local"] - offset, "phase2")
                 )
             agent["vms"][vm] = {"phase2": phase2, "whole_log": whole}
-        others = sorted({m["vm"] for m in moves} - set(MANAGED_VMS))
+        others = sorted({m["vm"] for m in moves} - set(managed_vms))
         if others:
             warnings.append(
                 f"The agent log shows balloon changes for VMs outside the managed group: {', '.join(others)}."
             )
 
     # The verdict.
-    mean = {(name, phase): groups[name][phase]["rss"]["mean"] for name, _ in GROUPS for phase in PHASES}
+    mean = {(name, phase): groups[name][phase]["rss"]["mean"] for name, _ in group_list for phase in PHASES}
     phase1_ratio = reduction = best = None
     if mean[("S", "phase1")] and mean[("M", "phase1")] is not None:
         phase1_ratio = mean[("M", "phase1")] / mean[("S", "phase1")]
@@ -769,7 +833,7 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
     )
 
     pairs = []
-    for profile, static_vm, managed_vm in PAIRS:
+    for profile, static_vm, managed_vm in pair_list:
         s_mean = vms[static_vm]["phase2"]["rss"]["mean"]
         m_mean = vms[managed_vm]["phase2"]["rss"]["mean"]
         pairs.append({
@@ -794,8 +858,10 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
             "live_start_epoch": live_start,
             "live_start_utc": utc_text(live_start),
             "live_minutes": live_minutes,
-            "static_vms": list(STATIC_VMS),
-            "managed_vms": list(MANAGED_VMS),
+            "live_end_epoch": live_end,
+            "live_end_utc": utc_text(live_end),
+            "static_vms": list(static_vms),
+            "managed_vms": list(managed_vms),
         },
         "samples": info,
         "phases": phases,
@@ -810,8 +876,10 @@ def analyze(rows, live_start, live_minutes=60, serial_logs=None, agent_log_text=
         "minutes": [(s["epoch"] - t0) / 60 for s in samples],
         "live_minute": (live_start - t0) / 60,
         "end_minute": (live_end - t0) / 60,
+        "static_vms": static_vms,
+        "managed_vms": managed_vms,
     }
-    for name, members in GROUPS:
+    for name, members in group_list:
         series[f"rss_{name}"] = [group_sum(s, members, lambda r: r["fc_rss_mib"]) for s in samples]
         series[f"in_use_{name}"] = [group_sum(s, members, in_use_of) for s in samples]
         series[f"balloon_{name}"] = [group_sum(s, members, lambda r: r["balloon_actual_mib"]) for s in samples]
@@ -891,13 +959,15 @@ def render_summary(results, csv_path=None):
         "",
     ]
     info, inputs = results["samples"], results["inputs"]
+    vm_count = len(inputs["static_vms"]) + len(inputs["managed_vms"])
     if csv_path:
         out.append(f"- CSV: `{csv_path}`")
     out += [
         f"- First sample {inputs['first_sample_utc']}, go-live {inputs['live_start_utc']}, "
         f"end of Phase 2 {phases['phase2']['end_utc']}.",
         f"- Static group S: {', '.join(inputs['static_vms'])}. Managed group M: {', '.join(inputs['managed_vms'])}.",
-        f"- {info['sample_times']} sample times, {info['complete']} complete (all 8 VMs with a Firecracker RSS); "
+        f"- {info['sample_times']} sample times, {info['complete']} complete (all {vm_count} VMs with a "
+        "Firecracker RSS); "
         f"{info['dropped']} dropped ({info['dropped_missing_rows']} missing a VM's row, "
         f"{info['dropped_missing_rss']} missing a VM's RSS).",
         f"- Phase 1: {phases['phase1']['planned_minutes']:.1f} minutes, "
@@ -1000,7 +1070,7 @@ def render_summary(results, csv_path=None):
     out += ["", "## Balloon direction reversals in Phase 2", ""]
     agent = results["agent_log"]
     rows = []
-    for vm in MANAGED_VMS:
+    for vm in inputs["managed_vms"]:
         p2 = vms[vm]["phase2"]
         row = [
             vm, p2["balloon_target"]["changes"], p2["balloon_target"]["reversals"],
@@ -1032,8 +1102,9 @@ def render_summary(results, csv_path=None):
         "",
         "## How the numbers are computed",
         "",
-        "- Sums and means use complete samples only: sample times where all 8 VMs have a row with a Firecracker "
-        "RSS. Cumulative counters (OOM kills, killed steps, major faults) and the host memory check use every row.",
+        f"- Sums and means use complete samples only: sample times where all {vm_count} VMs have a row with a "
+        "Firecracker RSS. Cumulative counters (OOM kills, killed steps, major faults) and the host memory check use "
+        "every row.",
         "- Phase 1 runs from the first sample to go-live; Phase 2 from go-live for the given minutes. A sample "
         "belongs to a phase when start <= epoch_s < end.",
         "- The time-weighted mean uses the trapezoid rule over the time the samples span.",
@@ -1080,8 +1151,9 @@ def write_chart(series, path):
             ax.plot(*_drop_nan(minutes, values), color=BALLOON_COLOR, linewidth=1.3)
         else:
             ends = []
-            for name, label, color in (("S", "static (vm-0001 to vm-0004)", STATIC_COLOR),
-                                       ("M", "MemoryOS (vm-0005 to vm-0008)", MANAGED_COLOR)):
+            static_label = f"static ({vm_span(series.get('static_vms', STATIC_VMS))})"
+            managed_label = f"MemoryOS ({vm_span(series.get('managed_vms', MANAGED_VMS))})"
+            for name, label, color in (("S", static_label, STATIC_COLOR), ("M", managed_label, MANAGED_COLOR)):
                 xs, ys = _drop_nan(minutes, series[f"{key}_{name}"])
                 ax.plot(xs, ys, color=color, linewidth=1.3, label=label)
                 if xs:
@@ -1122,12 +1194,14 @@ def _end_labels(ax, ends):
 
 
 def run(csv_path, live_start, out_dir, live_minutes=60, serial_dir=None, agent_log=None, agent_log_utc_offset=None,
-        chart=True):
+        chart=True, static_vms=STATIC_VMS, managed_vms=MANAGED_VMS):
     """Read the inputs, analyse, and write results.json, summary.md and paired-run.png. Returns the results."""
+    static_vms, managed_vms = check_groups(static_vms, managed_vms)
     rows = load_rows(csv_path)
-    serial_logs = load_serial_logs(serial_dir) if serial_dir else None
+    serial_logs = load_serial_logs(serial_dir, static_vms + managed_vms) if serial_dir else None
     agent_text = Path(agent_log).read_bytes().decode("utf-8", errors="replace") if agent_log else None
-    results, series = analyze(rows, live_start, live_minutes, serial_logs, agent_text, agent_log_utc_offset)
+    results, series = analyze(rows, live_start, live_minutes, serial_logs, agent_text, agent_log_utc_offset,
+                              static_vms, managed_vms)
     results["inputs"].update({
         "csv": str(csv_path), "serial_dir": None if serial_dir is None else str(serial_dir),
         "agent_log": None if agent_log is None else str(agent_log),
@@ -1153,13 +1227,23 @@ def main(argv=None):
                         help="hours the agent log's clock is ahead of UTC, for example -6; inferred if omitted")
     parser.add_argument("--out", required=True, help="folder for results.json, summary.md and paired-run.png")
     parser.add_argument("--no-chart", action="store_true", help="skip paired-run.png")
+    parser.add_argument("--static-vms", type=parse_vm_list, default=STATIC_VMS,
+                        help=f"the static group S, comma-separated (default {','.join(STATIC_VMS)})")
+    parser.add_argument("--managed-vms", type=parse_vm_list, default=MANAGED_VMS,
+                        help=f"the managed group M, comma-separated and paired with S by position "
+                             f"(default {','.join(MANAGED_VMS)})")
     args = parser.parse_args(argv)
     if args.live_minutes <= 0:
         parser.error("--live-minutes must be positive")
+    try:
+        check_groups(args.static_vms, args.managed_vms)
+    except ValueError as err:
+        parser.error(str(err))
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         results = run(args.csv, args.live_start, args.out, args.live_minutes, args.serial_dir, args.agent_log,
-                      args.agent_log_utc_offset, chart=not args.no_chart)
+                      args.agent_log_utc_offset, chart=not args.no_chart, static_vms=args.static_vms,
+                      managed_vms=args.managed_vms)
     except (OSError, ValueError) as err:
         log.error("%s", err)
         return 1
