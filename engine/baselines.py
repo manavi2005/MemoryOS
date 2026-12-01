@@ -121,11 +121,18 @@ class FreePageReporting(Strategy):
 
     def reset(self, specs, host):
         super().reset(specs, host)
-        self._reasons = [f"reported: peak of the last {self.report_delay_ticks} estimates plus 5%"] * self.n
+        self._held = []
+        self._reasons = [f"reported: peak resident memory of the last {self.report_delay_ticks} ticks plus 5%"] * self.n
 
     def decide(self, obs):
-        recent = obs.history[-self.report_delay_ticks :]
-        held = recent.max(axis=0) if len(recent) else obs.demand_estimate
+        # Only pages the guest has freed get reported, so page cache still counts as held.
+        if obs.resident_mib is None:
+            recent = obs.history[-self.report_delay_ticks :]
+            held = recent.max(axis=0) if len(recent) else obs.demand_estimate
+        else:
+            self._held.append(np.asarray(obs.resident_mib, dtype=np.float64))
+            self._held = self._held[-self.report_delay_ticks :]
+            held = np.max(np.vstack(self._held), axis=0)
         return Decision(target_limit=held * 1.05, reasons=list(self._reasons))
 
 

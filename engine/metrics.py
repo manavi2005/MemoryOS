@@ -27,6 +27,7 @@ SUMMARY_KEYS = (
     "oom_kills",
     "squeeze_rate",
     "host_overflow_ticks",
+    "emergency_deflates",
     "forecast_miss_rate",
     "slo_met",
 )
@@ -119,6 +120,7 @@ def summarize(
         "oom_kills": oom,
         "squeeze_rate": squeeze_rate,
         "host_overflow_ticks": overflow,
+        "emergency_deflates": int(getattr(result, "emergency_deflates", 0)),
         "forecast_miss_rate": miss_rate,
         "slo_met": bool(oom == 0 and inflation <= latency_budget_pct and overflow == 0),
     }

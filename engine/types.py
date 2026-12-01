@@ -42,6 +42,14 @@ class HostConfig:
     host_oom_threshold: float = 0.05  # overflow / capacity above this triggers the host OOM killer
     wss_noise: float = 0.02  # relative noise of the working-set estimate (DAMON / idle page tracking)
     enforce_capacity: bool = True  # scale limits down when their sum exceeds capacity
+    # Firecracker's balloon `deflate_on_oom`: a guest about to OOM pulls memory back from
+    # the balloon instead of killing a process. The stall still costs latency, and the
+    # memory comes back immediately, which can overflow an overcommitted host.
+    deflate_on_oom: bool = True
+    # Guest page cache fills this fraction of the memory the guest can see but is not
+    # using. A balloon evicts it cheaply; free page reporting cannot return it.
+    page_cache_fill: float = 0.5
+    page_cache_growth: float = 0.01  # cache growth per tick, as a fraction of allocation
 
 
 @dataclass
@@ -59,6 +67,7 @@ class Observation:
     shortfall_mib: np.ndarray  # (n,) estimated demand minus limit where squeezed, else 0
     host_pressure: float  # 0..100, like Linux PSI "some avg10"
     capacity_mib: int
+    resident_mib: np.ndarray | None = None  # (n,) memory the guest holds: working set plus page cache
 
 
 @dataclass
@@ -132,6 +141,8 @@ class SimResult:
     final_limits: np.ndarray | None = None  # (n,)
     strategy_state: dict = field(default_factory=dict)
     latency_samples: np.ndarray | None = None  # flat array of every VM-tick latency, for percentiles
+    emergency_deflates: int = 0  # deflate-on-OOM events (a guest took memory back to avoid an OOM kill)
+    final_cache: np.ndarray | None = None  # (n,) page cache at the end, for resuming
 
     @property
     def oom_kills(self):

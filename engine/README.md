@@ -73,12 +73,26 @@ tick, vectorised over VMs:
    `base_i * lognormal(0, latency_noise_sigma) * (1 + squeeze_latency_factor * shortfall / d) * (1 + overflow_latency_factor * overflow_ratio)`,
    where `base_i` is drawn once per VM as `base_latency_ms * lognormal(0, 0.2)`.
    Every VM-tick latency goes into `latency_samples` for percentiles.
-4. **OOM.** A guest OOM kill is counted when `shortfall / d > guest_oom_threshold`;
+4. **Deflate-on-OOM and OOM.** By default (`deflate_on_oom = True`, the setting
+   Firecracker recommends for overcommitted hosts) a guest whose shortfall is
+   above `guest_oom_threshold` does not lose a process: its balloon driver gives
+   memory back. The twin counts an **emergency deflate**, charges the stall
+   to that tick's latency, and sets the VM's next limit to cover its working
+   set, bypassing rate limits and the capacity allocator. On an overcommitted
+   host that returned memory can overflow the host, which is the real risk of
+   overcommit. With `deflate_on_oom = False`, a guest OOM kill is counted when
+   `shortfall / d > guest_oom_threshold`;
    that VM then cannot be counted again for 30 ticks (`OOM_COOLDOWN_TICKS`).
    A host OOM kill is counted when `overflow_ratio > host_oom_threshold`, with
    the same 30-tick cooldown. `GUEST_OOM_GRACE_TICKS` (default 0) can require
    the shortfall to persist for more ticks before a guest kill; see Limitations.
-5. **Host pressure** (0 to 100, read like PSI "some avg10"):
+5. **Guest page cache.** Each tick the cache grows by `page_cache_growth`
+   of the allocation toward `page_cache_fill` (0.5) of the memory the guest can
+   see but is not using, and is evicted at once when the working set or the
+   balloon needs the room. Resident memory is working set plus cache, so a
+   balloon reclaims cache cheaply while free page reporting, which only learns
+   about pages the guest freed, counts the cache as held.
+6. **Host pressure** (0 to 100, read like PSI "some avg10"):
    `min(100, 100 * (overflow_ratio / 0.10) * 0.7 + 100 * mean(shortfall / d))`.
    An overflow of 10% of capacity alone gives 70; the mean relative shortfall
    across VMs adds the rest.
@@ -208,11 +222,13 @@ risk_budget=..., latency_budget_pct=..., seed=...)` replays three scenarios:
   tick for 6 ticks (clipped to 0.97 of the allocation).
 * `drift`: demand grows by 15% of its level per hour, linearly.
 
-Gates: no OOM kills in any scenario; recorded p99 inflation within the latency
+Gates: no OOM kills in any scenario; no host overflow on recorded demand;
+recorded p99 inflation within the latency
 budget; recorded squeeze rate within `max(risk_budget, 0.002)`; recorded
 forecast miss rate within `risk_budget * 1.5 + 0.005` when the candidate
-forecasts; and an information gate (never fails) comparing reclaimed memory
-with the baseline. Each gate is `{name, passed, detail, required}`.
+forecasts; and two information gates (never fail certification): the
+number of emergency deflates on recorded demand (the squeeze-rate and latency
+gates bound their cost) and reclaimed memory compared with the baseline. Each gate is `{name, passed, detail, required}`.
 `risk_budget` is a fraction (0.02 means 2%); a value outside `[0, 1)` raises
 `ValueError`, so passing a percent by mistake cannot loosen the gates.
 
@@ -229,20 +245,16 @@ allocation fits.
 
 These are known simplifications. They matter when reading results.
 
-* **No guest page cache.** Demand is the working set only. Real guests fill
-  free memory with page cache, which free page reporting cannot return and a
-  balloon can. This makes `free_page_reporting` look better here than in
-  practice: on a fleet that fits the host it reclaims almost everything and
-  never squeezes.
+* **Page cache is simplified**: one fill fraction and growth rate for every
+  workload, and evicting cache is free of latency. Real cache refaults cost
+  some I/O.
 * **Demand is exogenous.** A squeezed or OOM-killed guest does not reduce its
   demand or slow down; the twin only counts the damage.
 * **The working-set estimate sees true demand**, even for a squeezed guest
   (real estimators under-read when the guest is constrained).
-* **OOM is instantaneous by default.** With `GUEST_OOM_GRACE_TICKS = 0` one
-  tick with shortfall above 20% of demand is a kill. Tight limits on bursty
-  VMs (agent sandboxes, batch ramps) therefore produce kills for every
-  reclaiming strategy, and the synchronized burst stress kills any VM whose
-  limit is below about `0.8 * (d + 0.35 * allocated)`.
+* **Deflate-on-OOM is instant.** The guest gets its memory back within the
+  tick in which it ran short. Real deflation takes longer under heavy load, so
+  the twin may understate the stall.
 * **The capacity allocator is instant** and not rate limited.
 * **Latency is synthetic**: a lognormal per-request model with multiplicative
   penalties. It ranks strategies; it does not predict a real service's p99.
