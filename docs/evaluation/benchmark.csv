@@ -1,0 +1,31 @@
+scenario,strategy,label,runs,mean_reclaimed_gib,mean_reclaimed_gib_sd,density_gain_pct,density_gain_pct_sd,p99_inflation_pct,p99_inflation_pct_sd,squeeze_rate_pct,squeeze_rate_pct_sd,emergency_deflates,emergency_deflates_sd,oom_kills,oom_kills_sd,host_overflow_ticks,host_overflow_ticks_sd,forecast_miss_rate_pct,forecast_miss_rate_pct_sd,peak_minus_mean_committed_gib,peak_minus_mean_committed_gib_sd,slo_met_count
+ai_sandboxes,static,Static allocation,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,n/a,n/a,0,0,3
+ai_sandboxes,reactive_balloon,Reactive balloon (fixed headroom),3,54.602512,8.2672,123.396295,24.893434,6.168694,0.26964,1.014178,0.158663,243.333333,12.055428,0,0,0,0,n/a,n/a,9.175273,1.657077,0
+ai_sandboxes,free_page_reporting,Free page reporting,3,28.739201,3.942492,38.427387,3.445198,0,0,0,0,0,0,0,0,0,0,n/a,n/a,5.790671,1.222396,3
+ai_sandboxes,pressure_feedback,Pressure feedback (PSI driven),3,52.393706,8.009119,114.345333,14.697207,5.827063,0.269292,3.38397,0.511713,214.666667,10.263203,0,0,0,0,n/a,n/a,8.25087,1.383857,0
+ai_sandboxes,memoryos,MemoryOS (forecast + risk budget),3,46.613328,7.035215,71.027119,6.883982,2.925247,0.141172,0.369647,0.005461,132,3.605551,0,0,0,0,1.996407,0.004524,12.143337,1.437195,3
+web_mix,static,Static allocation,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,n/a,n/a,0,0,3
+web_mix,reactive_balloon,Reactive balloon (fixed headroom),3,46.919572,2.25203,72.101534,13.685214,1.30885,0.475837,0.478154,0.240017,76.666667,17.097758,0,0,0,0,n/a,n/a,9.007967,1.609334,3
+web_mix,free_page_reporting,Free page reporting,3,26.037528,3.060506,30.367801,1.664479,0,0,0,0,0,0,0,0,0,0,n/a,n/a,4.687408,1.026293,3
+web_mix,pressure_feedback,Pressure feedback (PSI driven),3,47.973696,2.629868,79.452224,13.905601,1.828688,0.407343,4.620949,0.213616,71,17,0,0,0,0,n/a,n/a,7.82695,1.548688,3
+web_mix,memoryos,MemoryOS (forecast + risk budget),3,45.126111,2.260502,64.810699,9.70248,1.02257,0.325696,0.204716,0.019451,54.666667,9.504385,0,0,0,0,2.005824,0.015212,9.369119,0.052668,3
+batch_heavy,static,Static allocation,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,n/a,n/a,0,0,3
+batch_heavy,reactive_balloon,Reactive balloon (fixed headroom),3,69.305172,4.75866,51.953982,4.821154,3.209557,0.163489,2.060185,0.217938,141.333333,21.733231,0,0,0,0,n/a,n/a,24.144621,4.991051,3
+batch_heavy,free_page_reporting,Free page reporting,3,39.635362,0.585692,22.876459,1.635329,0,0,0,0,0,0,0,0,0,0,n/a,n/a,15.025318,1.596758,3
+batch_heavy,pressure_feedback,Pressure feedback (PSI driven),3,65.016486,4.96533,55.788443,5.276629,3.69247,0.130054,6.724537,0.517615,117,27.87472,0,0,0,0,n/a,n/a,17.708978,2.966551,3
+batch_heavy,memoryos,MemoryOS (forecast + risk budget),3,66.103532,4.398435,47.929128,3.889859,1.284393,0.150767,0.198206,0.0182,67,7,0,0,0,0,1.983368,0.030835,23.284395,2.909138,3
+mixed_fleet,static,Static allocation,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,n/a,n/a,0,0,3
+mixed_fleet,reactive_balloon,Reactive balloon (fixed headroom),3,45.20102,7.263732,75.018139,11.396128,3.068461,0.80901,1.011285,0.222701,145.333333,36.073998,0,0,0,0,n/a,n/a,9.714862,1.053404,3
+mixed_fleet,free_page_reporting,Free page reporting,3,24.542404,3.484555,29.614747,3.232101,0,0,0,0,0,0,0,0,0,0,n/a,n/a,5.604977,0.641357,3
+mixed_fleet,pressure_feedback,Pressure feedback (PSI driven),3,44.421247,6.573495,76.634076,10.004413,3.41643,0.585413,4.484954,0.461992,126.333333,30.892286,0,0,0,0,n/a,n/a,8.479764,0.886278,3
+mixed_fleet,memoryos,MemoryOS (forecast + risk budget),3,41.815813,6.359311,61.064773,5.217765,1.453627,0.216826,0.233652,0.036722,79.333333,21.779195,0,0,0,0,1.971778,0.014792,10.379725,1.144628,3
+drifting,static,Static allocation,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,n/a,n/a,0,0,3
+drifting,reactive_balloon,Reactive balloon (fixed headroom),3,36.869489,7.855865,26.734511,11.224461,3.195338,0.837691,1.04673,0.36423,152.666667,23.158872,0,0,0,0,n/a,n/a,18.05053,5.329223,3
+drifting,free_page_reporting,Free page reporting,3,19.93118,3.876014,11.994166,4.404056,0,0,0,0,0,0,0,0,0,0,n/a,n/a,10.263972,2.359953,3
+drifting,pressure_feedback,Pressure feedback (PSI driven),3,37.041656,7.524202,27.386265,10.683177,3.831426,1.145461,5.012297,0.074998,138,29.103264,0,0,0,0,n/a,n/a,17.668947,5.440947,3
+drifting,memoryos,MemoryOS (forecast + risk budget),3,33.218824,6.017417,20.90919,10.391931,1.596743,0.317073,0.266927,0.041233,87,14.73092,0,0,0,0,1.832696,0.03369,18.048809,6.318827,3
+all scenarios,static,Static allocation,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,n/a,n/a,0,0,15
+all scenarios,reactive_balloon,Reactive balloon (fixed headroom),15,50.579553,12.571078,69.840892,35.261002,3.39018,1.691209,1.122106,0.573081,151.866667,58.567259,0,0,0,0,n/a,n/a,14.018651,6.954705,12
+all scenarios,free_page_reporting,Free page reporting,15,27.777135,7.341724,26.656112,9.507017,0,0,0,0,0,0,0,0,0,0,n/a,n/a,8.274469,4.219338,15
+all scenarios,pressure_feedback,Pressure feedback (PSI driven),15,49.369358,10.981257,70.721268,31.223108,3.719215,1.418918,4.845341,1.171513,133.4,52.412921,0,0,0,0,n/a,n/a,11.987102,5.42994,12
+all scenarios,memoryos,MemoryOS (forecast + risk budget),15,46.575522,12.114648,53.148182,19.527552,1.656516,0.715986,0.25463,0.068693,84,29.447289,0,0,0,0,1.958015,0.068662,14.645077,6.089047,15

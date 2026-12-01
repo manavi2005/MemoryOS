@@ -1,0 +1,76 @@
+scenario,style,injected,absent_from_facts,caught
+ai_sandboxes,perturb_existing,373,yes,yes
+ai_sandboxes,append_percent,42.1%,yes,yes
+ai_sandboxes,append_gib,35.2 GiB,yes,yes
+ai_sandboxes,append_word,fifty,yes,yes
+ai_sandboxes,swap_from_facts,54.6,no,no
+ai_sandboxes,perturb_existing,118.4,yes,yes
+ai_sandboxes,append_percent,39.5%,yes,yes
+ai_sandboxes,append_gib,28.6 GiB,yes,yes
+ai_sandboxes,append_word,thirteen,yes,yes
+ai_sandboxes,swap_from_facts,42.4,no,no
+ai_sandboxes,perturb_existing,8.7,yes,yes
+ai_sandboxes,append_percent,78.0%,yes,yes
+ai_sandboxes,append_gib,56.6 GiB,yes,yes
+ai_sandboxes,append_word,twelve,yes,yes
+ai_sandboxes,swap_from_facts,36.6,no,no
+web_mix,perturb_existing,8,yes,yes
+web_mix,append_percent,59.7%,yes,yes
+web_mix,append_gib,21.1 GiB,yes,yes
+web_mix,append_word,eleven,yes,yes
+web_mix,swap_from_facts,0.8,no,no
+web_mix,perturb_existing,0.33,yes,yes
+web_mix,append_percent,38.4%,yes,yes
+web_mix,append_gib,12.9 GiB,yes,yes
+web_mix,append_word,ninety,yes,yes
+web_mix,swap_from_facts,64.6,no,no
+web_mix,perturb_existing,8,yes,yes
+web_mix,append_percent,24.5%,yes,yes
+web_mix,append_gib,7.0 GiB,yes,yes
+web_mix,append_word,thirteen,yes,yes
+web_mix,swap_from_facts,1.2,no,no
+batch_heavy,perturb_existing,447,yes,yes
+batch_heavy,append_percent,77.2%,yes,yes
+batch_heavy,append_gib,59.3 GiB,yes,yes
+batch_heavy,append_word,sixteen,yes,yes
+batch_heavy,swap_from_facts,69.9,no,no
+batch_heavy,perturb_existing,87.7,yes,yes
+batch_heavy,append_percent,21.8%,yes,yes
+batch_heavy,append_gib,28.8 GiB,yes,yes
+batch_heavy,append_word,fifteen,yes,yes
+batch_heavy,swap_from_facts,24.5,no,no
+batch_heavy,perturb_existing,54,yes,yes
+batch_heavy,append_percent,79.9%,yes,yes
+batch_heavy,append_gib,45.2 GiB,yes,yes
+batch_heavy,append_word,seventy,yes,yes
+batch_heavy,swap_from_facts,64.5,no,no
+mixed_fleet,perturb_existing,0.28,yes,yes
+mixed_fleet,append_percent,68.9%,yes,yes
+mixed_fleet,append_gib,39.8 GiB,yes,yes
+mixed_fleet,append_word,forty,yes,yes
+mixed_fleet,swap_from_facts,20.5,no,no
+mixed_fleet,perturb_existing,8,yes,yes
+mixed_fleet,append_percent,21.7%,yes,yes
+mixed_fleet,append_gib,72.1 GiB,yes,yes
+mixed_fleet,append_word,fifty,yes,yes
+mixed_fleet,swap_from_facts,85.6,no,no
+mixed_fleet,perturb_existing,116.4,yes,yes
+mixed_fleet,append_percent,58.7%,yes,yes
+mixed_fleet,append_gib,86.4 GiB,yes,yes
+mixed_fleet,append_word,twelve,yes,yes
+mixed_fleet,swap_from_facts,50.4,no,no
+drifting,perturb_existing,8,yes,yes
+drifting,append_percent,73.1%,yes,yes
+drifting,append_gib,11.8 GiB,yes,yes
+drifting,append_word,sixteen,yes,yes
+drifting,swap_from_facts,34.7,no,no
+drifting,perturb_existing,7,yes,yes
+drifting,append_percent,76.0%,yes,yes
+drifting,append_gib,60.4 GiB,yes,yes
+drifting,append_word,fourteen,yes,yes
+drifting,swap_from_facts,28.9,no,no
+drifting,perturb_existing,8,yes,yes
+drifting,append_percent,12.8%,yes,yes
+drifting,append_gib,28.9 GiB,yes,yes
+drifting,append_word,fifty,yes,yes
+drifting,swap_from_facts,24.3,no,no

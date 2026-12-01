@@ -1,0 +1,11 @@
+scenario,strategy,max_vms,hit_search_cap,gain_vs_static_pct,slo_met_at_static_count,p99_inflation_pct_at_static_count,search_seconds
+ai_sandboxes,static,23,no,0,n/a,n/a,0.002807
+ai_sandboxes,reactive_balloon,2,no,-91.304348,no,5.953412,0.167664
+ai_sandboxes,free_page_reporting,30,no,30.434783,yes,0,0.332934
+ai_sandboxes,pressure_feedback,2,no,-91.304348,no,5.37756,0.174323
+ai_sandboxes,memoryos,57,no,147.826087,yes,3.390293,7.374938
+web_mix,static,22,no,0,n/a,n/a,0.002731
+web_mix,reactive_balloon,49,no,122.727273,yes,0.961728,0.425855
+web_mix,free_page_reporting,31,no,40.909091,yes,0,0.317917
+web_mix,pressure_feedback,47,no,113.636364,yes,2.769817,0.447414
+web_mix,memoryos,49,no,122.727273,yes,0.961728,6.586117
