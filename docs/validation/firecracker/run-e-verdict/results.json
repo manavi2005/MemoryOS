@@ -1,0 +1,563 @@
+{
+  "verdict": {
+    "verdict": "INVALID",
+    "reasons": [
+      "P = sqrt(p_E x p_F) = 0.7925 (p_E = 0.7925, p_F = 0.7925) is outside 0.90 to 1.10: the groups were not matched before go-live (validity b)."
+    ],
+    "valid": false,
+    "validity": {
+      "ratios_computable": true,
+      "a_static_groups_unbroken": true,
+      "b_placebo_within_band": false,
+      "c_phase2_complete": true,
+      "d_static_progress": true,
+      "valid": false
+    },
+    "R_mem": 0.6875564845130837,
+    "reduction": 0.3124435154869163,
+    "R_work": 0.33948685857321653,
+    "P": 0.7925023385600811,
+    "rule": "MEMORY: r_E and r_F are the managed/static ratios of mean summed Firecracker RSS over Phase 2 (sample means); R_mem = sqrt(r_E x r_F); reduction = 1 - R_mem. WORK: w_E and w_F are the managed/static ratios of schedule progress over Phase 2; R_work = sqrt(w_E x w_F). PLACEBO: P = sqrt(p_E x p_F) where p are the Phase 1 managed/static ratios of mean summed Firecracker RSS. VALIDITY: (a) no OOM kill or killed workload step in either static group in Phase 2; (b) 0.90 <= P <= 1.10; (c) both Phase 2 windows have at least 55 minutes of samples; (d) both static groups made schedule progress in Phase 2. VERDICT: SUCCESS if reduction >= 0.15 and R_work >= 0.90 and no managed guest had an OOM kill or killed step in Phase 2 and no managed guest's MemAvailable fell below 32 MiB in Phase 2 and the Linux VM stayed at or above 256 MiB available; PARTIAL if not SUCCESS and reduction >= 0.05 and R_work >= 0.75 and the Linux VM stayed at or above 256 MiB; FAILURE otherwise. If invalid, still report every number.",
+    "applied_order": [
+      "INVALID if R_mem or R_work cannot be computed: a Phase 2 group mean of Firecracker RSS is missing or not positive, or a group's Phase 2 schedule progress is missing (or the static group's is 0, which validity d also catches).",
+      "INVALID if either run's static group had a guest OOM kill or a killed workload step in Phase 2 (validity a).",
+      "INVALID if P is below 0.90 or above 1.10, or cannot be computed (validity b).",
+      "INVALID if either run's complete samples reach less than 55 minutes into Phase 2 (validity c).",
+      "INVALID if either run's static group made no schedule progress in Phase 2, or its progress is unknown (validity d).",
+      "SUCCESS if reduction >= 0.15, R_work >= 0.90, neither run's managed group had a guest OOM kill or a killed step in Phase 2, no managed guest's lowest guest_available_mib over the rows of Phase 2 was below 32 MiB, and both runs' lowest host_available_mib (the Linux VM's MemAvailable) in Phase 2 was at least 256 MiB.",
+      "PARTIAL if not SUCCESS, reduction >= 0.05, R_work >= 0.75, and both runs' lowest host_available_mib in Phase 2 was at least 256 MiB.",
+      "FAILURE otherwise. A condition that cannot be checked, because a number is missing from a results.json, counts as not met."
+    ]
+  },
+  "rule_name": "ef",
+  "labels": {
+    "E": "Run E (1)",
+    "F": "Run E (2)"
+  },
+  "ratios": {
+    "r_E": 0.6875564845130837,
+    "r_F": 0.6875564845130837,
+    "w_E": 0.33948685857321653,
+    "w_F": 0.33948685857321653,
+    "p_E": 0.7925023385600811,
+    "p_F": 0.7925023385600811
+  },
+  "alongside": {
+    "note": "Reported alongside, not part of the verdict.",
+    "placebo_adjusted_memory_ratio": 0.8675766001679234,
+    "placebo_adjusted_reduction": 0.13242339983207663,
+    "steps_ratio": {
+      "E": 0.43209876543209874,
+      "F": 0.43209876543209874,
+      "combined": 0.43209876543209874
+    },
+    "memory_steps_ratio": {
+      "E": 0.48333333333333334,
+      "F": 0.48333333333333334,
+      "combined": 0.48333333333333334
+    },
+    "mib_filled_ratio": {
+      "E": 0.2708254449072321,
+      "F": 0.2708254449072321,
+      "combined": 0.2708254449072321
+    },
+    "stall_s_phase2": {
+      "E": {
+        "static": 0.0,
+        "managed": 1800.0
+      },
+      "F": {
+        "static": 0.0,
+        "managed": 1800.0
+      }
+    },
+    "lowest_managed_available_mib_phase2": {
+      "E": {
+        "mib": 122.0,
+        "vm": "vm-0002",
+        "vms_without_reading": []
+      },
+      "F": {
+        "mib": 122.0,
+        "vm": "vm-0002",
+        "vms_without_reading": []
+      }
+    },
+    "managed_balloon_mib_phase2": {
+      "E": {
+        "mean": 627.444099378882,
+        "time_weighted_mean": 625.8779264214047,
+        "peak": 1081.0
+      },
+      "F": {
+        "mean": 627.444099378882,
+        "time_weighted_mean": 625.8779264214047,
+        "peak": 1081.0
+      }
+    },
+    "managed_reversals_phase2": {
+      "E": {
+        "target_changes": 60,
+        "target_reversals": 11,
+        "actual_reversals": 4,
+        "agent_log_changes": 60,
+        "agent_log_reversals": 11
+      },
+      "F": {
+        "target_changes": 60,
+        "target_reversals": 11,
+        "actual_reversals": 4,
+        "agent_log_changes": 60,
+        "agent_log_reversals": 11
+      }
+    },
+    "kills_phase2": {
+      "E": {
+        "static": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        },
+        "managed": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        }
+      },
+      "F": {
+        "static": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        },
+        "managed": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        }
+      }
+    }
+  },
+  "work": {
+    "note": "Phase 2 schedule progress is R_work; the other work ratios are reported alongside.",
+    "ratios_managed_over_static": {
+      "phase1": {
+        "steps": {
+          "E": 0.3333333333333333,
+          "F": 0.3333333333333333,
+          "combined": 0.3333333333333333
+        },
+        "memory_steps": {
+          "E": 0.28,
+          "F": 0.28,
+          "combined": 0.28
+        },
+        "mib_filled": {
+          "E": 0.22160407974038016,
+          "F": 0.22160407974038016,
+          "combined": 0.22160407974038016
+        },
+        "schedule_progress_s": {
+          "E": 0.4655581947743468,
+          "F": 0.4655581947743468,
+          "combined": 0.4655581947743468
+        }
+      },
+      "phase2": {
+        "steps": {
+          "E": 0.43209876543209874,
+          "F": 0.43209876543209874,
+          "combined": 0.43209876543209874
+        },
+        "memory_steps": {
+          "E": 0.48333333333333334,
+          "F": 0.48333333333333334,
+          "combined": 0.48333333333333334
+        },
+        "mib_filled": {
+          "E": 0.2708254449072321,
+          "F": 0.2708254449072321,
+          "combined": 0.2708254449072321
+        },
+        "schedule_progress_s": {
+          "E": 0.33948685857321653,
+          "F": 0.33948685857321653,
+          "combined": 0.33948685857321653
+        }
+      }
+    }
+  },
+  "runs": {
+    "E": {
+      "file": "docs/validation/firecracker/run-e/results.json",
+      "own_verdict": "INVALID",
+      "own_reasons": [
+        "In Phase 1 meanM/meanS was 0.7925, 0.2075 away from 1 (the limit is 0.05): the groups were not matched."
+      ],
+      "own_reduction": 0.3124435154869163,
+      "own_phase1_ratio": 0.7925023385600811,
+      "own_rule": "reduction = 1 - meanM/meanS over Phase 2 (sample means). VALIDITY first: if in Phase 1 |meanM/meanS - 1| > 0.05 the groups were not matched and the verdict is INVALID (still report everything). If any S VM had an OOM kill or killed step in Phase 2, verdict INVALID (the workload itself broke). Otherwise: SUCCESS if reduction >= 0.15 and M had zero guest OOM kills and zero killed steps in Phase 2; PARTIAL if reduction >= 0.05 (with or without kills in M) and not SUCCESS; FAILURE if reduction < 0.05, or if the Linux VM's host_available_mib fell below 256 MiB at any Phase 2 sample.",
+      "static_vms": [
+        "vm-0001",
+        "vm-0003",
+        "vm-0005",
+        "vm-0007"
+      ],
+      "managed_vms": [
+        "vm-0002",
+        "vm-0004",
+        "vm-0006",
+        "vm-0008"
+      ],
+      "first_sample_utc": "2026-12-01T13:35:18Z",
+      "live_start_utc": "2026-12-01T13:55:18Z",
+      "live_end_utc": "2026-12-01T14:25:18Z",
+      "live_minutes": 30.0,
+      "phase2_covered_minutes": 29.9,
+      "phase2_planned_minutes": 30.0,
+      "phase2_complete_samples": 322,
+      "mean_rss_mib": {
+        "phase1": {
+          "static": 1293.8051282051283,
+          "managed": 1025.3435897435897
+        },
+        "phase2": {
+          "static": 2560.0652173913045,
+          "managed": 1760.1894409937888
+        }
+      },
+      "phase1_ratio": 0.7925023385600811,
+      "phase2_ratio": 0.6875564845130837,
+      "phase2_kills": {
+        "static": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        },
+        "managed": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        }
+      },
+      "host_min_available_mib_phase2": 8723.0,
+      "managed_balloon_mib_phase2": {
+        "mean": 627.444099378882,
+        "time_weighted_mean": 625.8779264214047,
+        "peak": 1081.0
+      },
+      "managed_reversals_phase2": {
+        "target_changes": 60,
+        "target_reversals": 11,
+        "actual_reversals": 4,
+        "agent_log_changes": 60,
+        "agent_log_reversals": 11
+      },
+      "managed_reversals_phase2_per_vm": {
+        "vm-0002": {
+          "target_changes": 17,
+          "target_reversals": 5,
+          "actual_reversals": 3,
+          "agent_log_changes": 17,
+          "agent_log_reversals": 5
+        },
+        "vm-0004": {
+          "target_changes": 26,
+          "target_reversals": 1,
+          "actual_reversals": 0,
+          "agent_log_changes": 26,
+          "agent_log_reversals": 1
+        },
+        "vm-0006": {
+          "target_changes": 9,
+          "target_reversals": 3,
+          "actual_reversals": 1,
+          "agent_log_changes": 9,
+          "agent_log_reversals": 3
+        },
+        "vm-0008": {
+          "target_changes": 8,
+          "target_reversals": 2,
+          "actual_reversals": 0,
+          "agent_log_changes": 8,
+          "agent_log_reversals": 2
+        }
+      },
+      "agent_log_alignment": "converted with the given offset (log clock = UTC-6 h)",
+      "lowest_guest_available_mib_phase2": {
+        "static": {
+          "mib": 172.0,
+          "vm": "vm-0003"
+        },
+        "managed": {
+          "mib": 122.0,
+          "vm": "vm-0002"
+        }
+      },
+      "warnings": [
+        "vm-0001: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+        "vm-0002: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings."
+      ],
+      "run_name": "Run E",
+      "lowest_guest_available_mib_phase2_all_rows": {
+        "static": {
+          "mib": 172.0,
+          "vm": "vm-0003",
+          "vms_without_reading": []
+        },
+        "managed": {
+          "mib": 122.0,
+          "vm": "vm-0002",
+          "vms_without_reading": []
+        }
+      },
+      "work": {
+        "phase1": {
+          "static": {
+            "steps": 30,
+            "memory_steps": 25,
+            "mib_filled": 2157.0,
+            "schedule_progress_s": 1684.0,
+            "stall_s": 308.0,
+            "stalls": 6,
+            "longest_gap_s": 99.0,
+            "lowest_meminfo_available_mib": 270.0
+          },
+          "managed": {
+            "steps": 10,
+            "memory_steps": 7,
+            "mib_filled": 478.0,
+            "schedule_progress_s": 784.0,
+            "stall_s": 929.0,
+            "stalls": 15,
+            "longest_gap_s": 141.0,
+            "lowest_meminfo_available_mib": 321.0
+          }
+        },
+        "phase2": {
+          "static": {
+            "steps": 81,
+            "memory_steps": 60,
+            "mib_filled": 10564.0,
+            "schedule_progress_s": 6392.0,
+            "stall_s": 0.0,
+            "stalls": 0,
+            "longest_gap_s": null,
+            "lowest_meminfo_available_mib": 172.0
+          },
+          "managed": {
+            "steps": 35,
+            "memory_steps": 29,
+            "mib_filled": 2861.0,
+            "schedule_progress_s": 2170.0,
+            "stall_s": 1800.0,
+            "stalls": 17,
+            "longest_gap_s": 281.0,
+            "lowest_meminfo_available_mib": 126.0
+          }
+        }
+      },
+      "work_ratios": {
+        "phase1": {
+          "steps": 0.3333333333333333,
+          "memory_steps": 0.28,
+          "mib_filled": 0.22160407974038016,
+          "schedule_progress_s": 0.4655581947743468
+        },
+        "phase2": {
+          "steps": 0.43209876543209874,
+          "memory_steps": 0.48333333333333334,
+          "mib_filled": 0.2708254449072321,
+          "schedule_progress_s": 0.33948685857321653
+        }
+      }
+    },
+    "F": {
+      "file": "docs/validation/firecracker/run-e/results.json",
+      "own_verdict": "INVALID",
+      "own_reasons": [
+        "In Phase 1 meanM/meanS was 0.7925, 0.2075 away from 1 (the limit is 0.05): the groups were not matched."
+      ],
+      "own_reduction": 0.3124435154869163,
+      "own_phase1_ratio": 0.7925023385600811,
+      "own_rule": "reduction = 1 - meanM/meanS over Phase 2 (sample means). VALIDITY first: if in Phase 1 |meanM/meanS - 1| > 0.05 the groups were not matched and the verdict is INVALID (still report everything). If any S VM had an OOM kill or killed step in Phase 2, verdict INVALID (the workload itself broke). Otherwise: SUCCESS if reduction >= 0.15 and M had zero guest OOM kills and zero killed steps in Phase 2; PARTIAL if reduction >= 0.05 (with or without kills in M) and not SUCCESS; FAILURE if reduction < 0.05, or if the Linux VM's host_available_mib fell below 256 MiB at any Phase 2 sample.",
+      "static_vms": [
+        "vm-0001",
+        "vm-0003",
+        "vm-0005",
+        "vm-0007"
+      ],
+      "managed_vms": [
+        "vm-0002",
+        "vm-0004",
+        "vm-0006",
+        "vm-0008"
+      ],
+      "first_sample_utc": "2026-12-01T13:35:18Z",
+      "live_start_utc": "2026-12-01T13:55:18Z",
+      "live_end_utc": "2026-12-01T14:25:18Z",
+      "live_minutes": 30.0,
+      "phase2_covered_minutes": 29.9,
+      "phase2_planned_minutes": 30.0,
+      "phase2_complete_samples": 322,
+      "mean_rss_mib": {
+        "phase1": {
+          "static": 1293.8051282051283,
+          "managed": 1025.3435897435897
+        },
+        "phase2": {
+          "static": 2560.0652173913045,
+          "managed": 1760.1894409937888
+        }
+      },
+      "phase1_ratio": 0.7925023385600811,
+      "phase2_ratio": 0.6875564845130837,
+      "phase2_kills": {
+        "static": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        },
+        "managed": {
+          "oom_kills": 0,
+          "killed_steps": 0
+        }
+      },
+      "host_min_available_mib_phase2": 8723.0,
+      "managed_balloon_mib_phase2": {
+        "mean": 627.444099378882,
+        "time_weighted_mean": 625.8779264214047,
+        "peak": 1081.0
+      },
+      "managed_reversals_phase2": {
+        "target_changes": 60,
+        "target_reversals": 11,
+        "actual_reversals": 4,
+        "agent_log_changes": 60,
+        "agent_log_reversals": 11
+      },
+      "managed_reversals_phase2_per_vm": {
+        "vm-0002": {
+          "target_changes": 17,
+          "target_reversals": 5,
+          "actual_reversals": 3,
+          "agent_log_changes": 17,
+          "agent_log_reversals": 5
+        },
+        "vm-0004": {
+          "target_changes": 26,
+          "target_reversals": 1,
+          "actual_reversals": 0,
+          "agent_log_changes": 26,
+          "agent_log_reversals": 1
+        },
+        "vm-0006": {
+          "target_changes": 9,
+          "target_reversals": 3,
+          "actual_reversals": 1,
+          "agent_log_changes": 9,
+          "agent_log_reversals": 3
+        },
+        "vm-0008": {
+          "target_changes": 8,
+          "target_reversals": 2,
+          "actual_reversals": 0,
+          "agent_log_changes": 8,
+          "agent_log_reversals": 2
+        }
+      },
+      "agent_log_alignment": "converted with the given offset (log clock = UTC-6 h)",
+      "lowest_guest_available_mib_phase2": {
+        "static": {
+          "mib": 172.0,
+          "vm": "vm-0003"
+        },
+        "managed": {
+          "mib": 122.0,
+          "vm": "vm-0002"
+        }
+      },
+      "warnings": [
+        "vm-0001: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+        "vm-0002: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings."
+      ],
+      "run_name": "Run E",
+      "lowest_guest_available_mib_phase2_all_rows": {
+        "static": {
+          "mib": 172.0,
+          "vm": "vm-0003",
+          "vms_without_reading": []
+        },
+        "managed": {
+          "mib": 122.0,
+          "vm": "vm-0002",
+          "vms_without_reading": []
+        }
+      },
+      "work": {
+        "phase1": {
+          "static": {
+            "steps": 30,
+            "memory_steps": 25,
+            "mib_filled": 2157.0,
+            "schedule_progress_s": 1684.0,
+            "stall_s": 308.0,
+            "stalls": 6,
+            "longest_gap_s": 99.0,
+            "lowest_meminfo_available_mib": 270.0
+          },
+          "managed": {
+            "steps": 10,
+            "memory_steps": 7,
+            "mib_filled": 478.0,
+            "schedule_progress_s": 784.0,
+            "stall_s": 929.0,
+            "stalls": 15,
+            "longest_gap_s": 141.0,
+            "lowest_meminfo_available_mib": 321.0
+          }
+        },
+        "phase2": {
+          "static": {
+            "steps": 81,
+            "memory_steps": 60,
+            "mib_filled": 10564.0,
+            "schedule_progress_s": 6392.0,
+            "stall_s": 0.0,
+            "stalls": 0,
+            "longest_gap_s": null,
+            "lowest_meminfo_available_mib": 172.0
+          },
+          "managed": {
+            "steps": 35,
+            "memory_steps": 29,
+            "mib_filled": 2861.0,
+            "schedule_progress_s": 2170.0,
+            "stall_s": 1800.0,
+            "stalls": 17,
+            "longest_gap_s": 281.0,
+            "lowest_meminfo_available_mib": 126.0
+          }
+        }
+      },
+      "work_ratios": {
+        "phase1": {
+          "steps": 0.3333333333333333,
+          "memory_steps": 0.28,
+          "mib_filled": 0.22160407974038016,
+          "schedule_progress_s": 0.4655581947743468
+        },
+        "phase2": {
+          "steps": 0.43209876543209874,
+          "memory_steps": 0.48333333333333334,
+          "mib_filled": 0.2708254449072321,
+          "schedule_progress_s": 0.33948685857321653
+        }
+      }
+    }
+  },
+  "inputs": {
+    "run_e": "docs/validation/firecracker/run-e/results.json",
+    "run_f": "docs/validation/firecracker/run-e/results.json"
+  },
+  "warnings": [
+    "Run E (2)'s groups are not Run E (1)'s swapped (Run E (1): S vm-0001, vm-0003, vm-0005, vm-0007, M vm-0002, vm-0004, vm-0006, vm-0008; Run E (2): S vm-0001, vm-0003, vm-0005, vm-0007, M vm-0002, vm-0004, vm-0006, vm-0008), so a slot effect does not cancel in R."
+  ],
+  "amendment": {
+    "min_phase2_minutes": 25.0,
+    "note": "Amendment: validity (c) was applied with at least 25 minutes of Phase 2 samples instead of 55, as recorded in the protocol before the run went live."
+  }
+}

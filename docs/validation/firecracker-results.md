@@ -621,3 +621,59 @@ slots in each group, so the slot effect of Runs C and D falls on both groups; th
 placebo check (b) on Run E's own Phase 1 is what tests that. Without Run F, nothing
 cancels a slot effect that the interleaving leaves behind, and 30 minutes is half the
 planned window; both are limits of this result.
+
+### Run E results
+
+Recorded on 1 December 2026: first sample 13:35:18 UTC, go-live 13:55:18 UTC (after
+"Balanced default", edited to the 128 MiB step, passed certification on
+`fc-e-managed`'s own 115 Phase 1 ticks with every gate passing, and was activated),
+end of the 30-minute Phase 2 at 14:25:18 UTC. Analysis and verdict, from the scripts
+committed before the run: [firecracker/run-e/](firecracker/run-e/) and
+[firecracker/run-e-verdict/](firecracker/run-e-verdict/).
+
+**Verdict under the rule written before Run E, as amended before its go-live:
+INVALID.** The placebo check failed: in Phase 1, with both groups static, the
+MemoryOS group's mean host memory was 0.79 times the static group's (1,025 against
+1,294 MiB), outside the 0.90 to 1.10 the rule allows. Interleaving the slots did not
+balance the groups: in this run the second microVM of each identical pair (the even
+slots, which boot a few seconds after their twins) ran slower. So the run cannot say
+whether MemoryOS saves memory at equal work.
+
+| Measure | Static (vm-0001, 3, 5, 7) | MemoryOS (vm-0002, 4, 6, 8) |
+|---|---:|---:|
+| Phase 1 mean host memory (summed Firecracker RSS) | 1,294 MiB | 1,025 MiB |
+| Phase 2 mean host memory | 2,560 MiB | 1,760 MiB |
+| Schedule progress, Phase 1 (before any balloon) | 1,684 s | 784 s (0.47) |
+| Schedule progress, Phase 2 | 6,392 s | 2,170 s (0.34) |
+| Workload steps finished, Phase 1 / Phase 2 | 30 / 81 | 10 / 35 |
+| Stall time (guest log silent), Phase 1 / Phase 2 | 308 / 0 s | 929 / 1,800 s |
+| Lowest guest MemAvailable in Phase 2 | 172 to 315 MiB | **122, 179, 139, 498 MiB** |
+| Guest OOM kills, killed steps | 0, 0 | 0, 0 |
+| Extra major page faults in Phase 2 | 0 | **0** |
+| Balloons held, Phase 2 mean | 0 | 627 MiB |
+
+What the run does show, without a verdict:
+
+- **The guest floor and the squeeze guard worked on real Firecracker.** No managed
+  guest fell below 122 MiB available, against 3 and 0 MiB in Runs C and D, and no
+  guest took a single extra major page fault, against 13 to 120 on the managed guests
+  of Runs C and D. That is the safety fix doing what it was built to do.
+- **The memory and work gaps are mostly the mismatch.** Raw Phase 2 numbers show 31.2%
+  less host memory but only 0.34 of the static group's schedule progress; the managed
+  VMs were already at 0.79 of the memory and 0.47 of the progress in Phase 1, before
+  any balloon moved. Dividing by the Phase 1 ratios (post hoc, not the rule) leaves
+  about 13% less memory and about 0.73 of the work. Even taken at face value, a work
+  ratio of 0.34 is far below the 0.75 the rule needs for a partial result.
+- **The managed guests still stalled more in Phase 2** (1,800 s against 0), but they
+  had also stalled more in Phase 1 (929 against 308 s), so this run cannot separate
+  the balloon's cost from the slower VMs' own.
+- The agent's exit deflate ran again and set all four targets to 0. One agent report
+  hit a transient SQLite "database is locked" error at go-live and succeeded on retry.
+
+**What this means.** The safety problem found in Runs C and D is fixed: with the
+floor, the controller kept every guest above 122 MiB free on real hardware. Whether
+MemoryOS saves host memory at equal work on Firecracker is still unproven, because
+three runs in a row could not produce two matched groups of identical microVMs on this
+nested-virtualization host. The next step is to find why identical microVMs run at
+different speeds here (boot order is the leading suspect), or to run on a host without
+nested virtualization.
