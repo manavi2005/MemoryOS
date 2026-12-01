@@ -16,7 +16,7 @@
 > were squeezed to 3 and 0 MiB available, and at equal work the saving is an estimated
 > 7 to 19% ([Runs C and D combined](firecracker-results.md#runs-c-and-d-combined)).
 > The agent's deflate on exit ([E8](#e8-go-live)) ran on real Firecracker at the end
-> of Run C (Firecracker accepted each call; the recorder had already stopped).
+> of Runs C and D (Firecracker accepted each call; the recorder had already stopped).
 > **Not yet run:** the sequential pair repeated in the opposite order (Runs C and D
 > use the side-by-side design instead); a run on a host without nested
 > virtualization; and [F4](#f4-optional-an-overcommitted-host), an overcommitted host. Where this guide
@@ -40,7 +40,7 @@ Files used by this guide, all in [`validation/firecracker_lab/`](../../validatio
 
 | File | Runs where | What it does |
 |---|---|---|
-| `lima-firecracker.yaml` | Mac (`limactl`) | Lima template: Ubuntu 24.04 arm64, `vmType: vz`, nested virtualization, 4 CPUs, 8 GiB (Run C used 8 CPUs and 14 GiB) |
+| `lima-firecracker.yaml` | Mac (`limactl`) | Lima template: Ubuntu 24.04 arm64, `vmType: vz`, nested virtualization, 4 CPUs, 8 GiB (Runs C and D used 8 CPUs and 14 GiB) |
 | `setup_firecracker.sh` | Linux VM | Installs Firecracker, gets a guest kernel and root file system, adds the workload |
 | `launch_microvms.sh` | Linux VM | Boots N microVMs with a balloon through the Firecracker API; status, measurements, cleanup |
 | `guest_workload.sh` | inside each guest | Uses memory on a repeatable schedule and logs the guest's own memory view |
@@ -176,7 +176,7 @@ row says otherwise; rows marked "(2026-12-01)" were added by that second check.
 | The Console accepts only some host names | `config/settings/development.py` | `ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "testserver"]`, fixed in code, no environment variable |
 | Policy CI and the risk dial need 60 recorded intervals | `policies/certification.py` (`MIN_RECORDED_TICKS = 60`), `fleet/risk_dial.py` (`MIN_TICKS = 60`) | 60 intervals of 10 s: 10 minutes of agent reports |
 | The lab scripts' logic | `bash -n` on all scripts; `guest_workload.sh --plan` for every profile; `launch_microvms.sh agent-config` and `summary` on test data; its Firecracker API helper against a fake API on a Unix socket | All behaved as intended on macOS. The second check reran `bash -n`, `--plan` for two profiles, and `agent-config` (its output matches `agent-config.example.json` apart from the socket folder); it did not rerun `summary` or the fake-API test. In Runs A and B on 1 December 2026 the scripts ran against real Firecracker; the `/dev/kvm` access problem those runs hit is in [G](#g-troubleshooting) |
-| **Firecracker boots microVMs under nested virtualization on an M4 Pro** | Runs A and B on 1 December 2026 | **Verified once.** Four microVMs (Firecracker 1.18.0, guest kernel 6.18.62) booted in the Lima VM on this Mac and ran through both 15-minute runs. This is still not a platform the Firecracker project tests, and timings here may differ from a bare-metal host |
+| **Firecracker boots microVMs under nested virtualization on an M4 Pro** | Runs A to D on 1 December 2026 | **Verified on 1 December 2026, in four boots.** Four microVMs (Firecracker 1.18.0, guest kernel 6.18.62) booted in the Lima VM on this Mac for each of Runs A and B, and eight at once for each of Runs C and D (in a Linux VM with 8 vCPUs and 14 GiB). This is still not a platform the Firecracker project tests, and timings here may differ from a bare-metal host |
 
 ## A. Create the Linux VM
 
@@ -584,8 +584,11 @@ terminal or a dropped SSH connection sends), the agent deflates every balloon it
 before it exits, so no guest is left squeezed by a controller that is no longer
 watching it. If that deflate fails, the agent exits with a non-zero code. An agent
 started under `nohup` keeps ignoring hangups, so closing its terminal does not stop it.
-This is covered by the agent's unit tests against fake Firecracker sockets; it has not
-yet been run against real Firecracker. SIGKILL cannot be caught and always leaves the
+This is covered by the agent's unit tests against fake Firecracker sockets, and the
+SIGTERM path ran against real Firecracker at the end of Runs C and D: the agent deflated
+every balloon it had moved and Firecracker accepted each call (the recorder had already
+stopped, so the memory coming back was not recorded). SIGINT and SIGHUP have not been
+tried against real Firecracker. SIGKILL cannot be caught and always leaves the
 balloons where they are. `--keep-balloons-on-exit` turns the deflate off (see
 [F4](#f4-optional-an-overcommitted-host) for when that matters).
 Runs A and B on 1 December 2026 predate this: with the agent stopped and

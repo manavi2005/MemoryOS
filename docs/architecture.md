@@ -87,7 +87,11 @@ Strategy, SimResult, HISTORY_TICKS). Canonical keys live in `engine/catalog.py`.
   It counts static allocation as needing every allocation to fit in RAM (no
   overcommit) and counts a balloon limit as host memory freed. On a lazily-backed
   hypervisor such as Firecracker the second holds only for memory the guest had
-  touched; the first real Firecracker test saved no host memory on average
+  touched; the first real Firecracker test (Runs A and B) saved no host memory on
+  average, and Runs C and D, with the changed controller, used 24.9% less host memory
+  than static under the rule written before Run D, but the managed guests finished
+  about 29% of the static guests' workload steps and two were squeezed to 3 and 0 MiB
+  available, so at equal work the saving is an estimated 7 to 19%
   (`docs/validation/firecracker-results.md`). A lazy-static baseline, charged only
   for touched memory, is planned.
 

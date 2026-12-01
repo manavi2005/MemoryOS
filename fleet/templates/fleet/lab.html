@@ -270,7 +270,7 @@
     {% if crossover.bug %}
     <div class="callout callout-danger mt-2" data-crossover-bug>
       <strong>A bug the checks found</strong>
-      <p class="small mb-0">{{ crossover.bug.finding }}{% if crossover.bug.fix %} Fix ({% if crossover.bug.fixed %}done after these runs{% else %}not done yet{% endif %}): {{ crossover.bug.fix }}{% endif %}</p>
+      <p class="small mb-0">{{ crossover.bug.finding }}{% if crossover.bug.fix %} Fix ({% if crossover.bug.fixed %}done after these runs{% else %}not done yet{% endif %}). {{ crossover.bug.fix }}{% endif %}</p>
     </div>
     {% endif %}
 

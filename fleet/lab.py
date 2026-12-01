@@ -969,7 +969,7 @@ def run_results_context(letter):
             )
     chart_url = None
     if (run_dir(letter) / "paired-run.png").is_file():
-        # Only Run C's chart has a route here; another run's chart is linked in the repository.
+        # Every lettered run's chart is served by run_chart at /fleet/lab/run-<letter>/paired-run.png.
         chart_url = reverse("fleet:lab:run_chart", args=[letter])
     summary_url = doc_url(doc_path + "summary.md") if (run_dir(letter) / "summary.md").is_file() else None
     return dict(
@@ -988,7 +988,7 @@ def run_results_context(letter):
         live_start_utc=inputs.get("live_start_utc"),
         live_minutes=inputs.get("live_minutes"),
         chart_url=chart_url,
-        chart_is_served=chart_url is not None and letter == "c",
+        chart_is_served=chart_url is not None,
         summary_url=summary_url,
         summary_path=doc_path + "summary.md",
     )

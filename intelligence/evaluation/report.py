@@ -443,7 +443,8 @@ def _density(results):
         " static VMs only for memory they have touched, so static fits more VMs there than this table shows"
         f" ({LAZY_STATIC_CITATION}) and the gains over static here overstate the gain on such a host. The"
         " balloon-based counts also assume that"
-        " a balloon limit becomes host memory, which the first real Firecracker test did not show"
+        " a balloon limit becomes host memory, which the first real Firecracker test did not show;"
+        " Runs C and D showed it only partly, and much of their saving came from slowing the guests"
         " (see [docs/validation/firecracker-results.md](../validation/firecracker-results.md)).",
         "",
         table(["Scenario", "Strategy", "Max VMs under the SLO", "Gain vs static",

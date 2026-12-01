@@ -668,7 +668,7 @@ class CommittedCrossoverTests(LabTestBase):
             "two managed guests reached 3 and 0 MiB available", "95 VM-minutes below 128 MiB available and 24 below 50 MiB",
             "their static twins never went below 149 MiB", "The Linux VM never had less than 7,810 MiB available",
             # The bug and its fix
-            "squeeze guard (demand > limit + 1) cannot fire on real Firecracker hosts", "Fix (not done yet): Judge a squeeze",
+            "squeeze guard (demand > limit + 1) cannot fire on real Firecracker hosts", "Fix (not done yet). Judge a squeeze",
             # Each run alone, the honest summary and the links
             "Run D's Phase 1 ratio mirrors Run C's", "1.284", "0.668",
             "slowing the managed guests to about 30% of the static guests' work",

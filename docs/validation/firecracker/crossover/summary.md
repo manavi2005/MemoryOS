@@ -4,6 +4,8 @@ Verdict: **SUCCESS**
 
 - The combined reduction was 24.9% (at least 15%), and neither run's managed group had a guest OOM kill or a killed step in Phase 2.
 
+This is the verdict of the rule alone. Read it with independent-checks.json in this folder and the section "Runs C and D combined" in docs/validation/firecracker-results.md: the managed guests did much less work than their static twins (about 29% of their workload steps), two managed guests were squeezed to 3 and 0 MiB available, and at equal work the saving is an estimated 7 to 19%.
+
 Combined reduction in mean summed Firecracker RSS over Phase 2 (sample means): 24.9% (R = sqrt(r_C * r_D) = 0.7509, r_C = 0.7501, r_D = 0.7517).
 
 Validity: (a) static groups unbroken in Phase 2: passed; (b) Phase 1 mismatch follows the slots: passed; (c) Phase 2 complete in both runs: passed.

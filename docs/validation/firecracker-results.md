@@ -367,7 +367,7 @@ the data cannot show that. Run D swaps the roles to cancel exactly this.
   more than 45 s. Steps that a guest had filled in seconds before its balloon moved
   took many minutes after. Over Phase 2 every static guest caught up with its
   schedule while every managed guest fell further behind: the static group finished
-  349 steps and the managed group 101. Part of that is the slot effect, but the
+  350 steps and the managed group 102. Part of that is the slot effect, but the
   stalls line up with the balloons. On this nested-virtualization host, balloon
   activity cost the managed guests much of their throughput; whether it does on bare
   metal is untested.
@@ -453,6 +453,14 @@ with both groups static, the MemoryOS group (now on slots 1 to 4) was the heavie
 1,715 against 1,336 MiB, a ratio of 1.284. The slots, not the group labels, set the
 guests' speed, which is what the crossover below relies on.
 
+Phase 2 as stored, not a saving because the run is invalid on its own: mean host
+memory 2,750 MiB static and 2,067 MiB MemoryOS; the MemoryOS balloons held 1,040 MiB
+on average (523 in Run C); 19 to 22 balloon target reversals per managed VM; lowest
+guest MemAvailable 149 MiB static and 0 MiB managed (vm-0002, with 120 extra major
+page faults); no guest OOM kill or killed step in either group; the Linux VM never
+below 7,810 MiB available. The agent's exit deflate ran again at the end, and
+Firecracker accepted every call.
+
 ![Run D: host memory, guest memory in use and balloons, both groups](firecracker/run-d/paired-run.png)
 
 ### Runs C and D combined
@@ -508,7 +516,7 @@ twin relies on never triggered on real hardware. Fix (not done yet): judge a squ
 from the guest's MemAvailable, which the agent already reads, and do not squeeze
 guests when the host has memory to spare.
 
-**What this means.** Under the rule written before the runs, MemoryOS lowered real
+**What this means.** Under the rule written before Run D, MemoryOS lowered real
 Firecracker host memory by about 25%, the first pre-registered success in this lab.
 But on this nested-virtualization host, much of that came with slowing the managed
 guests to about 30% of the static guests' work and squeezing two of them to the edge;

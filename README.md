@@ -142,7 +142,7 @@ limit, in one decision, by more than the memory the host has backed and the gues
 is not using (from each VM's Firecracker RSS), with hysteresis that is slow to take
 memory and quick to give it back, and it resets a VM's history when its guest
 reboots. Runs C and D tested them. On real Firecracker, MemoryOS cut host memory by
-about 25% under the rule written before the runs, but on this nested-virtualization
+about 25% under the rule written before Run D, but on this nested-virtualization
 host much of that came from slowing the managed guests to about 30% of the static
 guests' work and squeezing two of them to the edge; at equal work the saving is an
 estimated 7 to 19%, and the controller needs a working squeeze guard before
