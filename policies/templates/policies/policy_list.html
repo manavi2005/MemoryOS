@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load policy_tags %}
+{% block title %}Policies{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Policies</h1>
+    <p>A policy sets how much risk MemoryOS may take when it reclaims idle VM memory. Policy CI replays each host's recorded telemetry in the digital twin, and only a policy that passes there can be activated on that host.</p>
+  </div>
+  {% if can_edit %}
+  <div class="page-actions">
+    <a class="btn" href="{% url 'policies:compile' %}">Describe a policy</a>
+    <a class="btn btn-primary" href="{% url 'policies:create' %}">New policy</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid grid-4 section">
+  <div class="card kpi kpi-good">
+    <div class="kpi-label">Active</div>
+    <div class="kpi-value">{{ counts.active }}</div>
+    <div class="kpi-note">In force on at least one host</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Certified, not active</div>
+    <div class="kpi-value">{{ counts.certified }}</div>
+    <div class="kpi-note">Passed policy CI and ready to activate</div>
+  </div>
+  <div class="card kpi {% if counts.rejected %}kpi-bad{% endif %}">
+    <div class="kpi-label">Failed certification</div>
+    <div class="kpi-value">{{ counts.rejected }}</div>
+    <div class="kpi-note">Blocked from activation</div>
+  </div>
+  <div class="card kpi kpi-accent">
+    <div class="kpi-label">Policy CI runs</div>
+    <div class="kpi-value">{{ cert_counts.total }}</div>
+    <div class="kpi-note">{{ cert_counts.passed }} passed, all in the digital twin</div>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" class="filter-bar" action="{% url 'policies:list' %}">
+    <div class="field">
+      <label for="{{ filter_form.status.id_for_label }}">{{ filter_form.status.label }}</label>
+      {{ filter_form.status }}
+    </div>
+    <div class="field field-grow">
+      <label for="{{ filter_form.q.id_for_label }}">{{ filter_form.q.label }}</label>
+      {{ filter_form.q }}
+    </div>
+    <button class="btn" type="submit">Filter</button>
+    {% if filtered %}<a class="btn btn-ghost" href="{% url 'policies:list' %}">Clear</a>{% endif %}
+  </form>
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Scope</th>
+          <th>Status</th>
+          <th class="num">Risk budget</th>
+          <th class="num">Headroom</th>
+          <th class="num">Latency budget</th>
+          <th>Written by</th>
+          <th>Latest policy CI</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for policy in policies %}
+        <tr>
+          <td><a href="{{ policy.get_absolute_url }}"><strong>{{ policy.name }}</strong></a></td>
+          <td>{% if policy.host %}{{ policy.host.name }}{% else %}<span class="muted">All hosts</span>{% endif %}</td>
+          <td><span class="badge {{ policy.status|status_badge }}">{{ policy.get_status_display }}</span></td>
+          <td class="num">{{ policy.risk_budget|as_pct:2 }}%</td>
+          <td class="num">{{ policy.headroom_pct|floatformat:"-1" }}%</td>
+          <td class="num">+{{ policy.latency_budget_pct|floatformat:"-1" }}% p99</td>
+          <td><span class="badge {{ policy.compiled_by|compiled_badge }}">{{ policy.compiled_by|compiled_label }}</span></td>
+          <td>
+            {% if policy.last_cert_at %}
+              {% if policy.last_cert_passed %}<span class="badge badge-ok">Passed</span>{% else %}<span class="badge badge-danger">Failed</span>{% endif %}
+              <span class="small muted">{{ policy.last_cert_host }}, {{ policy.last_cert_at|date:"M j, H:i" }}</span>
+            {% else %}
+              <span class="muted small">Not certified yet</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="8">
+            <div class="empty-state">
+              {% if filtered %}
+                <h2>No policies match these filters</h2>
+                <p><a href="{% url 'policies:list' %}">Clear the filters</a> to see every policy.</p>
+              {% else %}
+                <h2>No policies yet</h2>
+                <p>Without an active policy, hosts keep static allocation. Describe one in plain English or fill in the form.</p>
+                {% if can_edit %}
+                <p><a class="btn btn-primary" href="{% url 'policies:compile' %}">Describe a policy</a></p>
+                {% endif %}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if is_paginated %}
+  <nav class="pagination" aria-label="Pages">
+    {% if page_obj.has_previous %}<a class="btn btn-sm" href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+    <span class="muted small">Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="btn btn-sm" href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}

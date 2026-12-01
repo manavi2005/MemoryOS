@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{% if policy %}Edit {{ policy.name }}{% else %}New policy{% endif %}{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'policies:list' %}">Policies</a>{% if policy %} / <a href="{{ policy.get_absolute_url }}">{{ policy.name }}</a>{% endif %}</div>
+<div class="page-header">
+  <div>
+    <h1>{% if policy %}Edit {{ policy.name }}{% else %}New policy{% endif %}</h1>
+    <p>Set the risk budget and safety limits MemoryOS must respect when it reclaims memory. New and edited policies start as drafts and must pass policy CI before they run.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-ghost" href="{% url 'policies:compile' %}">Describe it in plain English instead</a>
+  </div>
+</div>
+
+{% if needs_recert %}
+<div class="callout callout-warn section">
+  <strong>Saving changes takes this policy out of service.</strong>
+  It is {{ policy.get_status_display|lower }} today. Any change sets it back to draft, so hosts that use it fall back to static allocation until it passes policy CI again and you activate it again.
+</div>
+{% endif %}
+
+<div class="split">
+  <form method="post" class="card" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="form-errors">{% for e in form.non_field_errors %}{{ e }} {% endfor %}</div>{% endif %}
+    <div class="form-grid">
+      {% for field in form %}
+        <div class="field {% if field.field.widget.input_type == 'checkbox' %}checkbox-field{% endif %} {% if field.name == 'name' %}field-wide{% endif %}">
+          {% if field.field.widget.input_type == 'checkbox' %}
+            {{ field }} <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {% else %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+          {% endif %}
+          {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{% if policy %}{{ policy.get_absolute_url }}{% else %}{% url 'policies:list' %}{% endif %}">Cancel</a>
+      {% if can_edit %}
+        <button class="btn btn-primary" type="submit">{% if policy %}Save as draft{% else %}Create draft{% endif %}</button>
+      {% else %}
+        <span class="badge">Viewers cannot save policies</span>
+      {% endif %}
+    </div>
+  </form>
+
+  <aside class="stack">
+    <div class="card">
+      <h3 class="mt-0">What the risk budget means</h3>
+      <p class="muted small">MemoryOS forecasts each VM's working set and keeps a calibrated upper bound. The risk budget is the share of 10-second intervals in which demand may go above that bound. At 2%, that is at most 2 intervals in 100.</p>
+      <p class="muted small mb-0">A lower budget keeps more memory in reserve. A higher one reclaims more but squeezes VMs more often.</p>
+    </div>
+    <div class="card">
+      <h3 class="mt-0">What happens next</h3>
+      <dl class="stat-list small">
+        <dt>1. Draft</dt><dd>Saved, not running anywhere.</dd>
+        <dt>2. Policy CI</dt><dd>Replay a host's telemetry plus burst and drift stress in the digital twin.</dd>
+        <dt>3. Activate</dt><dd>Allowed only on hosts where it passed since the last edit.</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+{% endblock %}

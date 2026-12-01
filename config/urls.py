@@ -11,6 +11,7 @@ urlpatterns = [
     path("benchmarks/", include("benchmarks.urls")),
     path("api/v1/", include("fleet.api_urls")),
     path("api/v1/", include("benchmarks.api_urls")),
+    path("api/v1/", include("policies.api_urls")),
     path("healthz/", health.healthz, name="healthz"),
     path("", include("fleet.urls")),
 ]
