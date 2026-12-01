@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}{{ run.name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'benchmarks:list' %}">Benchmarks</a> / {{ run.name }}</div>
+<div class="page-header">
+  <div>
+    <h1>{{ run.name }}</h1>
+    <p>A head-to-head of five memory strategies on the same simulated workload: {{ scenario_label|lower }}, {{ run.vm_count }} VMs on a {{ run.host_memory_gib }} GiB host for {{ duration_hours|floatformat:"-1" }} hours.</p>
+    <div class="ai-meta">
+      {% if run.status == "done" %}<span class="badge badge-ok">Done</span>
+      {% elif run.status == "failed" %}<span class="badge badge-danger">Failed</span>
+      {% elif run.status == "running" %}<span class="badge badge-info">Running</span>
+      {% else %}<span class="badge">Pending</span>{% endif %}
+      <span class="badge badge-info">Digital twin</span>
+      <span>Seed {{ run.seed }}</span>
+      <span>Risk budget {{ risk_budget_pct|floatformat:"-2" }}%</span>
+      <span>Headroom {{ run.headroom_pct|floatformat:"-1" }}%</span>
+      {% if run.runtime_ms %}<span>Ran in {{ run.runtime_ms }} ms</span>{% endif %}
+    </div>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{% url 'benchmarks:export_csv' run.pk %}">Export CSV</a>
+    <a class="btn" href="{% url 'benchmarks:export_json' run.pk %}">Export JSON</a>
+    {% if can_edit %}<a class="btn btn-primary" href="{% url 'benchmarks:create' %}">New benchmark</a>{% endif %}
+  </div>
+</div>
+
+{% if run.status == "failed" %}
+  <div class="callout callout-danger">
+    <strong>The simulation failed</strong>
+    {{ run.error|default:"No details were recorded." }}
+  </div>
+{% endif %}
+
+{% if host_enlarged %}
+  <div class="callout callout-warn section mt-0">
+    <strong>Host enlarged so static allocation fits</strong>
+    These VMs ask for {{ capacity_gib|floatformat:1 }} GiB in total, more than the {{ requested_gib|floatformat:1 }} GiB a {{ run.host_memory_gib }} GiB host leaves for VMs. The twin used {{ capacity_gib|floatformat:1 }} GiB so the static reference never runs short.
+  </div>
+{% endif %}
+
+{% if headline %}
+  {% with mos=headline.memoryos base=headline.baseline %}
+  <div class="card card-highlight section">
+    <div class="card-head">
+      <h2>MemoryOS against the best baseline</h2>
+      {% if mos.slo_met %}<span class="badge badge-ok">MemoryOS meets the SLO</span>{% else %}<span class="badge badge-danger">MemoryOS misses the SLO</span>{% endif %}
+    </div>
+    <p class="card-sub">
+      {% if base %}
+        Compared with {{ base.label|lower }}, {% if headline.baseline_passes %}the baseline with the highest density gain that still meets the SLO{% else %}the densest baseline (no baseline met the SLO in this run){% endif %}.
+      {% else %}
+        No baseline to compare with.
+      {% endif %}
+    </p>
+    <div class="grid grid-4">
+      <div class="kpi">
+        <div class="kpi-label">Memory reclaimed</div>
+        <div class="kpi-value">{{ mos.mean_reclaimed_gib|floatformat:1 }}<small>GiB</small></div>
+        <div class="kpi-note">{% if base %}{{ base.mean_reclaimed_gib|floatformat:1 }} GiB for the baseline{% endif %}</div>
+      </div>
+      <div class="kpi kpi-accent">
+        <div class="kpi-label">Effective density gain</div>
+        <div class="kpi-value">{{ mos.density_gain_pct|floatformat:1 }}<small>%</small></div>
+        <div class="kpi-note">{% if base %}{{ base.density_gain_pct|floatformat:1 }}% for the baseline{% endif %}</div>
+      </div>
+      <div class="kpi {% if mos.p99_inflation_pct > 5 %}kpi-bad{% endif %}">
+        <div class="kpi-label">p99 inflation</div>
+        <div class="kpi-value">{{ mos.p99_inflation_pct|floatformat:1 }}<small>%</small></div>
+        <div class="kpi-note">{% if base %}{{ base.p99_inflation_pct|floatformat:1 }}% for the baseline; budget 5%{% endif %}</div>
+      </div>
+      <div class="kpi {% if mos.oom_kills %}kpi-bad{% else %}kpi-good{% endif %}">
+        <div class="kpi-label">OOM kills / emergency deflates</div>
+        <div class="kpi-value">{{ mos.oom_kills }}<small>/ {{ mos.emergency_deflates }}</small></div>
+        <div class="kpi-note">{% if base %}{{ base.oom_kills }} / {{ base.emergency_deflates }} for the baseline{% endif %}</div>
+      </div>
+    </div>
+  </div>
+  {% endwith %}
+{% endif %}
+
+<div class="card section">
+  <div class="card-head">
+    <h2>Results by strategy</h2>
+    <span class="badge badge-info">Simulated</span>
+  </div>
+  <p class="card-sub">Density and latency are measured against static allocation on a host that never runs short. GiB values are averages over the run unless marked peak.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Strategy</th>
+          <th class="num">Mean reclaimed</th>
+          <th class="num">Peak committed</th>
+          <th class="num">Density gain</th>
+          <th class="num">p99</th>
+          <th class="num">p99 inflation</th>
+          <th class="num">Squeeze rate</th>
+          <th class="num">OOM kills</th>
+          <th class="num">Emergency deflates</th>
+          <th class="num">Forecast misses</th>
+          <th>SLO</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr class="{% if row.strategy == 'memoryos' %}row-highlight{% endif %}">
+            <td>{{ row.label }}</td>
+            <td class="num">{{ row.mean_reclaimed_gib|floatformat:1 }} GiB</td>
+            <td class="num">{{ row.peak_committed_gib|floatformat:1 }} GiB</td>
+            <td class="num">{{ row.density_gain_pct|floatformat:1 }}%</td>
+            <td class="num">{{ row.p99_latency_ms|floatformat:1 }} ms</td>
+            <td class="num {% if row.p99_inflation_pct > 5 %}text-warn{% endif %}">{{ row.p99_inflation_pct|floatformat:1 }}%</td>
+            <td class="num">{{ row.squeeze_rate_pct|floatformat:2 }}%</td>
+            <td class="num {% if row.oom_kills %}text-danger{% endif %}">{{ row.oom_kills }}</td>
+            <td class="num">{{ row.emergency_deflates }}</td>
+            <td class="num">{% if row.forecast_miss_rate_pct is not None %}{{ row.forecast_miss_rate_pct|floatformat:2 }}%{% else %}<span class="faint">n/a</span>{% endif %}</td>
+            <td>{% if row.slo_met %}<span class="badge badge-ok">Met</span>{% else %}<span class="badge badge-danger">Missed</span>{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="11" class="muted">{% if run.status == "failed" %}No results, because the simulation failed.{% else %}No results yet.{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="legend-note small muted">Forecast misses: share of intervals where demand went above the calibrated bound. MemoryOS aims to keep it near the risk budget of {{ risk_budget_pct|floatformat:"-2" }}%. Baselines do not forecast.</p>
+</div>
+
+{% if specs %}
+  <div class="card section">
+    {{ specs.committed|json_script:"spec-committed" }}
+    <div class="chart chart-tall" data-vega-spec="spec-committed"></div>
+    <p class="legend-note small muted">Committed memory is what the host has promised to VMs. Lower lines leave more room for extra VMs.</p>
+  </div>
+  <div class="grid grid-2 section">
+    <div class="card">
+      {{ specs.density|json_script:"spec-density" }}
+      <div class="chart" data-vega-spec="spec-density"></div>
+    </div>
+    <div class="card">
+      {{ specs.p99|json_script:"spec-p99" }}
+      <div class="chart" data-vega-spec="spec-p99"></div>
+    </div>
+  </div>
+{% endif %}
+
+<div class="split section">
+  <div class="card ai-panel" id="summary">
+    <div class="card-head">
+      <h2>Plain-language summary</h2>
+      {% if ai_summary.text %}
+        {% if ai_summary.verified %}<span class="badge badge-ok">Numbers verified</span>{% else %}<span class="badge badge-warn">Not verified</span>{% endif %}
+      {% endif %}
+    </div>
+    {% if ai_summary.text %}
+      <p class="ai-text">{{ ai_summary.text }}</p>
+      <div class="ai-meta">
+        <span class="badge {% if ai_summary.route == 'llm' or ai_summary.route == 'cached' %}badge-accent{% endif %}">
+          {% if ai_summary.route == "llm" %}Written by Claude{% elif ai_summary.route == "cached" %}Claude (cached){% elif ai_summary.route == "fallback" %}Template (model text rejected){% else %}Template{% endif %}
+        </span>
+        {% if ai_summary.model %}<span>{{ ai_summary.model }}</span>{% endif %}
+        {% if ai_summary.created_at %}<span>{{ ai_summary.created_at|slice:":16" }}</span>{% endif %}
+        {% if can_edit and run.status == "done" %}
+          <form method="post" action="{% url 'benchmarks:explain' run.pk %}" class="inline-form">
+            {% csrf_token %}
+            <button class="btn btn-ghost btn-sm" type="submit">Explain again</button>
+          </form>
+        {% endif %}
+      </div>
+    {% elif run.status == "done" %}
+      <p class="muted">Get a short explanation of these results. Every number in it is checked against the table above before you see it.</p>
+      {% if can_edit %}
+        <form method="post" action="{% url 'benchmarks:explain' run.pk %}">
+          {% csrf_token %}
+          <button class="btn btn-primary" type="submit">Explain these results</button>
+        </form>
+      {% else %}
+        <p class="small muted">Viewers cannot request explanations.</p>
+      {% endif %}
+    {% else %}
+      <p class="muted">An explanation is available once the benchmark has finished.</p>
+    {% endif %}
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <h3 class="mt-0">Reproduce this run</h3>
+      <dl class="stat-list">
+        <dt>Scenario</dt><dd>{{ run.scenario }}</dd>
+        <dt>VMs</dt><dd>{{ run.vm_count }}</dd>
+        <dt>Host memory</dt><dd>{{ run.host_memory_gib }} GiB</dd>
+        <dt>Duration</dt><dd>{{ run.duration_ticks }} ticks of 10 s</dd>
+        <dt>Seed</dt><dd>{{ run.seed }}</dd>
+        <dt>Risk budget</dt><dd>{{ run.risk_budget }}</dd>
+        <dt>Headroom</dt><dd>{{ run.headroom_pct }}%</dd>
+        <dt>Forecaster</dt><dd>{{ forecaster_label }}</dd>
+      </dl>
+      <p class="small muted mb-0">The same seed and parameters always generate the same workload.</p>
+    </div>
+    <div class="callout callout-info">
+      <strong>From the digital twin</strong>
+      {{ engine_note }}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+  {% if specs %}{% include "partials/vega_scripts.html" %}{% endif %}
+{% endblock %}

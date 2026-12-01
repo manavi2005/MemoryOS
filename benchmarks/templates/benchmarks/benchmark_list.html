@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Benchmarks{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Benchmarks</h1>
+    <p>Replay one seeded workload under every memory strategy on the digital twin and compare how much memory each one frees, and what it costs tenants in latency and OOM kills.</p>
+  </div>
+  <div class="page-actions">
+    {% if can_edit %}
+      <a class="btn btn-primary" href="{% url 'benchmarks:create' %}">Run a benchmark</a>
+    {% else %}
+      <span class="badge">Read only</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-4">
+  <div class="card kpi">
+    <div class="kpi-label">Benchmarks</div>
+    <div class="kpi-value">{{ total_runs }}</div>
+    <div class="kpi-note">{{ done_runs }} finished{% if failed_runs %}, {{ failed_runs }} failed{% endif %}</div>
+  </div>
+  <div class="card kpi kpi-accent">
+    <div class="kpi-label">MemoryOS avg density gain</div>
+    <div class="kpi-value">{% if memoryos_aggregate %}{{ memoryos_aggregate.avg_gain|floatformat:1 }}<small>%</small>{% else %}n/a{% endif %}</div>
+    <div class="kpi-note">More VMs per host than static allocation</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">MemoryOS avg p99 change</div>
+    <div class="kpi-value">{% if memoryos_aggregate %}{{ memoryos_aggregate.avg_p99|floatformat:1 }}<small>%</small>{% else %}n/a{% endif %}</div>
+    <div class="kpi-note">Latency budget is 5% over static</div>
+  </div>
+  <div class="card kpi {% if memoryos_aggregate and memoryos_aggregate.slo_rate >= 50 %}kpi-good{% endif %}">
+    <div class="kpi-label">MemoryOS runs meeting SLO</div>
+    <div class="kpi-value">{% if memoryos_aggregate %}{{ memoryos_aggregate.slo_runs }}<small>of {{ memoryos_aggregate.runs }}</small>{% else %}n/a{% endif %}</div>
+    <div class="kpi-note">No OOM kills, no host overflow, p99 within budget</div>
+  </div>
+</div>
+
+<div class="card section">
+  <div class="card-head">
+    <h2>Across your benchmarks</h2>
+    <span class="badge badge-info">Digital twin</span>
+  </div>
+  <p class="card-sub">Averages over every finished run in this workspace, one row per strategy. All numbers are simulation results.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Strategy</th>
+          <th class="num">Runs</th>
+          <th class="num">Avg density gain</th>
+          <th class="num">Avg p99 inflation</th>
+          <th class="num">Avg reclaimed</th>
+          <th class="num">OOM kills (total)</th>
+          <th>Runs meeting the SLO</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in aggregates %}
+          <tr class="{% if row.strategy == 'memoryos' %}row-highlight{% endif %}">
+            <td>{{ row.label }}</td>
+            <td class="num">{{ row.runs }}</td>
+            <td class="num">{{ row.avg_gain|floatformat:1 }}%</td>
+            <td class="num">{{ row.avg_p99|floatformat:1 }}%</td>
+            <td class="num">{{ row.avg_reclaimed_gib|floatformat:1 }} GiB</td>
+            <td class="num {% if row.oom_total %}text-danger{% endif %}">{{ row.oom_total }}</td>
+            <td>
+              <div class="flex">
+                <progress class="meter" value="{{ row.slo_rate|floatformat:0 }}" max="100">{{ row.slo_rate|floatformat:0 }}%</progress>
+                <span class="small nowrap">{{ row.slo_rate|floatformat:0 }}% ({{ row.slo_runs }} of {{ row.runs }})</span>
+              </div>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="muted">No finished benchmarks yet. Run one to see how the strategies compare.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head">
+    <h2>Runs</h2>
+    <p>{% if is_filtered %}Showing runs that match your filters.{% else %}Newest first.{% endif %}</p>
+  </div>
+
+  <form method="get" class="filter-bar" action="{% url 'benchmarks:list' %}">
+    <div class="field field-grow">
+      <label for="{{ filter_form.q.id_for_label }}">{{ filter_form.q.label }}</label>
+      {{ filter_form.q }}
+    </div>
+    <div class="field">
+      <label for="{{ filter_form.scenario.id_for_label }}">{{ filter_form.scenario.label }}</label>
+      {{ filter_form.scenario }}
+    </div>
+    <div class="field">
+      <label for="{{ filter_form.status.id_for_label }}">{{ filter_form.status.label }}</label>
+      {{ filter_form.status }}
+    </div>
+    <button class="btn" type="submit">Filter</button>
+    {% if is_filtered %}<a class="btn btn-ghost" href="{% url 'benchmarks:list' %}">Clear</a>{% endif %}
+  </form>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Scenario</th>
+            <th class="num">VMs</th>
+            <th class="num">Duration</th>
+            <th class="num">Seed</th>
+            <th>Status</th>
+            <th class="num">MemoryOS density gain</th>
+            <th class="num">MemoryOS p99 inflation</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for run in runs %}
+            <tr>
+              <td><a href="{{ run.get_absolute_url }}">{{ run.name }}</a></td>
+              <td>{{ run.get_scenario_display }}</td>
+              <td class="num">{{ run.vm_count }}</td>
+              <td class="num">{{ run.duration_hours|floatformat:"-1" }} h</td>
+              <td class="num">{{ run.seed }}</td>
+              <td>
+                {% if run.status == "done" %}<span class="badge badge-ok">Done</span>
+                {% elif run.status == "failed" %}<span class="badge badge-danger">Failed</span>
+                {% elif run.status == "running" %}<span class="badge badge-info">Running</span>
+                {% else %}<span class="badge">Pending</span>{% endif %}
+              </td>
+              <td class="num">{% if run.mos_gain is not None %}<span class="text-accent">{{ run.mos_gain|floatformat:1 }}%</span>{% else %}<span class="faint">n/a</span>{% endif %}</td>
+              <td class="num">{% if run.mos_p99 is not None %}<span class="{% if run.mos_p99 > 5 %}text-warn{% endif %}">{{ run.mos_p99|floatformat:1 }}%</span>{% else %}<span class="faint">n/a</span>{% endif %}</td>
+              <td class="muted nowrap">{{ run.created_at|date:"M j, H:i" }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="9">
+                <div class="empty-state">
+                  {% if is_filtered %}
+                    <h2>No runs match</h2>
+                    <p>Try a different name or clear the filters.</p>
+                  {% else %}
+                    <h2>No benchmarks yet</h2>
+                    <p>A benchmark runs static allocation, three common baselines and MemoryOS on the same simulated workload.</p>
+                    {% if can_edit %}<a class="btn btn-primary" href="{% url 'benchmarks:create' %}">Run a benchmark</a>{% endif %}
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if is_paginated %}
+    <nav class="pagination" aria-label="Pages">
+      {% if page_obj.has_previous %}
+        <a class="btn btn-sm" href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>
+      {% endif %}
+      <span>Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>
+      {% if page_obj.has_next %}
+        <a class="btn btn-sm" href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+</div>
+{% endblock %}
