@@ -1,6 +1,7 @@
 """CSV tables and the README for docs/evaluation, generated from the results dict of one run.
 
-Nothing here is typed in by hand: every number is formatted from `results`.
+Every number is formatted from `results`, with one exception: LAZY_STATIC_CITATION, a dated
+one-off result quoted in the density caveat until this command computes a lazy-static baseline.
 """
 
 import json
@@ -15,6 +16,13 @@ STRATEGY_LABELS = {
     "pressure_feedback": "Pressure feedback",
     "memoryos": "MemoryOS",
 }
+
+# Typed in by hand, so it survives a rerun: a one-off check with the twin, run outside this command
+# (see docs/validation/README.md). Remove it once the density analysis computes a lazy-static baseline.
+LAZY_STATIC_CITATION = (
+    "a one-off check with the twin on 1 December 2026 gave 25 to 29 VMs on ai_sandboxes and 28 to 40 on"
+    " web_mix; not computed by this command yet"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -174,7 +182,10 @@ def _header(results):
         " rerun the command instead.",
         "",
         "**All results below come from the MemoryOS digital twin (`engine/`), a simulator of Firecracker microVM"
-        " hosts. None of them is a measurement on a real host.** The twin's constants are modelling assumptions"
+        " hosts. None of them is a measurement on a real host.** The first real Firecracker test did not reproduce"
+        " the simulated reclaim: mean host memory was 2.9% higher than under static allocation, with no guest OOM"
+        " kills (see [docs/validation/firecracker-results.md](../validation/firecracker-results.md))."
+        " The twin's constants are modelling assumptions"
         " (see `engine/README.md`); deflate-on-OOM and the guest page cache are on, as in the twin's defaults,"
         " so a guest that runs short takes memory back from the balloon (an emergency deflate) instead of losing"
         " a process, and free page reporting counts page cache as held.",
@@ -224,17 +235,19 @@ def _method(results):
         "* **Raw coverage**: share of intervals where the realised peak was at or below the raw prediction.",
         "* **Calibrated miss rate**: after adaptive conformal calibration at the risk budget, the share of"
         " intervals where the realised peak exceeded the bound. The target is the risk budget.",
-        "* **Mean bound (memory reserved)**: the mean calibrated bound as a share of the VM's allocation. At the"
-        " same miss rate, a lower bound means more memory can be reclaimed.",
+        "* **Mean bound (memory reserved)**: the mean calibrated bound as a share of the VM's allocation. Lower"
+        " means a tighter bound at the same risk, which leaves more room to overcommit.",
         "* **Forecast miss rate (closed loop)**: the controller's own count. A bound is missed when the peak"
         " observed working-set estimate over the next 2 ticks exceeds it (capped at the allocation). The"
         " true-demand miss rate scores the same bounds against the true demand.",
         "* **Worst 240-check window**: for each VM, the highest miss rate over any 240 consecutive scored bounds"
         " (40 minutes); the worst VM is reported.",
         "* **Reclaimed GiB**: mean over all ticks of the sum of allocations minus the sum of limits in force (for"
-        " free page reporting, the host's bookkeeping of held memory).",
+        " free page reporting, the host's bookkeeping of held memory). On a hypervisor that backs guest memory"
+        " lazily (Firecracker, or QEMU without preallocation), this includes memory that static allocation never"
+        " cost the host, so it is an upper bound on host memory saved, not a measurement of it.",
         "* **Density gain %**: how many more VMs of the mix the host could hold, packing by peak committed memory,"
-        " compared with static allocation.",
+        " compared with static allocation, whose committed memory is every VM's full allocation (no overcommit).",
         "* **p99 inflation %**: p99 of every VM-tick latency compared with static allocation on a host that never"
         " squeezes or overflows it.",
         "* **Squeeze rate %**: share of VM-ticks where demand exceeded the limit.",
@@ -421,8 +434,17 @@ def _density(results):
         f"`engine.density.max_density` on a {s['host_gib']} GiB host minus a {num(s['host_reserve_mib'])} MiB host"
         f" reserve ({num(s['capacity_mib'])} MiB for VMs), seed {s['seed']}, {s['ticks']} ticks, binary search over"
         " prefix fleets. The search assumes that meeting the SLO with N VMs implies meeting it with fewer, so each"
-        f" answer is an estimate.{note} The SLO column repeats the search's check at the fleet size static"
-        " allocation fits, to show why an answer is below or above it. Table: `density.csv`.",
+        f" answer is an estimate.{note} Static means every VM's full allocation must fit in RAM (no overcommit),"
+        " so its count is the largest prefix fleet whose allocations fit the host. The SLO column repeats the"
+        " search's check at the fleet size static allocation fits, to show why an answer is below or above it."
+        " Table: `density.csv`.",
+        "",
+        "Caveat: a hypervisor that backs guest memory lazily (Firecracker, or QEMU without preallocation) charges"
+        " static VMs only for memory they have touched, so static fits more VMs there than this table shows"
+        f" ({LAZY_STATIC_CITATION}) and the gains over static here overstate the gain on such a host. The"
+        " balloon-based counts also assume that"
+        " a balloon limit becomes host memory, which the first real Firecracker test did not show"
+        " (see [docs/validation/firecracker-results.md](../validation/firecracker-results.md)).",
         "",
         table(["Scenario", "Strategy", "Max VMs under the SLO", "Gain vs static",
                "SLO at static's fleet size", "Search seconds"], rows),

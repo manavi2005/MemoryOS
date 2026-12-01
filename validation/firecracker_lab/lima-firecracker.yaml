@@ -9,7 +9,9 @@
 # current template on GitHub adds "(macOS 15 or later)". Third-party sources say that
 # is when Apple's Virtualization framework gained nested virtualization; Apple's own
 # documentation was not checked. Checked on this Mac: Apple
-# M4 Pro, macOS 27.0.1, Lima 2.2.1, and `limactl validate` accepts this file. Not yet run.
+# M4 Pro, macOS 27.0.1, Lima 2.2.1, and `limactl validate` accepts this file. Used for
+# the 1 December 2026 runs: /dev/kvm existed in the VM and Firecracker 1.18.0 booted
+# microVMs there (docs/validation/firecracker-results.md).
 #
 # From the repository root on the Mac:
 #   limactl create --name=fc-lab --tty=false validation/firecracker_lab/lima-firecracker.yaml
@@ -57,7 +59,8 @@ containerd:
 # listen on 127.0.0.1:8000 to reach the Console on the Mac's 127.0.0.1:8000, so Lima
 # would try to forward that port back to the Mac, where the Console already listens
 # (or, if the Console is restarted later, take the port before it). This rule stops
-# that. It is a precaution: the clash has not been observed, because the lab has not run.
+# that. It is a precaution: the clash has not been observed here (this rule was already
+# in the template when the VM for the 1 December 2026 runs was created).
 portForwards:
   - guestPort: 8000
     ignore: true

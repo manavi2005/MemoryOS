@@ -942,7 +942,7 @@ LLM_SCHEMA = {
 
 ALL_HOSTS_TOKEN = "*"
 
-_SYSTEM_PROMPT = """You translate an infrastructure operator's plain-English request into the settings of a MemoryOS memory policy. MemoryOS reclaims idle memory from Firecracker microVMs on Linux/KVM hosts. It forecasts each VM's working set and keeps the share of intervals where demand exceeds the forecast bound under a risk budget.
+_SYSTEM_PROMPT = """You translate an infrastructure operator's plain-English request into the settings of a MemoryOS memory policy. MemoryOS resizes balloons on Firecracker microVMs under a risk budget and, in the digital twin, estimates how far a host can be overcommitted; in the digital twin, memory held by balloons counts as freed host memory, which on real Firecracker is true only for memory the guest had touched. It forecasts each VM's working set and keeps the share of intervals where demand exceeds the forecast bound within that budget.
 
 Policy fields. Use null for any field the operator did not mention. Never invent a value.
 - name: a short policy name, only if the operator gave one ("call it X", "named X").

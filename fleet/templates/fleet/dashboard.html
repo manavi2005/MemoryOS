@@ -3,8 +3,8 @@
 {% block content %}
 {% if empty %}
   <section class="hero">
-    <h1>Reclaim idle microVM memory without guessing at headroom.</h1>
-    <p>MemoryOS forecasts each Firecracker VM's working set and takes back memory it is not using, while holding shortfalls under the risk budget you choose. Every policy is replayed against your host's own history in a digital twin before it can go live.</p>
+    <h1>Hold more microVMs per host without guessing at headroom.</h1>
+    <p>MemoryOS forecasts each Firecracker VM's working set and returns memory a guest touched but no longer uses, within the risk budget you choose. Every policy is replayed against your host's own history in a digital twin before it can go live.</p>
     <div class="hero-points">
       <div class="hero-point"><strong>Risk budget, not knobs</strong><span>Say "at most 2% of intervals may run short" and the calibrated forecaster holds that rate.</span></div>
       <div class="hero-point"><strong>Policy CI</strong><span>A policy is certified on recorded telemetry plus stress scenarios before it touches a host.</span></div>
@@ -27,7 +27,7 @@
   <div class="page-header">
     <div>
       <h1>Fleet overview</h1>
-      <p>How much memory MemoryOS is reclaiming across your hosts right now, and whether any VM paid for it. Digital-twin numbers come from simulation.</p>
+      <p>How much memory the balloons hold across your hosts right now, and whether any VM paid for it. Digital-twin numbers come from simulation.</p>
     </div>
     <div class="page-actions">
       <a class="btn" href="{% url 'fleet:alert_list' %}">Alerts</a>
@@ -37,16 +37,17 @@
 
   {% if not primary_policy %}
     <div class="callout callout-warn mb-0">
-      <strong>Hosts are running static allocation.</strong> Activate a policy to start reclaiming.
+      <strong>Hosts are running static allocation.</strong> Activate a policy to start resizing balloons.
       <a href="{% url 'policies:list' %}">Go to policies</a>
     </div>
   {% endif %}
 
   <div class="grid grid-4 section">
     <div class="card kpi kpi-accent">
-      <div class="kpi-label">Reclaimed now</div>
+      <div class="kpi-label">Held by balloons</div>
       <div class="kpi-value">{{ kpi.reclaimed_gib }}<small>GiB</small></div>
       <div class="kpi-note">{{ kpi.reclaimed_pct }}% of {{ kpi.allocated_gib }} GiB allocated</div>
+      <div class="kpi-note">Allocation minus limits. On a lazily-backed host such as Firecracker, only memory the guest had touched frees host RAM.</div>
     </div>
     <div class="card kpi">
       <div class="kpi-label">VMs under management</div>
@@ -72,10 +73,10 @@
 
   <section class="section card">
     <div class="card-head">
-      <h2>Memory reclaimed over time</h2>
+      <h2>Memory held by balloons over time</h2>
       <span class="badge badge-info">Digital twin</span>
     </div>
-    <p class="card-sub">Stacked per host over the last two simulated hours. Reclaim starts once a policy is active.</p>
+    <p class="card-sub">Stacked per host over the last two simulated hours. Balloons move only once a policy is active.</p>
     {{ reclaim_spec|json_script:"reclaim-spec" }}
     <div class="chart" data-vega-spec="reclaim-spec"></div>
   </section>
@@ -93,9 +94,9 @@
           <dl class="stat-list">
             <dt>Allocated</dt><dd>{{ host.allocated_gib }} GiB</dd>
             <dt>Limits now</dt><dd>{{ host.limit_gib }} GiB</dd>
-            <dt>Reclaimed</dt><dd class="text-ok">{{ host.reclaimed_gib }} GiB ({{ host.reclaimed_pct }}%)</dd>
+            <dt>Held by balloons</dt><dd>{{ host.reclaimed_gib }} GiB ({{ host.reclaimed_pct }}%)</dd>
           </dl>
-          <progress class="meter mt-1" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="Share of allocation reclaimed">{{ host.reclaimed_pct }}%</progress>
+          <progress class="meter mt-1" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="Share of allocation held by balloons">{{ host.reclaimed_pct }}%</progress>
           <div class="flex mt-1">
             <span class="{{ host.pressure_class }}">{{ host.pressure_label }}</span>
             {% if host.policy %}<span class="badge badge-ok">{{ host.policy.name|truncatechars:22 }}</span>{% else %}<span class="badge">Static</span>{% endif %}

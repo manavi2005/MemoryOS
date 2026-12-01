@@ -152,7 +152,7 @@ def chart_specs(host, latency_budget_pct=DEFAULT_LATENCY_BUDGET_PCT):
     tooltip = [
         {"field": "label", "title": "Strategy"},
         {"field": "risk_budget_pct", "title": "Risk budget %"},
-        {"field": "reclaimed_gib", "title": "Reclaimed GiB"},
+        {"field": "reclaimed_gib", "title": "Reclaimed GiB (simulated)"},
         {"field": "p99_inflation_pct", "title": "p99 inflation %"},
         {"field": "squeeze_rate_pct", "title": "Squeeze rate %"},
         {"field": "emergency_deflates", "title": "Emergency deflates"},
@@ -185,7 +185,7 @@ def chart_specs(host, latency_budget_pct=DEFAULT_LATENCY_BUDGET_PCT):
         "encoding": {"y": {"field": "budget", "type": "quantitative"}, "tooltip": [{"field": "label"}]},
     }
     return {
-        "reclaim": spec("reclaimed_gib", "Memory reclaimed (GiB)"),
+        "reclaim": spec("reclaimed_gib", "Simulated memory reclaimed (GiB)"),
         "latency": spec("p99_inflation_pct", "p99 latency increase (%)", extra_layers=(budget_rule,)),
     }
 

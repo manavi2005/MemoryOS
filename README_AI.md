@@ -39,7 +39,8 @@ miss rate tracks the budget, whatever the model's own errors are.
 287,600 rows from five simulated fleet types; evaluated on 287,600 rows from
 different random seeds. Lower pinball loss is a better 90th-percentile forecast.
 "Memory reserved" is the calibrated bound as a fraction of allocation at a 2% risk
-budget (lower means more memory can be reclaimed at the same risk).
+budget (lower means a tighter bound at the same risk, which leaves more room to
+overcommit).
 
 | Forecaster | Pinball loss | Miss rate after calibration (target 2%) | Memory reserved |
 |---|---|---|---|
@@ -106,11 +107,23 @@ token counts, latency, and verification result.
 
 ## Known limitations
 
-- All forecasting results come from the digital twin's synthetic workloads. Real
-  telemetry will differ; the conformal layer is designed to absorb that, but it has
-  not been measured on a live fleet.
+- Most forecasting results come from the digital twin's synthetic workloads. On
+  five working-set traces recorded from real programs on a real Linux kernel, the
+  calibrated bounds stayed within the 2%, 5% and 10% budgets on every trace, and
+  closed-loop misses in that lab pooled 2.28% at a 2% budget
+  (`docs/validation/README.md`). It has not been measured on a production fleet.
+- On real Firecracker microVMs (one 15-minute live run, 1 December 2026) the
+  controller caused no guest OOM kills (though guests fell to 15 to 51 MiB
+  available) but saved no host memory on average. Its
+  20-second horizon, limit = bound x 1.10 and no dwell time made each balloon
+  reverse direction 24 to 43 times in 15 minutes, handing back about 2.7 GiB that
+  was then faulted in again, and it inflated balloons over memory the host had
+  never backed. Planned fixes: cap balloon growth at Firecracker RSS, add a dwell
+  time or hysteresis, and reset a VM's history when its guest reboots
+  (`docs/validation/firecracker-results.md`).
 - The risk budget holds on average over long runs. In short windows (40 minutes)
-  a single VM's miss rate was measured as high as 5 to 7.5% at a 2% budget.
+  a single VM's miss rate was measured as high as 5.8% (web_mix) to 7.9%
+  (drifting) at a 2% budget.
 - After a large burst, calibration keeps a VM near its full allocation for 20 to 40
   minutes, which costs reclaim.
 - The Claude integration is tested against the SDK's request and response shapes

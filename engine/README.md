@@ -260,4 +260,10 @@ These are known simplifications. They matter when reading results.
   penalties. It ranks strategies; it does not predict a real service's p99.
 * **Resuming in chunks is not identical to one long run**: simulator noise is
   drawn per call from `rng_seed`, and OOM cooldowns are not carried over.
+* **Host memory is modelled as limits, not touched pages.** Static is charged
+  its full allocation and a balloon limit counts as freed host memory
+  (`reclaimed_mib = sum(allocated) - committed_mib`). Firecracker (and QEMU
+  without preallocation) backs only pages a guest has touched, so on such hosts
+  static costs less and ballooning untouched memory saves nothing
+  (`docs/validation/firecracker-results.md`). A lazy-static baseline is planned.
 * No NUMA, huge pages, swap, KSM, memory bandwidth or CPU contention.

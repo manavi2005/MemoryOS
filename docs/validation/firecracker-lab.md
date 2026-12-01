@@ -1,19 +1,25 @@
 # Firecracker lab: MemoryOS against real microVMs on this Mac
 
-> **Status: written, not run.** Nothing in this guide has been executed on this
-> machine yet. No Lima VM has been created, nothing has been downloaded, and no
-> agent key has been issued. Where the guide says what you should see, that is
-> what the code and the upstream documentation lead us to expect, not something
-> anyone has observed here. The download links, file names and sizes were checked
-> against the live sources on 2026-11-30 and checked again, independently, on
-> 2026-12-01 (see [What was checked](#what-was-checked-for-this-guide)). That second
-> check corrected three statements in this guide: whether a workspace-wide policy
-> covers a new host, the agent's log text for a missing VM socket, and a Lima port
-> forwarding clash (now prevented in the template).
+> **Status: run once, on 1 December 2026.** One pair of 15-minute runs, static then
+> MemoryOS, on four microVMs with Firecracker 1.18 in this lab's Lima VM. The agent
+> worked end to end against real Firecracker and no guest was OOM-killed, but the
+> MemoryOS run did not lower mean host memory, so it failed the rule written before
+> the runs. Results, and what they mean: [firecracker-results.md](firecracker-results.md);
+> raw data: [firecracker/](firecracker/). **Not yet run:** the repeat in the opposite
+> order, or the simultaneous 4 + 4 design the results page proposes instead; runs of
+> 60 minutes or more; the agent's deflate on exit ([E8](#e8-go-live)) against real
+> Firecracker; and [F4](#f4-optional-an-overcommitted-host), an overcommitted host. Where this guide says what you should see and the results page does not
+> report it, that is what the code and the upstream documentation lead us to expect.
+> The download links, file names and sizes were checked against the live sources on
+> 2026-11-30 and checked again, independently, on 2026-12-01 (see
+> [What was checked](#what-was-checked-for-this-guide)). That second check corrected
+> three statements in this guide: whether a workspace-wide policy covers a new host,
+> the agent's log text for a missing VM socket, and a Lima port forwarding clash (now
+> prevented in the template).
 
-Until now MemoryOS has been tested in the digital twin and in the real-kernel
-cgroup lab (see [README.md](README.md)). Its host agent, `agent/memoryos_agent.py`,
-has never talked to a real Firecracker process. This lab closes that gap on one
+Before this lab, MemoryOS had been tested in the digital twin and in the real-kernel
+cgroup lab (see [README.md](README.md)), and its host agent, `agent/memoryos_agent.py`,
+had never talked to a real Firecracker process. This lab closes that gap on one
 Mac: a Linux VM with nested virtualization runs real Firecracker microVMs, real
 Linux guests use memory on a schedule, and the real agent reads their balloon
 statistics and resizes their balloons on the Console's instructions.
@@ -44,8 +50,11 @@ Files used by this guide, all in [`validation/firecracker_lab/`](../../validatio
 
 ## What this proves and what it does not
 
-If the lab runs, it gives first-hand evidence for these claims, which today rest on
-unit tests and simulation only:
+A run gives first-hand evidence for these claims, which before 1 December 2026 rested
+on unit tests and simulation only. What the first run showed for each is in
+[firecracker-results.md](firecracker-results.md); in short, the agent and the closed
+loop worked, and a balloon gave memory back to the host where it landed on memory the
+guest had touched, and saved nothing where it did not:
 
 - **The agent works against real Firecracker.** Real `GET /balloon/statistics`
   answers from a real Linux balloon driver, and real `PATCH /balloon` calls.
@@ -55,8 +64,10 @@ unit tests and simulation only:
 - **The closed loop works end to end:** Console target, agent safety clamp,
   balloon, guest, statistics, Console, with real timing (how many seconds a balloon
   takes to inflate and deflate).
-- **The agent's `deflate_on_oom` accounting**, which `agent/README.md` lists as "not
-  measured", can be compared with the guest's own `/proc/meminfo`.
+- **The agent's `deflate_on_oom` accounting**, which before this lab followed the
+  kernel driver's source but had not been measured, can be compared with the guest's
+  own `/proc/meminfo` (the 1 December run agreed with it; see
+  [C2](#c2-check-the-mechanism-by-hand-before-memoryos-touches-anything)).
 - **What a squeezed guest really does:** OOM kills, deflate-on-OOM, major faults.
 
 It does **not** prove:
@@ -90,7 +101,8 @@ makes its own Lima VM, `fc-lab`.
 Its disk is a sparse 40 GiB file that should grow to a few GB. If Colima or Docker is
 running, stop it during the lab if memory gets tight.
 
-**Time.** About 30 minutes to set up, then at least 1 hour for the comparison runs.
+**Time.** About 30 minutes to set up, then at least 2 hours for the comparison runs
+(two runs of 60 minutes or more; the first pair, at 15 minutes each, was too short).
 
 **The agent key.** The Console issues an agent key at the moment you add a "real host"
 in step [E3](#e3-add-the-host-in-the-console-this-issues-the-key). Nothing before that
@@ -132,7 +144,7 @@ row says otherwise; rows marked "(2026-12-01)" were added by that second check.
 
 | Claim | How it was checked | Result |
 |---|---|---|
-| Lima's `nestedVirtualization` works with `vmType: vz` on M3 or later with macOS 15 or later | `default.yaml` shipped with the installed Lima 2.2.1, and Lima's current `templates/default.yaml` on GitHub | Documented. 2.2.1 says "Only supported on Apple M3 or later with `vmType: vz` or `vmType: krunkit`"; the current template adds "macOS 15 or later". Not run here. |
+| Lima's `nestedVirtualization` works with `vmType: vz` on M3 or later with macOS 15 or later | `default.yaml` shipped with the installed Lima 2.2.1, and Lima's current `templates/default.yaml` on GitHub | Documented. 2.2.1 says "Only supported on Apple M3 or later with `vmType: vz` or `vmType: krunkit`"; the current template adds "macOS 15 or later". Worked here on 1 December 2026 (M4 Pro, macOS 27.0.1); see the nested Firecracker row below. |
 | The template in this lab is valid for the installed Lima | `limactl validate` (with a throwaway `LIMA_HOME`, nothing created) | "OK", no unknown-field warnings; the filled config shows `vmType: vz`, `nestedVirtualization: true`, and the port 8000 ignore rule |
 | `host.lima.internal` is 192.168.5.2 and reaches services that listen only on the Mac's 127.0.0.1 | Lima's user-mode network docs | Documented. Since Lima 2.3 this can be turned off with `networkOpts.hostLoopback: false` (default true). Not run here. |
 | (2026-12-01) `limactl shell` opens in the Mac's current folder | Lima v2.2.1 source, `cmd/limactl/shell.go` | It runs `cd` to the Mac's current folder when that folder is inside a mount, and falls back to the home folder |
@@ -151,8 +163,8 @@ row says otherwise; rows marked "(2026-12-01)" were added by that second check.
 | The example agent config is valid | Loaded with the agent's own `load_config` | Accepted; the same file with `host.lima.internal` and no `allow_insecure_http` is refused, as expected |
 | The Console accepts only some host names | `config/settings/development.py` | `ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "testserver"]`, fixed in code, no environment variable |
 | Policy CI and the risk dial need 60 recorded intervals | `policies/certification.py` (`MIN_RECORDED_TICKS = 60`), `fleet/risk_dial.py` (`MIN_TICKS = 60`) | 60 intervals of 10 s: 10 minutes of agent reports |
-| The lab scripts' logic | `bash -n` on all scripts; `guest_workload.sh --plan` for every profile; `launch_microvms.sh agent-config` and `summary` on test data; its Firecracker API helper against a fake API on a Unix socket | All behaved as intended on macOS. Not run against real Firecracker. The second check reran `bash -n`, `--plan` for two profiles, and `agent-config` (its output matches `agent-config.example.json` apart from the socket folder); it did not rerun `summary` or the fake-API test |
-| **Firecracker boots microVMs under nested virtualization on an M4 Pro** | Not checkable without running it | **Not verified.** Third-party projects say they run Firecracker inside a Lima VM on M3 or later with macOS 15 (for example the `agentstep/mvm` README, which names no tested chip for that path); none was reproduced here, and the Firecracker project does not list this as a tested platform |
+| The lab scripts' logic | `bash -n` on all scripts; `guest_workload.sh --plan` for every profile; `launch_microvms.sh agent-config` and `summary` on test data; its Firecracker API helper against a fake API on a Unix socket | All behaved as intended on macOS. The second check reran `bash -n`, `--plan` for two profiles, and `agent-config` (its output matches `agent-config.example.json` apart from the socket folder); it did not rerun `summary` or the fake-API test. On 1 December 2026 the scripts ran against real Firecracker; the `/dev/kvm` access problem that run hit is in [G](#g-troubleshooting) |
+| **Firecracker boots microVMs under nested virtualization on an M4 Pro** | The 1 December 2026 runs | **Verified once.** Four microVMs (Firecracker 1.18.0, guest kernel 6.18.62) booted in the Lima VM on this Mac and ran through both 15-minute runs. This is still not a platform the Firecracker project tests, and timings here may differ from a bare-metal host |
 
 ## A. Create the Linux VM
 
@@ -284,7 +296,13 @@ documentation says, you should see:
   guest's own `memoryos-meminfo` line.
 - The guest's `total_mib` **not** change, because the balloon has `deflate_on_oom`. The
   agent's README says a Linux guest keeps balloon pages inside MemTotal in that case and
-  subtracts the balloon itself. This step is the first real measurement of that claim.
+  subtracts the balloon itself. The 1 December 2026 run confirmed this for Linux 6.18.62
+  guests: in Run B, MemTotal stayed at 983, 983, 732 and 983 MiB (vm-0001 to vm-0004),
+  in the balloon statistics and in the guests' own `memoryos-meminfo` lines, while the
+  balloons reached 735, 739, 512 and 767 MiB
+  ([firecracker/memoryos.csv](firecracker/memoryos.csv); vm-0004 read 981 MiB once, at
+  its first report, before its balloon moved). A guest whose balloon has no
+  `deflate_on_oom` has not been measured.
 - `fc_rss_mib` drop by up to 256 MiB. Only pages the guest had touched since boot were
   ever backed by host memory, so the drop can be smaller than 256 when the balloon takes
   pages that were never used. Run the step again after `vm-0002` (batch) has finished
@@ -301,7 +319,13 @@ Each guest runs `memoryos-workload` (`guest_workload.sh`) from boot. It reads it
 profile and seed from the kernel command line and uses memory on a repeatable schedule.
 Sizes are percentages of the guest's MemTotal at start. Each step starts a python3
 process that fills a buffer of that size, so every page is really written and really in
-use. When the step ends, the process exits and frees it.
+use. When the step ends, the process exits and frees it. Each step is planned to
+start at a fixed time after the workload starts and holds its memory until its planned
+end, not for a fixed time after the fill, so lateness does not build up across the
+schedule; a fill that overruns its step still delays the next steps until an idle step
+absorbs it (`late_s` in the log shows by how much). The base memory and the leaky
+profile's growth are not on this planned clock. See cross-check 5 in
+[F2](#f2-cross-checks-is-each-number-real).
 
 | Profile | Schedule | Approximate peak |
 |---|---|---|
@@ -316,13 +340,21 @@ use. When the step ends, the process exits and frees it.
 The guest's own operating system uses memory on top of these (systemd, journald; not
 measured yet). With its full allocation, no guest should need the OOM killer. Every
 step writes a line to the serial log, and every 10 seconds the guest writes its own
-`/proc/meminfo` view. These two lines show the format only; the numbers are made up,
-not output from a run:
+`/proc/meminfo` view. These three lines (the workload's start line, a step line and a
+meminfo line) show the format only; the numbers are made up, not output from a run:
 
 ```
-memoryos-workload vm=vm-0002 t=262 profile=batch step=job mib=534 secs=121 base_mib=49 result=ok
+memoryos-workload vm=vm-0002 t=34 profile=batch start seed=12 total_mib=985 plan=0 start_uptime_s=34.87
+memoryos-workload vm=vm-0002 t=262 profile=batch step=job mib=534 secs=121 base_mib=49 result=ok planned_start=107 fill_s=21.40 late_s=0.03
 memoryos-meminfo vm=vm-0002 t=270 total_mib=985 available_mib=402 free_mib=371
 ```
+
+`t` is the guest's uptime in whole seconds when the line was written; a step's line is
+written when the step ends. `start_uptime_s` is the uptime the planned clock counts
+from, `planned_start` is the step's planned start on that clock in seconds, `fill_s`
+is how long the buffer took to fill (`-` if the process died first), and `late_s` is
+how late the step started against plan. Logs written before this change, including
+the 1 December 2026 runs, end at `result=` and have no `start_uptime_s`.
 
 `result=killed` means the step's process got SIGKILL, which inside the guest is almost
 always the kernel's OOM killer. To preview a schedule without allocating anything:
@@ -390,7 +422,7 @@ port first if you restart the Console later. `lima-firecracker.yaml` has a
 an older copy of the template, add the rule with `limactl edit fc-lab` (or use another
 port in the VM, for example `-R 18000:127.0.0.1:8000` and `http://127.0.0.1:18000`;
 Django ignores the port when it checks `ALLOWED_HOSTS`). This clash follows from Lima's
-documented default rule; it has not been observed, because the lab has not run.
+documented default rule; it has not been observed here.
 
 **Option 2: `host.lima.internal`. Needs a small code change.** Lima's documentation says
 `host.lima.internal` (192.168.5.2) reaches services that listen only on the Mac's
@@ -535,6 +567,20 @@ logged when it trims a request. Two separate limits slow reclaim: the Console ta
 most 512 MiB from a VM per interval, and the agent lets a balloon grow by at most
 1024 MiB per step. Giving memory back is never slowed by the agent.
 
+**Stopping the live agent.** On Ctrl-C (SIGINT) or SIGTERM, the agent deflates every
+balloon it moved before it exits, so no guest is left squeezed by a controller that is
+no longer watching it. This is covered by the agent's unit tests against fake
+Firecracker sockets; it has not yet been run against real Firecracker. Handling SIGHUP,
+which a closed terminal or a dropped SSH connection sends, is being added the same way;
+until it is, keep the agent's terminal open, or run it in `tmux`. SIGKILL cannot be
+caught and always leaves the balloons where they are. `--keep-balloons-on-exit` turns
+the deflate off (see [F4](#f4-optional-an-overcommitted-host) for when that matters).
+The 1 December run predates this: with the agent stopped and
+the balloons frozen at their last size, two guests fell to 10 and 12 MiB available,
+and the balloons were deflated by hand. A dry-run agent never moves a balloon, so it
+has none to deflate. To deflate one by hand:
+`bash validation/firecracker_lab/launch_microvms.sh balloon vm-0001 0`.
+
 ## F. What to measure, and the static versus MemoryOS comparison
 
 ### F1. Measurements
@@ -554,10 +600,14 @@ most 512 MiB from a VM per interval, and the agent lets a balloon grow by at mos
 To record everything to a CSV file every 5 seconds:
 
 ```sh
-bash validation/firecracker_lab/launch_microvms.sh watch 5 /srv/fc-lab/results/static.csv
+bash validation/firecracker_lab/launch_microvms.sh watch 5    # writes /srv/fc-lab/results/watch-<UTC time>.csv
 ```
 
-and to summarise a file: `bash validation/firecracker_lab/launch_microvms.sh summary /srv/fc-lab/results/static.csv`.
+`watch` prints the file name when it starts. To summarise a file, pass that name, for
+example `bash validation/firecracker_lab/launch_microvms.sh summary /srv/fc-lab/results/watch-20261202T090000Z.csv`.
+`watch` refuses to write to a CSV that already has data (an existing empty file is
+accepted), so give each run its own file name, or leave the name out to get a
+time-stamped one. One file then always holds one run.
 
 ### F2. Cross-checks: is each number real?
 
@@ -570,8 +620,21 @@ and to summarise a file: `bash validation/firecracker_lab/launch_microvms.sh sum
    the agent read at that interval (`--verbose` shows the readings).
 4. **The host against the sum of guests.** The sum of `FC_RSS` should account for most
    of the Linux VM's used memory beyond its own baseline.
-5. **Seeds.** Two runs with the same seeds should produce the same `memoryos-workload`
-   step lines, apart from timing drift. If not, the comparison below is not like for like.
+5. **Seeds and timing.** Two runs with the same seeds should produce the same
+   `memoryos-workload` step lines: the same steps, in the same order, of the same size,
+   at the same planned times. The 1 December runs matched in step order and size but not in
+   timing: filling buffers ran at a different speed in each run, and Run B finished 30
+   workload steps inside the window against Run A's 15, so the pair was not like for
+   like ([firecracker-results.md](firecracker-results.md)). `guest_workload.sh` now
+   plans each step at a fixed time after the workload starts, and logs
+   `planned_start=`, `fill_s=` and `late_s=` on each step line and `start_uptime_s=` on
+   its start line ([D](#d-the-workloads-inside-the-guests)). Guests pick this up only
+   from a rebuilt guest image: rerun `setup_firecracker.sh`, then `launch_microvms.sh
+   down` and `up`. After that, compare `planned_start` and `late_s` across runs (or `t`
+   minus `start_uptime_s`; `t` alone is guest uptime, and each guest's workload starts
+   at a slightly different uptime). If `late_s` differs a lot between runs, demand over
+   time differed and the comparison below is not like for like. With fills as slow as
+   on 1 December (0.28 to 0.82 s per MiB), expect some lateness.
 
 ### F3. The static versus MemoryOS comparison
 
@@ -585,7 +648,14 @@ including bad ones. A suggested rule:
   and in which profiles.
 - **Failure:** no meaningful RSS reduction, or the Linux VM itself ran short of memory.
 
-**Run A, static (30 minutes).** Fresh microVMs, agent in `--dry-run` (E6), so balloons
+The 1 December pair used this rule with 15-minute runs and failed it
+([firecracker-results.md](firecracker-results.md)). Two lessons for the next run.
+First, Firecracker backs only memory a guest has touched, so a static run can sit close
+to its guests' in-use floor (Run A was only 5% above it), and a fixed 15% bar can be out
+of reach for any balloon policy: report each run's in-use floor next to its mean RSS. Second, 15 minutes from
+cold boot is mostly the first climb, so run for 60 minutes or more.
+
+**Run A, static (60 minutes or more).** Fresh microVMs, agent in `--dry-run` (E6), so balloons
 never move:
 
 ```sh
@@ -593,48 +663,80 @@ bash validation/firecracker_lab/launch_microvms.sh down
 bash validation/firecracker_lab/launch_microvms.sh up 4
 # terminal 1: python3 agent/memoryos_agent.py --config /srv/fc-lab/agent.json --dry-run
 # terminal 2:
-bash validation/firecracker_lab/launch_microvms.sh watch 5 /srv/fc-lab/results/static.csv
+STATIC_CSV=/srv/fc-lab/results/static-$(date -u +%Y%m%dT%H%M%SZ).csv
+bash validation/firecracker_lab/launch_microvms.sh watch 5 "$STATIC_CSV"
 ```
 
 Run A also provides the 60 or more intervals policy CI needs (E7).
 
-**Run B, MemoryOS (30 minutes).** Same seeds, fresh guests, policy active, agent live:
+**Run B, MemoryOS (the same length as Run A).** Same seeds, fresh guests, policy active, agent live:
 
 ```sh
 bash validation/firecracker_lab/launch_microvms.sh down
 bash validation/firecracker_lab/launch_microvms.sh up 4
 # terminal 1: python3 agent/memoryos_agent.py --config /srv/fc-lab/agent.json
 # terminal 2:
-bash validation/firecracker_lab/launch_microvms.sh watch 5 /srv/fc-lab/results/memoryos.csv
+MEMORYOS_CSV=/srv/fc-lab/results/memoryos-$(date -u +%Y%m%dT%H%M%SZ).csv
+bash validation/firecracker_lab/launch_microvms.sh watch 5 "$MEMORYOS_CSV"
 ```
 
-Stop each run with Ctrl-C after 30 minutes, then:
+The time-stamped names matter: the 1 December files are `static.csv` and
+`memoryos.csv`, and on a Linux VM that still holds them `watch` refuses those names.
+Stop each run with Ctrl-C after the same length of time, then, in the same terminal 2
+shell (so both names are still set; `ls /srv/fc-lab/results/` lists them otherwise):
 
 ```sh
-bash validation/firecracker_lab/launch_microvms.sh summary /srv/fc-lab/results/static.csv
-bash validation/firecracker_lab/launch_microvms.sh summary /srv/fc-lab/results/memoryos.csv
+bash validation/firecracker_lab/launch_microvms.sh summary "$STATIC_CSV"
+bash validation/firecracker_lab/launch_microvms.sh summary "$MEMORYOS_CSV"
 ```
 
 The summary gives mean and peak summed Firecracker RSS, mean memory held by balloons,
 the Linux VM's lowest MemAvailable, the lowest MemAvailable each guest reported, and
 the number of OOM kills and killed workload steps during the run. Repeat both runs at
 least once, and once in the opposite order (B then A), because the second run of a
-session can differ from the first. `up` keeps the logs of the previous run in
-`/srv/fc-lab/results/run-<time>/`.
+session can differ from the first; the time-stamped names keep each repeat in its own
+file. Two more things
+the first pair taught: the Console keeps a VM's history by name, so runs that reuse
+the names vm-0001 to vm-0004 on the same Console host hand one run's history to the
+next; and order and timing effects are easier to remove by running both groups at
+once. The results page proposes that design for the next run: 4 static and 4 managed
+microVMs side by side, the managed group on a fresh Console host
+([Next run, proposed](firecracker-results.md#next-run-proposed)).
 
 To copy results to the Mac (from a Mac terminal):
 
 ```sh
 mkdir -p var/firecracker-lab
-limactl shell fc-lab cat /srv/fc-lab/results/static.csv > var/firecracker-lab/static.csv
-limactl shell fc-lab cat /srv/fc-lab/results/memoryos.csv > var/firecracker-lab/memoryos.csv
+limactl shell fc-lab ls /srv/fc-lab/results/        # find each run's file name
+f=static-20261202T090000Z.csv                       # an example; use a name from the list
+limactl shell fc-lab cat "/srv/fc-lab/results/$f" > "var/firecracker-lab/$f"
 ```
+
+Repeat the last two lines for the MemoryOS run's file.
+
+**Reading the results.** Each `up` moves the previous run's guest logs (`serial.log`
+and `firecracker.log` per microVM) to `/srv/fc-lab/results/run-started-<time>/`, where
+`<time>` is the UTC time that run's own `up` started (from its `started_utc` file), not
+the time it was archived, so the folder is easy to match to the run's CSV. A run with
+no recorded start time goes to `run-archived-<time>/` instead. `down` leaves the logs
+in place until the next `up`. The serial logs run past the recorded window, because
+the microVMs keep running after `watch` stops, so compare only lines whose `t=` falls
+inside it. Because `watch` never writes to a file that already has data, each CSV
+holds exactly one run. For the 1 December pair, `python validation/firecracker_lab/plot_results.py`
+reads the CSVs copied to `docs/validation/firecracker/`, draws the chart and prints the
+headline RSS and balloon figures the results page quotes (the page's other figures were
+computed from the same files).
 
 ### F4. Optional: an overcommitted host
 
-Static allocation can only pack microVMs whose allocations fit. To see whether MemoryOS
-lets more fit, boot eight (7,168 MiB allocated in total) on the 8 GiB Linux VM, which the
-Console plans as 6 GiB usable:
+A host that does not overcommit packs only microVMs whose allocations fit in its
+memory. That is a planning rule, not a Firecracker limit: Firecracker backs only memory
+a guest has touched, so a static host can boot more microVMs than fit, and stays safe
+only as long as their touched memory never adds up to more than the host has. How far a
+host can be overcommitted at a stated risk is the question MemoryOS's forecasts, checked
+by Policy CI, are meant to answer. To test it, boot eight (7,168 MiB allocated in total)
+on the 8 GiB Linux VM, which the Console plans as 6 GiB usable, once static (agent in
+dry run) and once with MemoryOS:
 
 ```sh
 bash validation/firecracker_lab/launch_microvms.sh down
@@ -642,10 +744,17 @@ bash validation/firecracker_lab/launch_microvms.sh up 8
 bash validation/firecracker_lab/launch_microvms.sh agent-config http://127.0.0.1:8000 fc-lab > /srv/fc-lab/agent.json
 ```
 
-Firecracker backs only memory a guest touches, so all eight boot. If their peaks line up,
+All eight boot, because nothing is backed until a guest touches it. If their peaks line up,
 the Linux VM can run out of memory and its own OOM killer may kill a Firecracker process,
 which ends that microVM. That outcome is a result too; write it down. Policy CI was
 certified on four VMs, so certify again after the new VMs have reported for 10 minutes.
+
+With more allocated than the host has, stopping the live agent deflates every balloon
+it moved ([E8](#e8-go-live)); if the guests then grow together, the Linux VM can run
+short. End the run with `launch_microvms.sh down` before you stop the agent (the agent
+then logs that the VMs no longer answer), or run the agent with
+`--keep-balloons-on-exit` for this step, which leaves the guests squeezed with nothing
+watching them until you deflate the balloons by hand.
 
 ## G. Troubleshooting
 
@@ -666,8 +775,16 @@ restart the VM. This is an expected macOS behaviour for protected folders, not s
 observed with Lima on this Mac. The other fix is to keep a copy of the repository
 outside `~/Desktop`.
 
-**"Permission denied" on `/dev/kvm`.** The access rule is lost when the Linux VM reboots.
-`launch_microvms.sh up` restores it; by hand: `sudo setfacl -m u:$USER:rw /dev/kvm`.
+**"Permission denied" on `/dev/kvm`, usually for the second microVM onward.** Seen on
+the first real run (2026-12-01): vm-0001 booted and vm-0002 failed with `Error creating
+KVM object: Permission denied`. On Ubuntu, systemd-logind rewrites `/dev/kvm`'s access
+list whenever a login session starts or ends, and every `sudo` call and every
+`limactl shell` is one, so a `setfacl` entry disappears between microVMs. The fix that
+lasts is the `kvm` group, which `setup_firecracker.sh` now adds:
+`sudo usermod -aG kvm $USER`. It applies only to new sessions, and Lima reuses one SSH
+connection, so on the Mac close it first:
+`ssh -F ~/.lima/fc-lab/ssh.config -O exit lima-fc-lab`. Then `id` inside the VM lists
+`kvm`, and `launch_microvms.sh up` refuses to start without it.
 
 **Firecracker exits right away, or `InstanceStart` fails.** Read
 `/srv/fc-lab/run/vm-0001/firecracker.log` and `serial.log`. Under nested virtualization,

@@ -9,12 +9,12 @@
     </div>
     <p class="card-sub">What each risk budget would have bought on {{ host.name }}
       {% if window.source == "twin" %}on {{ window.minutes }} minutes of demand generated for its scenario, because the twin has recorded less than {{ window.min_minutes }} minutes of traffic so far{% elif window.minutes %}over its last {{ window.minutes }} recorded minutes{% else %}over up to its last two recorded hours{% endif %}:
-      memory reclaimed against the latency cost, next to the reactive balloon and free page reporting (dashed lines). Pick the risk level from evidence, then certify a policy at that level.</p>
+      simulated memory reclaimed against the latency cost, next to the reactive balloon and free page reporting (dashed lines). Pick the risk level from evidence, then certify a policy at that level.</p>
     <div class="grid grid-2">
       <div>
-        <h3>Memory reclaimed</h3>
+        <h3>Memory reclaimed (simulated)</h3>
         {{ dial.reclaim|json_script:"risk-dial-reclaim" }}
-        <div class="chart" data-vega-spec="risk-dial-reclaim" aria-label="Memory reclaimed at each risk budget"></div>
+        <div class="chart" data-vega-spec="risk-dial-reclaim" aria-label="Simulated memory reclaimed at each risk budget"></div>
       </div>
       <div>
         <h3>Latency cost</h3>

@@ -1,7 +1,8 @@
 # Full virtual machines and containers: what carries over
 
 > **Status: design notes.** MemoryOS has an adapter for Firecracker microVMs
-> (`agent/memoryos_agent.py`, not yet run against real Firecracker; see
+> (`agent/memoryos_agent.py`, run once against real Firecracker 1.18 on 1 December
+> 2026; results in [firecracker-results.md](firecracker-results.md), setup in
 > [firecracker-lab.md](firecracker-lab.md)) and a real-kernel adapter for cgroup v2
 > containers (`validation/cgroup_lab/`, measured). There is **no adapter yet** for QEMU,
 > libvirt, Cloud Hypervisor, Hyper-V, VMware or Proxmox, and nothing on this page has
@@ -12,10 +13,13 @@
 
 Short answer to "does it scale to actual VMs?": the controller does, with an adapter
 per hypervisor. The engine only decides a target memory limit per VM; applying that
-limit is a small, platform-specific piece of code. What changes for full VMs is mostly
-on the actuation side (bigger memory, slower balloons, guests you do not control), and
-two parts of the model need work before you trust it there (VM sizes beyond its
-training range, and daily patterns it cannot see). Compute is not the problem.
+limit is a small, platform-specific piece of code. Whether lowering a limit saves host
+memory depends on how the hypervisor backs guest memory (point 1 below); the first
+real Firecracker run turned on exactly this. Beyond that, what changes for full VMs is
+mostly on the actuation side (bigger memory, slower balloons, guests you do not
+control), and two parts of the model need work before you trust it there (VM sizes
+beyond its training range, and daily patterns it cannot see). Compute is not the
+problem.
 
 ## The split: engine, Console, adapter
 
@@ -48,11 +52,30 @@ Console client stay as they are.
 The same `deflate_on_oom` question applies to every virtio-balloon platform: a Linux
 guest removes balloon pages from MemTotal only when the device does not have
 deflate-on-OOM, so an adapter must know which mode the device is in before it computes
-demand. The Firecracker lab measures this for the first time (step C2).
+demand. The 1 December 2026 Firecracker run confirmed it for Linux 6.18 guests with
+`deflate_on_oom`: MemTotal did not change while balloons held up to 767 MiB (it stayed
+at 983, 983, 732 and 983 MiB while the four balloons reached 735, 739, 512 and
+767 MiB; [firecracker/memoryos.csv](firecracker/memoryos.csv)). Guests without
+deflate-on-OOM were not run.
 
 ## What changes for full VMs
 
-1. **Bigger memory, slower balloons.** Full VMs have 4 GiB to hundreds of GiB. The
+1. **Lazy or preallocated backing decides whether reclaim saves anything.**
+   Firecracker, and QEMU without preallocation, back a guest page with host memory
+   only when the guest first touches it, and do not give it back by themselves. On
+   such a host, memory a guest never touched already costs nothing, so a balloon over
+   it saves nothing. In the real Firecracker run the balloons held 1,322 MiB on
+   average while mean host memory was 2.9% higher than static
+   ([firecracker-results.md](firecracker-results.md)). On a lazily-backed host, only
+   memory the guest touched and no longer needs is worth reclaiming, and free page
+   reporting competes for that job. On a host that preallocates guest memory, every
+   allocated MiB is held from boot, so the twin's accounting (allocation minus limit
+   counted as reclaimed) is closer to right, as long as the balloon can actually free
+   those pages (see point 5 on huge pages). An adapter should know which case it is
+   in, and on a lazily-backed host it should never grow a balloon beyond memory the
+   host has backed and the guest is not using (planned for the Firecracker adapter,
+   not done yet).
+2. **Bigger memory, slower balloons.** Full VMs have 4 GiB to hundreds of GiB. The
    per-tick caps in MemoryOS are absolute numbers tuned for microVMs: the Console takes
    at most 512 MiB from a VM per 10-second interval (`HostConfig.inflate_rate_mib`, which
    `fleet/twin_service.py` applies to every agent report), the agent lets a balloon grow
@@ -64,42 +87,42 @@ demand. The Firecracker lab measures this for the first time (step C2).
    inflation or an emergency deflation takes real time. The caps should scale with the
    VM's size, and the controller should treat balloon lag (target ahead of actual) as a
    signal.
-2. **Longer lives, more history, but the model looks back 6 minutes.** The forecaster
+3. **Longer lives, more history, but the model looks back 6 minutes.** The forecaster
    uses the last 36 ticks (6 minutes, `engine/types.py` `HISTORY_TICKS`) and predicts
    2 ticks (20 seconds) ahead (`engine/forecasting.py` `HORIZON`). Full VMs run for
    months with daily and weekly cycles, so there is far more history to learn from, but
    today's features cannot see a 9 a.m. peak coming. Using that history needs new
    features (time of day, day of week, longer windows) and retraining.
-3. **Sizes outside the training range.** Memory features are fractions of the VM's
+4. **Sizes outside the training range.** Memory features are fractions of the VM's
    allocation, which is why one model serves all sizes. One feature, though, is the
    VM's size itself (`log2(allocation) / 14`), and the training fleets used 1 to 8 GiB
    (`engine/workloads.py` `ALLOCATION_SIZES_MIB`). A 256 GiB VM is outside that range.
    Retrain on fleets that include large VMs before relying on the forecasts. Adaptive
    calibration pulls the miss rate back toward the risk budget over time, but not
    instantly.
-4. **Huge pages and transparent huge pages (THP).** If guest memory is backed by
+5. **Huge pages and transparent huge pages (THP).** If guest memory is backed by
    hugetlbfs on the host, a traditional balloon frees nothing; Firecracker's documentation
    warns it can even increase host memory use, and recommends free page reporting or
    hinting instead. With THP on the host, discarding 4 KiB pages inside a 2 MiB page
    splits it: the memory comes back, but the guest loses some TLB efficiency. virtio-mem
    (QEMU, Cloud Hypervisor) unplugs memory in large blocks and suits huge pages better.
-5. **Windows guests.** They need a balloon driver: the virtio-win balloon driver and its
+6. **Windows guests.** They need a balloon driver: the virtio-win balloon driver and its
    statistics service on KVM, Hyper-V's integration services, or VMware Tools. Their
    statistics mean different things (Windows' standby list is not Linux's page cache),
    so the demand estimate needs a per-OS mapping, and the forecaster has only seen
    Linux-shaped demand from the twin.
-6. **Guest page cache and application caches.** Linux page cache counts as available
+7. **Guest page cache and application caches.** Linux page cache counts as available
    memory, so MemoryOS will reclaim it, and the guest pays later in disk reads. Database
    buffer pools and JVM heaps are the opposite: anonymous memory that looks like demand
    even when cold. The controller sees demand, not how valuable the memory is.
-7. **How a squeeze shows up.** Many full-VM hosts have swap. Reclaiming too much then
+8. **How a squeeze shows up.** Many full-VM hosts have swap. Reclaiming too much then
    shows up as host swapping and latency rather than a guest OOM kill. Host PSI and
    per-VM major faults are the signals to watch; MemoryOS already reads both.
-8. **Live migration and NUMA.** A limit must follow a VM when it migrates, and on large
+9. **Live migration and NUMA.** A limit must follow a VM when it migrates, and on large
    hosts capacity is per NUMA node, not one number.
-9. **Guests you do not own.** Customers can remove or stop balloon drivers. An adapter
-   must detect a guest whose statistics never update or whose balloon never moves, and
-   leave it at full allocation.
+10. **Guests you do not own.** Customers can remove or stop balloon drivers. An adapter
+    must detect a guest whose statistics never update or whose balloon never moves, and
+    leave it at full allocation.
 
 ## What does not change
 
@@ -109,7 +132,7 @@ demand. The Firecracker lab measures this for the first time (step C2).
   the host capacity allocator, and the agent's local clamp that the Console cannot
   override.
 - **Normalisation by allocation.** Every memory feature is a fraction of the VM's
-  allocation (with the size caveat in point 3 above).
+  allocation (with the size caveat in point 4 above).
 - **Calibration.** Adaptive conformal calibration adjusts each VM's bound online from
   that VM's own forecast errors, measured as fractions of its allocation, so the
   long-run miss rate tracks the risk budget for any sequence of forecasts. That is

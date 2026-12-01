@@ -24,7 +24,7 @@
   <div class="card kpi kpi-accent">
     <div class="kpi-label">MemoryOS avg density gain</div>
     <div class="kpi-value">{% if memoryos_aggregate %}{{ memoryos_aggregate.avg_gain|floatformat:1 }}<small>%</small>{% else %}n/a{% endif %}</div>
-    <div class="kpi-note">More VMs per host than static allocation</div>
+    <div class="kpi-note">Simulated, versus static allocation without overcommit</div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">MemoryOS avg p99 change</div>
@@ -43,7 +43,7 @@
     <h2>Across your benchmarks</h2>
     <span class="badge badge-info">Digital twin</span>
   </div>
-  <p class="card-sub">Averages over every finished run in this workspace, one row per strategy. All numbers are simulation results.</p>
+  <p class="card-sub">Averages over every finished run in this workspace, one row per strategy. All numbers are simulation results. Density gains are measured against static allocation without overcommit, where every VM's full allocation must fit in RAM. On a lazily-backed hypervisor such as Firecracker, untouched memory already costs the host nothing, so read them as upper bounds.</p>
   <div class="table-wrap">
     <table class="table">
       <thead>

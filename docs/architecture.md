@@ -1,7 +1,11 @@
 # MemoryOS architecture
 
-MemoryOS is a memory control plane for hosts that run Firecracker microVMs. It
-reclaims memory that VMs reserve but do not use, and it does so under a
+MemoryOS is a memory control plane for hosts that run Firecracker microVMs.
+Firecracker backs only the guest pages a VM has touched, so memory a guest never
+touches already costs the host nothing. MemoryOS forecasts how high each VM's
+working set will go, as the basis for overcommitting a host to a stated risk
+(estimated in the digital twin today; not yet tested on a real overcommitted host),
+and uses the balloon to return memory a guest touched and no longer uses. It does both under a
 **risk budget**: the operator states how often a VM may run short (for example
 "at most 2% of intervals"), and MemoryOS holds that rate with an online-calibrated
 forecaster instead of asking the operator to tune headroom by hand.
@@ -10,7 +14,7 @@ forecaster instead of asking the operator to tune headroom by hand.
 
 | Existing approach | What it does | What it leaves open |
 |---|---|---|
-| Static allocation | Reserve what the VM asked for | Most of that memory sits idle |
+| Static allocation | Give each VM a fixed size; Firecracker backs only the pages a guest touches | No way to tell how far a host can safely be overcommitted; touched pages are never returned |
 | Firecracker balloon | Mechanism to take memory back | No policy: how much, from whom, when |
 | Free page reporting | Returns pages the guest freed | Cannot reclaim cached or idle-but-held memory; host can overflow when many VMs grow at once |
 | PSI feedback (Senpai, TMO) | Reclaims until pressure appears | Learns about a problem after tenants feel it |
@@ -80,6 +84,12 @@ Strategy, SimResult, HISTORY_TICKS). Canonical keys live in `engine/catalog.py`.
 - `downsample(result, max_points=240) -> dict` of lists for charts.
 - `certify(specs, recorded_demand, host, candidate_factory, baseline_factory, *, risk_budget, latency_budget_pct, seed) -> dict` (factories are zero-argument callables returning a fresh Strategy) with `passed`, `reasons`, per-scenario rows (`recorded`, `synchronized_burst`, `drift`).
 - `max_density(...)` binary search used by the evaluation, not by web requests.
+  It counts static allocation as needing every allocation to fit in RAM (no
+  overcommit) and counts a balloon limit as host memory freed. On a lazily-backed
+  hypervisor such as Firecracker the second holds only for memory the guest had
+  touched; the first real Firecracker test saved no host memory on average
+  (`docs/validation/firecracker-results.md`). A lazy-static baseline, charged only
+  for touched memory, is planned.
 
 ## Django services (the only places views touch the engine)
 

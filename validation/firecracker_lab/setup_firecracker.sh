@@ -120,10 +120,20 @@ note "tools present"
 info "2/6 Giving $USER access to /dev/kvm"
 # ---------------------------------------------------------------------------
 
-if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-  note "already readable and writable"
+# The durable way is the kvm group. A setfacl entry alone does not last: on Ubuntu,
+# systemd-logind rewrites /dev/kvm's access list whenever a login session starts or
+# ends (every sudo call and every `limactl shell` is one), which removed the entry
+# between the first and second microVM in this lab's first run.
+if id -nG "$USER" | tr ' ' '\n' | grep -qx kvm; then
+  note "$USER is in the kvm group"
 else
-  note "sudo setfacl -m u:${USER}:rw /dev/kvm   (lost when the VM reboots; launch_microvms.sh redoes it)"
+  note "sudo usermod -aG kvm $USER   (takes effect in new login sessions)"
+  sudo usermod -aG kvm "$USER"
+  note "IMPORTANT: open a new shell before launching microVMs. On the Mac, Lima reuses one SSH"
+  note "connection, so close it first: ssh -F ~/.lima/fc-lab/ssh.config -O exit lima-fc-lab"
+fi
+if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
+  note "sudo setfacl -m u:${USER}:rw /dev/kvm   (only for this session, so the checks below can run)"
   sudo setfacl -m "u:${USER}:rw" /dev/kvm
 fi
 [ -r /dev/kvm ] && [ -w /dev/kvm ] || die "still no read/write access to /dev/kvm"
