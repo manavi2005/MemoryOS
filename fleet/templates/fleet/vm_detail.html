@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}{{ vm.vm_id }} · {{ host.name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'fleet:host_list' %}">Hosts</a> / <a href="{{ host.get_absolute_url }}">{{ host.name }}</a> / {{ vm.vm_id }}</div>
+<div class="page-header">
+  <div>
+    <h1>{{ vm.vm_id }}
+      {% if vm.latency_critical %}<span class="badge badge-accent">Latency critical</span>{% endif %}
+      {% if is_twin %}<span class="badge badge-info">Digital twin</span>{% endif %}
+    </h1>
+    <p>{{ workload_label }} on {{ host.name }}. How its working set moved against the memory limit MemoryOS set and the calibrated forecast bound{% if is_twin %}, from the digital twin's simulation{% endif %}.</p>
+  </div>
+  <div class="page-actions">
+    <form method="post" action="{% url 'fleet:vm_explain' vm.pk %}">
+      {% csrf_token %}
+      <button class="btn btn-primary" type="submit">Explain this VM</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid grid-4">
+  <div class="card kpi">
+    <div class="kpi-label">Allocated</div>
+    <div class="kpi-value">{{ vm.allocated_mib }}<small>MiB</small></div>
+    <div class="kpi-note">Floor {{ vm.min_mib }} MiB</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Current limit</div>
+    <div class="kpi-value">{{ vm.current_limit_mib }}<small>MiB</small></div>
+    <progress class="meter mt-1" value="{{ vm.current_limit_mib }}" max="{{ vm.allocated_mib }}">{{ limit_pct }}%</progress>
+  </div>
+  <div class="card kpi kpi-accent">
+    <div class="kpi-label">Reclaimed</div>
+    <div class="kpi-value">{{ reclaimed }}<small>MiB</small></div>
+    <div class="kpi-note">{{ limit_pct }}% of allocation still available to the guest</div>
+  </div>
+  <div class="card kpi {% if stats.squeezed %}kpi-bad{% else %}kpi-good{% endif %}">
+    <div class="kpi-label">Squeezed intervals</div>
+    <div class="kpi-value">{{ stats.squeezed }}<small>of {{ stats.window_ticks }}</small></div>
+    <div class="kpi-note">{{ stats.squeeze_rate_pct }}% over the last two simulated hours</div>
+  </div>
+</div>
+
+<div class="grid grid-2 section">
+  <div class="card kpi">
+    <div class="kpi-label">Forecast miss rate</div>
+    <div class="kpi-value">{% if stats.miss_rate_pct is not None %}{{ stats.miss_rate_pct }}<small>%</small>{% else %}<span class="faint">n/a</span>{% endif %}</div>
+    <div class="kpi-note">{% if stats.forecast_checks %}Share of {{ stats.forecast_checks }} recent intervals where the working set went above the forecast bound.{% else %}No forecast yet: this VM runs on static allocation.{% endif %}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Risk level in use</div>
+    <div class="kpi-value">{% if stats.risk_level_pct is not None %}{{ stats.risk_level_pct }}<small>%</small>{% else %}<span class="faint">n/a</span>{% endif %}</div>
+    <div class="kpi-note">The adaptive miss-rate target the calibrator is using, which tracks the policy's risk budget.</div>
+  </div>
+</div>
+
+{% if explanation %}
+  <section class="section card ai-panel" id="explanation">
+    <div class="card-head"><h2>Why MemoryOS set this limit</h2>{% if explanation.verified %}<span class="badge badge-ok">Numbers verified</span>{% endif %}</div>
+    <div class="ai-text">{{ explanation.text }}</div>
+    <div class="ai-meta">
+      <span class="badge">{% if explanation.route == "llm" %}Written by {{ explanation.model }}{% elif explanation.route == "cached" %}Cached model text{% else %}Template{% endif %}</span>
+      <span>Every number is checked against this VM's data before it is shown.</span>
+    </div>
+  </section>
+{% endif %}
+
+<section class="section card">
+  <div class="card-head"><h2>Working set, limit, and forecast bound</h2>{% if is_twin %}<span class="badge badge-info">Simulated</span>{% endif %}</div>
+  <p class="card-sub">Red points mark intervals where the working set went above the limit (the VM was squeezed).</p>
+  {{ chart_spec|json_script:"vm-chart-spec" }}
+  <div class="chart chart-tall" data-vega-spec="vm-chart-spec"></div>
+</section>
+
+<section class="section card">
+  <div class="card-head"><h2>Decision log</h2><span class="small muted">Latest 30</span></div>
+  <div class="table-wrap">
+    <table class="table table-compact">
+      <thead><tr><th class="num">Tick</th><th>Action</th><th class="num">Change</th><th class="num">New limit</th><th class="num">Bound</th><th class="num">Risk</th><th>Reason</th></tr></thead>
+      <tbody>
+        {% for d in decisions %}
+          <tr>
+            <td class="num">{{ d.tick }}</td>
+            <td>{% include "fleet/partials/action_badge.html" with action=d.action %}</td>
+            <td class="num">{{ d.delta_mib|stringformat:"+d" }} MiB</td>
+            <td class="num">{{ d.new_limit_mib }} MiB</td>
+            <td class="num">{% if d.forecast_upper_mib is not None %}{{ d.forecast_upper_mib }} MiB{% else %}<span class="faint">n/a</span>{% endif %}</td>
+            <td class="num">{% if d.risk_level is not None %}{% widthratio d.risk_level 0.01 1 %}%{% else %}<span class="faint">n/a</span>{% endif %}</td>
+            <td class="small">{{ d.reason }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="muted">No decisions yet for this VM.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+{% block extra_js %}{% include "partials/vega_scripts.html" %}{% endblock %}

@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}{{ host.name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'fleet:host_list' %}">Hosts</a> / {{ host.name }}</div>
+<div class="page-header">
+  <div>
+    <h1>{{ host.name }}
+      {% if is_twin %}<span class="badge badge-info">Digital twin</span>{% else %}<span class="badge badge-accent">Agent host</span>{% endif %}
+    </h1>
+    <p>
+      {% if is_twin %}A simulated host running the {{ host.scenario_label|lower }} scenario. Numbers below come from the digital twin, {{ simulated_minutes }} simulated minutes so far.
+      {% else %}A real host whose agent reports telemetry every 10 seconds and applies the balloon targets MemoryOS sends back.{% endif %}
+    </p>
+  </div>
+  <div class="page-actions">
+    {% if is_twin and can_edit %}
+      {% for ticks, label in advance_choices %}
+        <form method="post" action="{% url 'fleet:host_advance' host.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="ticks" value="{{ ticks }}">
+          <button class="btn{% if forloop.first %} btn-primary{% endif %}" type="submit" title="Simulate {{ ticks }} more 10 second intervals">{{ label }}</button>
+        </form>
+      {% endfor %}
+    {% endif %}
+    <a class="btn btn-ghost" href="{% url 'fleet:agent_keys' host.pk %}">Agent keys</a>
+  </div>
+</div>
+
+<div class="grid grid-4">
+  <div class="card kpi">
+    <div class="kpi-label">Allocated</div>
+    <div class="kpi-value">{{ host.allocated_gib }}<small>GiB</small></div>
+    <div class="kpi-note">{{ host.vm_count }} VMs on {{ capacity_gib }} GiB usable</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Committed limits</div>
+    <div class="kpi-value">{{ host.limit_gib }}<small>GiB</small></div>
+    <div class="kpi-note">{% if used_gib is not None %}{{ used_gib }} GiB used by guests{% else %}No telemetry yet{% endif %}</div>
+  </div>
+  <div class="card kpi kpi-accent">
+    <div class="kpi-label">Reclaimed now</div>
+    <div class="kpi-value">{{ host.reclaimed_gib }}<small>GiB</small></div>
+    <div class="kpi-note">{{ host.reclaimed_pct }}% of allocation</div>
+  </div>
+  <div class="card kpi {% if latest.squeezed_vms %}kpi-bad{% else %}kpi-good{% endif %}">
+    <div class="kpi-label">Squeezed VMs now</div>
+    <div class="kpi-value">{% if latest %}{{ latest.squeezed_vms }}{% else %}0{% endif %}</div>
+    <div class="kpi-note"><span class="{{ pressure_class }}">{{ pressure_label }}</span></div>
+  </div>
+</div>
+
+<div class="grid grid-2 section">
+  <div class="card">
+    <div class="card-head"><h3>Controller</h3>{% if policy %}<span class="badge badge-ok">Reclaiming</span>{% else %}<span class="badge badge-warn">Static</span>{% endif %}</div>
+    <dl class="stat-list">
+      <dt>Active policy</dt>
+      <dd>{% if policy %}<a href="{{ policy.get_absolute_url }}">{{ policy.name }}</a>{% else %}None. <a href="{% url 'policies:list' %}">Activate a policy</a> to start reclaiming.{% endif %}</dd>
+      <dt>Risk budget</dt><dd>{% if policy %}{{ policy.risk_budget|floatformat:"-3" }} of intervals may run short{% else %}n/a{% endif %}</dd>
+      <dt>Forecaster</dt><dd>{{ controller_label }}</dd>
+      <dt>Next tick</dt><dd>{{ host.sim_tick }}</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Open alerts</h3><a class="small" href="{% url 'fleet:alert_list' %}?host={{ host.pk }}">All for this host</a></div>
+    <ul class="timeline">
+      {% for alert in alerts %}
+        <li><span class="when">{% if alert.tick is not None %}t{{ alert.tick }}{% endif %}</span>
+          <span>{% if alert.severity == "critical" %}<span class="badge badge-danger">Critical</span>{% else %}<span class="badge badge-warn">{{ alert.get_severity_display }}</span>{% endif %} {{ alert.message }}</span></li>
+      {% empty %}
+        <li><span class="when">ok</span><span class="muted">No open alerts on this host.</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+<section class="section card">
+  <div class="card-head"><h2>Memory</h2>{% if is_twin %}<span class="badge badge-info">Simulated</span>{% endif %}</div>
+  <p class="card-sub">Allocated is what VMs asked for. Committed limits is what the host has promised after reclaim. Used is what guests actually hold.</p>
+  {{ memory_spec|json_script:"host-memory-spec" }}
+  <div class="chart" data-vega-spec="host-memory-spec"></div>
+  <h3 class="mt-2">Squeezed VMs per interval</h3>
+  {{ squeeze_spec|json_script:"host-squeeze-spec" }}
+  <div class="chart chart-short" data-vega-spec="host-squeeze-spec"></div>
+  <p class="legend-note">Empty means no VM ran short of memory in this window.</p>
+</section>
+
+{% if not is_twin %}
+<section class="section card">
+  <div class="card-head"><h2>Install the agent</h2></div>
+  <p class="card-sub">Run these on the host. Set "console_url": "{{ console_url }}" in the config file. The key comes from the agent keys page and is read only from the environment.</p>
+  <pre class="code-block">curl -fsSLo memoryos_agent.py "{{ agent_script_url }}"
+export MEMORYOS_AGENT_KEY="mos_..."
+python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
+  <p class="small muted mb-0">Start with --dry-run: the agent reports and logs what it would change without resizing any balloon.</p>
+</section>
+{% endif %}
+
+<section class="section card">
+  <div class="card-head"><h2>MicroVMs</h2><span class="small muted">{{ vms|length }} VMs</span></div>
+  <div class="table-wrap">
+    <table class="table table-compact">
+      <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">Reclaimed</th><th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>
+      <tbody>
+        {% for vm in vms %}
+          <tr>
+            <td><a href="{{ vm.get_absolute_url }}"><strong>{{ vm.vm_id }}</strong></a></td>
+            <td class="small">{{ vm.workload_label }}</td>
+            <td class="num">{{ vm.allocated_mib }} MiB</td>
+            <td class="num">{{ vm.current_limit_mib }} MiB</td>
+            <td class="num {% if vm.reclaimed %}text-ok{% endif %}">{{ vm.reclaimed }} MiB</td>
+            <td><progress class="meter" value="{{ vm.current_limit_mib }}" max="{{ vm.allocated_mib }}">{{ vm.limit_pct }}%</progress></td>
+            <td>{% if vm.latency_critical %}<span class="badge badge-accent">Latency critical</span>{% endif %}</td>
+            <td class="num">{% if vm.last_squeeze is not None %}<span class="text-warn">t{{ vm.last_squeeze }}</span>{% else %}<span class="faint">never</span>{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="muted">No microVMs yet.{% if not is_twin %} They appear when the agent first reports.{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="card-head"><h2>Recent controller decisions</h2><span class="small muted">Latest 12</span></div>
+  <div class="table-wrap">
+    <table class="table table-compact">
+      <thead><tr><th class="num">Tick</th><th>VM</th><th>Action</th><th class="num">Change</th><th>Reason</th></tr></thead>
+      <tbody>
+        {% for d in decisions %}
+          <tr>
+            <td class="num">{{ d.tick }}</td>
+            <td><a href="{{ d.vm.get_absolute_url }}">{{ d.vm.vm_id }}</a></td>
+            <td>{% include "fleet/partials/action_badge.html" with action=d.action label=d.get_action_display %}</td>
+            <td class="num">{{ d.delta_mib|stringformat:"+d" }} MiB</td>
+            <td class="small">{{ d.reason }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="muted">No decisions yet. Static allocation never moves a limit; activate a policy to see reclaim decisions.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+{% block extra_js %}{% include "partials/vega_scripts.html" %}{% endblock %}

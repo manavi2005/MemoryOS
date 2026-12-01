@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Agent keys · {{ host.name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'fleet:host_list' %}">Hosts</a> / <a href="{{ host.get_absolute_url }}">{{ host.name }}</a> / Agent keys</div>
+<div class="page-header">
+  <div>
+    <h1>Agent keys for {{ host.name }}</h1>
+    <p>Keys let the MemoryOS agent on this host post telemetry. Only a hash is stored, so a key is shown once when issued. Revoke a key to cut an agent off.</p>
+  </div>
+  <div class="page-actions">
+    {% if can_edit %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="issue">
+        <button class="btn btn-primary" type="submit">Issue new key</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if new_key %}
+  <div class="card card-highlight">
+    <div class="card-head"><h2>Your new key</h2><span class="badge badge-warn">Shown once</span></div>
+    <p class="card-sub">Copy it now. It will not be shown again. Put it in the agent's environment, never in a config file.</p>
+    <pre class="code-block">export MEMORYOS_AGENT_KEY="{{ new_key }}"</pre>
+  </div>
+{% endif %}
+
+{% if host.source == "simulated" %}
+  <div class="callout callout-info section">This host is a digital twin, so it does not take agent reports. Keys are useful for real hosts.</div>
+{% endif %}
+
+<section class="section card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Prefix</th><th>Name</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for key in keys %}
+          <tr>
+            <td><code>{{ key.prefix }}…</code></td>
+            <td>{{ key.name }}</td>
+            <td class="small">{{ key.created_at|date:"Y-m-d H:i" }}{% if key.created_by %} by {{ key.created_by.username }}{% endif %}</td>
+            <td class="small muted">{% if key.last_used_at %}{{ key.last_used_at|timesince }} ago{% else %}Never{% endif %}</td>
+            <td>{% if key.revoked %}<span class="badge badge-danger">Revoked</span>{% else %}<span class="badge badge-ok">Active</span>{% endif %}</td>
+            <td class="right">
+              {% if can_edit and not key.revoked %}
+                <form method="post" class="inline-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="revoke">
+                  <input type="hidden" name="key_id" value="{{ key.pk }}">
+                  <button class="btn btn-sm btn-danger" type="submit">Revoke</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="muted">No keys issued for this host yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="card-head"><h2>Install the agent</h2></div>
+  <pre class="code-block">curl -fsSLo memoryos_agent.py "{{ agent_script_url }}"
+export MEMORYOS_AGENT_KEY="mos_..."
+python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
+  <p class="small muted mb-0">The agent posts to {{ console_url }}/api/v1/ingest/ every 10 seconds. See agent/README.md for the config file format.</p>
+</section>
+{% endblock %}
