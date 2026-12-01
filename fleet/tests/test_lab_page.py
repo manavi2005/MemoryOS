@@ -887,6 +887,240 @@ class CertifiedGoLiveTests(LabTestBase):
         self.assertIn("fc-d-managed has recorded no tick since its latest passed certification", " ".join(live["notes"]))
 
 
+# Run E judged alone under the rule written before it: the keys combine_crossover.py --rule ef writes, with Run E
+# given as both runs and --min-phase2-minutes 25. Generated from a synthetic interleaved 8-VM recorder CSV (30-minute
+# Phase 2) and serial logs run through analyze_paired_run.py and then combine_crossover.py, trimmed to what the page reads.
+RUN_E_AMENDMENT = (
+    "Amendment: validity (c) was applied with at least 25 minutes of Phase 2 samples instead of 55, as recorded in "
+    "the protocol before the run went live."
+)
+RUN_E_VALIDITY = {"ratios_computable": True, "a_static_groups_unbroken": True, "b_placebo_within_band": True,
+                  "c_phase2_complete": True, "d_static_progress": True, "valid": True}
+RUN_E_LOW = {"mib": 700.0, "vm": "vm-0002", "vms_without_reading": []}
+RUN_E_KILLS = {"static": {"oom_kills": 0, "killed_steps": 0}, "managed": {"oom_kills": 0, "killed_steps": 0}}
+RUN_E_FACTS = {"run_name": "Run E", "live_minutes": 30.0, "phase2_covered_minutes": 29.833333333333332,
+               "host_min_available_mib_phase2": 4000.0}
+RUN_E_VERDICT = {
+    "verdict": {
+        "verdict": "PARTIAL",
+        "reasons": ["The reduction was 13.0%, below 15%.",
+                    "R_work was 0.8929, below 0.90: the managed guests got through less of their schedule."],
+        "valid": True, "validity": RUN_E_VALIDITY,
+        "R_mem": 0.87, "reduction": 0.13, "R_work": 0.8928571428571429, "P": 1.01,
+    },
+    "rule_name": "ef",
+    "labels": {"E": "Run E (1)", "F": "Run E (2)"},
+    "ratios": {"r_E": 0.87, "r_F": 0.87, "w_E": 0.8928571428571429, "w_F": 0.8928571428571429, "p_E": 1.01,
+               "p_F": 1.01},
+    "alongside": {
+        "steps_ratio": {"E": 0.8928571428571429, "F": 0.8928571428571429, "combined": 0.8928571428571429},
+        "mib_filled_ratio": {"E": 0.7142857142857143, "F": 0.7142857142857143, "combined": 0.7142857142857143},
+        "stall_s_phase2": {"E": {"static": 0.0, "managed": 440.0}, "F": {"static": 0.0, "managed": 440.0}},
+        "lowest_managed_available_mib_phase2": {"E": RUN_E_LOW, "F": RUN_E_LOW},
+        "kills_phase2": {"E": RUN_E_KILLS, "F": RUN_E_KILLS},
+    },
+    "runs": {"E": RUN_E_FACTS, "F": RUN_E_FACTS},
+    "inputs": {"run_e": "docs/validation/firecracker/run-e/results.json",
+               "run_f": "docs/validation/firecracker/run-e/results.json"},
+    "warnings": ["Run E (2)'s groups are not Run E (1)'s swapped (Run E (1): S vm-0001, vm-0003, vm-0005, vm-0007, M "
+                 "vm-0002, vm-0004, vm-0006, vm-0008; Run E (2): S vm-0001, vm-0003, vm-0005, vm-0007, M vm-0002, "
+                 "vm-0004, vm-0006, vm-0008), so a slot effect does not cancel in R."],
+    "amendment": {"min_phase2_minutes": 25.0, "note": RUN_E_AMENDMENT},
+}
+
+# Each verdict the rule can give, with numbers and reasons in the form combine_crossover.py writes them.
+RUN_E_CASES = {
+    "SUCCESS": {
+        "verdict": {"R_mem": 0.786, "reduction": 0.214, "R_work": 0.947, "P": 1.012, "reasons": [
+            "The reduction was 21.4% (at least 15%) and R_work was 0.9470 (at least 0.90); no managed guest had a "
+            "guest OOM kill or a killed step or went below 32 MiB MemAvailable in Phase 2, and the Linux VM stayed at "
+            "or above 256 MiB available in both runs."]},
+        "texts": ("21.4%", "94.7%", "R_work = 0.9470", "1.0120", "700 MiB", "badge-ok"),
+    },
+    "PARTIAL": {
+        "verdict": {},
+        "texts": ("13.0%", "89.3%", "R_work = 0.8929", "1.0100", "700 MiB", "badge-warn"),
+    },
+    "FAILURE": {
+        "verdict": {"R_mem": 0.969, "reduction": 0.031, "R_work": 0.7, "P": 0.985, "reasons": [
+            "The reduction was 3.1%, below 5%.", "R_work was 0.7000, below 0.75.",
+            "Run E (1)'s managed guest vm-0006 went down to 12 MiB MemAvailable in Phase 2, below 32 MiB.",
+            "Run E (2)'s managed guest vm-0006 went down to 12 MiB MemAvailable in Phase 2, below 32 MiB."]},
+        "low": {"mib": 12.0, "vm": "vm-0006", "vms_without_reading": []},
+        "texts": ("3.1%", "70.0%", "R_work = 0.7000", "0.9850", "12 MiB", "badge-danger"),
+    },
+    "INVALID": {
+        "verdict": {"R_mem": 0.82, "reduction": 0.18, "R_work": 0.91, "P": 0.874, "valid": False, "reasons": [
+            "P = sqrt(p_E x p_F) = 0.8740 (p_E = 0.8740, p_F = 0.8740) is outside 0.90 to 1.10: the groups were not "
+            "matched before go-live (validity b)."],
+            "validity": dict(RUN_E_VALIDITY, b_placebo_within_band=False, valid=False)},
+        "texts": ("18.0%", "91.0%", "R_work = 0.9100", "0.8740", "700 MiB", "badge-warn",
+                  "P within 0.90 to 1.10: failed", "INVALID means Run E failed a validity check"),
+    },
+}
+
+RUN_E_SECTION = 'id="run-e-verdict"'
+
+
+def run_e_verdict(name="PARTIAL"):
+    """RUN_E_VERDICT with the verdict, numbers and reasons of RUN_E_CASES[name]."""
+    data = json.loads(json.dumps(RUN_E_VERDICT))
+    case = RUN_E_CASES[name]
+    data["verdict"].update(json.loads(json.dumps(case["verdict"])), verdict=name)
+    if "low" in case:
+        for run in ("E", "F"):
+            data["alongside"]["lowest_managed_available_mib_phase2"][run] = case["low"]
+    return data
+
+
+class RunEVerdictTests(StoredResultsBase):
+    """When Run E is the chosen run, its verdict under the rule written before it, read from run-e-verdict/."""
+
+    def setUp(self):
+        super().setUp()
+        now = timezone.now()
+        lab_pair(self.ws, "c", start=now - timedelta(hours=3))
+        lab_pair(self.ws, "e", start=now - timedelta(minutes=40))  # the newest pair, so it opens by default
+
+    def write_verdict(self, data):
+        folder = self.tmp / "run-e-verdict"
+        folder.mkdir(exist_ok=True)
+        path = folder / "results.json"
+        path.write_text(data if isinstance(data, str) else json.dumps(data))
+        stat = path.stat()  # a new mtime each time, so the cached copy is not reused
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+    def section(self, response):
+        html = unescape(response.content.decode("utf-8"))
+        start = html.index(RUN_E_SECTION)
+        return html, html[start:html.index("</section>", start)]
+
+    def test_card_renders_each_verdict_with_work_and_safety_beside_the_memory_number(self):
+        for name, case in RUN_E_CASES.items():
+            with self.subTest(verdict=name):
+                self.write_verdict(run_e_verdict(name))
+                response = self.client.get(reverse(PAGE))
+                self.assertEqual(response.context["result"]["label"], "Run E")
+                html, section = self.section(response)
+                self.assertIn("data-run-e-card", section)
+                card = section[section.index("data-run-e-card"):]
+                self.assertIn("Verdict under the rule written before Run E, as amended before its go-live", card)
+                self.assertIn(f'<div class="kpi-value">{name}</div>', card)
+                badge, texts = case["texts"][5], case["texts"][:5] + case["texts"][6:]
+                self.assertIn(f'<span class="badge {badge}">{name}</span>', section)
+                for text in texts:
+                    self.assertIn(text, card)
+                self.assertIn("of the static group's schedule progress in Phase 2", card)
+                self.assertIn("Placebo P", card)
+                self.assertIn("Lowest MemAvailable in a managed guest", card)
+                self.assertIn("Kills: MemoryOS group 0 guest OOM kills and 0 killed steps; static group 0 guest OOM "
+                              "kills and 0 killed steps.", card)
+                self.assertIn("Lowest MemAvailable in the Linux VM: 4,000 MiB", card)
+                self.assertIn(RUN_E_AMENDMENT, card)
+                self.assertIn("firecracker-results.md#run-e-results", card)
+                self.assertIn("docs/validation/firecracker/run-e-verdict/results.json", card)
+                self.assertNotIn(chr(0x2014), html)
+
+    def test_memory_reduction_never_appears_without_r_work_in_the_same_card(self):
+        for name, case in RUN_E_CASES.items():
+            with self.subTest(verdict=name):
+                self.write_verdict(run_e_verdict(name))
+                html, section = self.section(self.client.get(reverse(PAGE)))
+                card = section[section.index("data-run-e-card"):]
+                reduction, work = case["texts"][0], case["texts"][1]
+                # Every place the page gives the reduction is inside this card, next to R_work.
+                self.assertEqual(html.count(reduction), card.count(reduction), reduction)
+                self.assertIn(work, card)
+                self.assertIn(case["texts"][2], card)
+        # When R_work could not be computed (no serial logs), the memory number is not shown at all.
+        data = run_e_verdict("INVALID")
+        data["verdict"].update(R_work=None, reasons=["w_E and w_F cannot be computed (a Phase 2 group mean is "
+                                                     "missing or not positive, or a group's schedule progress is "
+                                                     "missing or the static group's is 0), so there is no combined "
+                                                     "ratio."])
+        self.write_verdict(data)
+        response = self.client.get(reverse(PAGE))
+        html, section = self.section(response)
+        self.assertFalse(response.context["run_e"]["reduction_shown"])
+        self.assertNotIn("18.0%", html)
+        self.assertIn("not shown here", section)
+        self.assertIn("this page does not show the memory figure without the work figure", section)
+        self.assertIn("R_work could not be computed.", section)
+
+    def test_missing_or_unreadable_file_says_not_available_yet(self):
+        response = self.client.get(reverse(PAGE))
+        self.assertFalse(response.context["run_e"]["available"])
+        html, section = self.section(response)
+        self.assertIn("The Run E verdict is not available yet.", section)
+        self.assertIn("firecracker-results.md#run-e-results", section)
+        self.assertNotIn("data-run-e-card", html)
+        self.assertNotIn("as amended before its go-live", html)
+        self.write_verdict("{not json")
+        html, section = self.section(self.client.get(reverse(PAGE)))
+        self.assertIn("The Run E verdict is not available yet.", section)
+        self.assertIn("run-e-verdict/results.json could not be read as JSON", section)
+        # A --rule cd output in that folder is not the verdict under the rule written before Run E.
+        self.write_verdict(dict(run_e_verdict("SUCCESS"), rule_name="cd"))
+        html, section = self.section(self.client.get(reverse(PAGE)))
+        self.assertIn("does not hold a verdict under the rule written before Run E", section)
+        self.assertNotIn("21.4%", html)
+
+    def test_amendment_is_shown_and_its_absence_is_said(self):
+        self.write_verdict(run_e_verdict())
+        _, section = self.section(self.client.get(reverse(PAGE)))
+        amendment = section[section.index("data-run-e-amendment"):]
+        self.assertIn(RUN_E_AMENDMENT, amendment)
+        self.assertIn("Run F was cancelled, so Run E is judged alone by the same rule", amendment)
+        self.assertIn("a 30-minute Phase 2", amendment)
+        data = run_e_verdict()
+        del data["amendment"]
+        self.write_verdict(data)
+        _, section = self.section(self.client.get(reverse(PAGE)))
+        self.assertIn("results.json records no amendment.", section)
+        self.assertNotIn(RUN_E_AMENDMENT, section)
+
+    def test_reasons_given_twice_for_run_e_are_listed_once(self):
+        self.write_verdict(run_e_verdict("FAILURE"))
+        response = self.client.get(reverse(PAGE))
+        reasons = response.context["run_e"]["reasons"]
+        self.assertEqual(reasons, [
+            "The reduction was 3.1%, below 5%.", "R_work was 0.7000, below 0.75.",
+            "Run E's managed guest vm-0006 went down to 12 MiB MemAvailable in Phase 2, below 32 MiB.",
+        ])
+        _, section = self.section(response)
+        self.assertNotIn("Run E (1)", section)  # the stored warning about the unswapped groups is not repeated
+        self.assertIn("(vm-0006)", section)
+
+    def test_only_shown_when_run_e_is_the_chosen_run(self):
+        self.write_verdict(run_e_verdict("SUCCESS"))
+        response = self.client.get(reverse(PAGE), {"static": "fc-c-static", "managed": "fc-c-managed"})
+        self.assertIsNone(response.context["run_e"])
+        self.assertNotContains(response, RUN_E_SECTION)
+        self.assertNotContains(response, "21.4%")
+
+    def test_run_e_own_result_points_to_the_verdict_and_shows_its_work(self):
+        self.write_verdict(run_e_verdict())
+        own = {
+            "verdict": {"verdict": "SUCCESS", "reasons": ["The reduction was 16.0% (at least 15%), and the managed "
+                                                          "group had no guest OOM kill and no killed step in Phase 2."],
+                        "reduction": 0.16, "phase1_ratio": 1.01},
+            "inputs": {"live_start_utc": "2026-12-01T13:55:18Z", "live_minutes": 30, "run_name": "Run E"},
+            "groups": {
+                "S": {"phase1": {"oom_kills": 0, "killed_steps": 0},
+                      "phase2": {"oom_kills": 0, "killed_steps": 0, "work": {"schedule_progress_s": 6720.0}}},
+                "M": {"phase1": {"oom_kills": 0, "killed_steps": 0},
+                      "phase2": {"oom_kills": 0, "killed_steps": 0, "work": {"schedule_progress_s": 6000.0}}},
+            },
+        }
+        self.write_results("e", own)
+        response = self.client.get(reverse(PAGE))
+        self.assertContains(response, "The verdict above is Run E's Run C style check, reported alongside.")
+        self.assertContains(response, '<a href="#run-e-verdict">Run E verdict</a>')
+        self.assertIn("89.3% of the static group's schedule progress (6,000 s against 6,720 s)",
+                      unescape(response.content.decode("utf-8")))
+        self.assertIn("firecracker-results.md#run-e-results", response.context["result"]["writeup_url"])
+
+
 class CopyTests(LabTestBase):
     def test_no_em_dash_in_page_copy(self):
         response = self.client.get(reverse(PAGE))
