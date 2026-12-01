@@ -3,7 +3,10 @@
 #
 # setup_firecracker.sh copies this file into the guest root file system as
 # /usr/local/bin/memoryos-workload and adds a systemd service that starts it at boot.
-# Nothing else in the guest needs to change, and the guest needs no network.
+# Nothing else in the guest needs to change, and the guest needs no network. Because
+# the file is copied into the image, an edit here reaches the guests only after
+# setup_firecracker.sh has run again (it rebuilds the image every time) and the
+# microVMs have been started again with launch_microvms.sh up.
 #
 # The guest kernel command line picks the profile and the seed. launch_microvms.sh
 # sets them for each microVM:
@@ -20,17 +23,47 @@
 # system ships python3 3.12). Without python3 it falls back to `head | tail`, which
 # keeps the whole input in memory.
 #
+# Timing. Steps follow a planned clock that counts seconds from the moment the
+# workload started. The first step is planned to start at 0, and each step is planned
+# to start when the one before it is planned to end. A step that would start early
+# waits for its planned start; a step that is due or overdue starts at once. A step
+# that uses memory fills its buffer and then holds it until its planned end, not for
+# a fixed time after the fill, and frees it at once if the fill finished after the
+# planned end. An idle step sleeps until its planned end. So a slow fill does not push
+# every later step back, and the same seed gives the same demand over time as long as
+# the fills keep up. If fills are slower than the steps, the guest falls behind plan
+# until an idle step lets it catch up; late_s in the log shows by how much.
+# Before this, each step held its memory for its full length after the fill. In the
+# 1 December 2026 runs the fills took 0.28 to 0.82 s per MiB in the nested guests, and
+# one 118 s step took 819 s, so the two runs drifted apart in time.
+# Two parts are not anchored and behave as before: the base holder keeps its memory
+# until the VM stops, and the leaky profile grows on its own timer (python sleeps
+# between growth steps), so a slow fill delays the rest of its cycle.
+#
 # Every step is logged to stdout; the systemd unit sends stdout to the serial console,
-# which launch_microvms.sh saves as /srv/fc-lab/run/<vm>/serial.log:
-#     memoryos-workload vm=vm-0001 t=125 profile=web step=spike mib=180 secs=30 base_mib=410 result=ok
+# which launch_microvms.sh saves as /srv/fc-lab/run/<vm>/serial.log. The format (these
+# numbers are made up):
+#     memoryos-workload vm=vm-0001 t=35 profile=web start seed=11 total_mib=985 plan=0 start_uptime_s=34.87
+#     memoryos-workload vm=vm-0001 t=124 profile=web step=spike mib=180 secs=30 base_mib=410 result=ok planned_start=60 fill_s=21.40 late_s=0.03
 #     memoryos-meminfo vm=vm-0001 t=130 total_mib=985 available_mib=512 free_mib=430
-# result=killed means the step's process was killed with SIGKILL, which inside the
-# guest is almost always the kernel OOM killer.
+# t is the guest's uptime in whole seconds when the line was written; a step's line is
+# written when the step ends. start_uptime_s is the guest uptime the planned clock
+# counts from. planned_start is the step's planned start in seconds on that clock.
+# fill_s is the time from the step's start until its buffer was full, python3's
+# start-up included (0.00 for an idle step, - if the process died before the buffer
+# was full). late_s is how late the step started against plan: 0.00 if it was early
+# and waited; a few hundredths of a second are normal overhead between steps.
+# Logs written before this change, including the 1 December 2026 runs, end with the
+# result= field and have no start_uptime_s.
+# result=killed means the step's process was killed with SIGKILL (exit status 137),
+# which inside the guest is almost always the kernel OOM killer. result=failed-N means
+# it exited with status N.
 #
 # Preview a schedule without allocating anything (any Linux or macOS with bash):
 #     MEMORYOS_PROFILE=batch MEMORYOS_SEED=12 MEMORYOS_TOTAL_MIB=990 bash guest_workload.sh --plan 20
-# The same seed gives the same schedule with the same bash version. bash versions use
-# different random generators, so a preview on macOS (bash 3.2) differs from the guest (bash 5.2).
+# The preview prints the planned clock as t. The same seed gives the same schedule with
+# the same bash version. bash versions use different random generators, so a preview on
+# macOS (bash 3.2) differs from the guest (bash 5.2).
 
 set -euo pipefail
 
@@ -121,7 +154,10 @@ RANDOM=$SEED
 R=0
 M=0
 T=0
-PLAN_T=0
+P=0          # the planned clock: seconds since the workload started, by the schedule
+U=0
+CS=0
+START_CS=0   # the guest's uptime when the workload started, in hundredths of a second
 STEPS_DONE=0
 BASE_PID=""
 BASE_MIB=0
@@ -135,10 +171,10 @@ pct() { # PERCENT: M = that share of the guest's memory, in MiB
   M=$((TOTAL_MIB * $1 / 100))
 }
 
-now() { # T = seconds since guest boot (or since the start of a --plan preview)
+now() { # T = seconds since guest boot (or the planned clock in a --plan preview)
   local up
   if [ "$PLAN" = 1 ]; then
-    T=$PLAN_T
+    T=$P
   else
     read -r up _ </proc/uptime
     T=${up%.*}
@@ -150,28 +186,71 @@ log() {
   printf 'memoryos-workload vm=%s t=%s profile=%s %s\n' "$VM" "$T" "$PROFILE" "$*"
 }
 
-plan_advance() { # SECONDS: move the preview clock and stop after PLAN_STEPS steps
-  PLAN_T=$((PLAN_T + $1))
+plan_advance() { # SECONDS: move the planned clock and stop after PLAN_STEPS steps
+  P=$((P + $1))
   STEPS_DONE=$((STEPS_DONE + 1))
   if [ "$STEPS_DONE" -ge "$PLAN_STEPS" ]; then
     exit 0
   fi
 }
 
-# Hold MIB of memory for SECONDS in a child process, then free it.
-# Exit status 137 means the child was killed with SIGKILL (the guest's OOM killer).
-run_hold() {
-  local mib=$1 secs=$2
+# Times for the planned clock are kept in hundredths of a second, because bash only
+# does whole-number arithmetic and Linux prints /proc/uptime with two decimals.
+to_cs() { # SECONDS (for example 123.45): CS = the same time in hundredths of a second
+  local whole=${1%%.*} frac=00
+  case $1 in *.*) frac=${1#*.}00 ;; esac
+  CS=$((10#$whole * 100 + 10#${frac:0:2}))
+}
+
+uptime_cs() { # U = the guest's uptime, in hundredths of a second
+  local up
+  read -r up _ </proc/uptime
+  to_cs "$up"
+  U=$CS
+}
+
+fmt_s() { # HUNDREDTHS: print them as seconds with two decimals (12345 -> 123.45)
+  printf '%d.%02d' $(($1 / 100)) $(($1 % 100))
+}
+
+sleep_until() { # HUNDREDTHS: sleep until the guest's uptime reaches it (at once if it has)
+  while uptime_cs && [ "$U" -lt "$1" ]; do
+    sleep "$(fmt_s $(($1 - U)))" || return $?
+  done
+}
+
+# Fill MIB of memory in a child process, hold it until the guest's uptime reaches
+# DEADLINE (hundredths of a second), then free it. If the fill finishes after the
+# deadline, the memory is freed at once. Prints the guest's uptime, in seconds, at the
+# moment the buffer was full. Exit status 137 means the child was killed with SIGKILL
+# (the guest's OOM killer).
+hold_until() {
+  local mib=$1 deadline=$2 up
   if command -v python3 >/dev/null 2>&1; then
     python3 -c '
 import sys, time
-size = int(sys.argv[1]) << 20
-block = b"\x01" * size   # filling the buffer writes every page, so the memory is in use
-time.sleep(float(sys.argv[2]))
-' "$mib" "$secs"
+def uptime():
+    with open("/proc/uptime") as f:
+        return float(f.read().split()[0])
+block = b"\x01" * (int(sys.argv[1]) << 20)   # filling the buffer writes every page, so the memory is in use
+now = uptime()
+print("%.2f" % now, flush=True)
+deadline = float(sys.argv[2])
+while now < deadline:
+    time.sleep(deadline - now)
+    now = uptime()
+' "$mib" "$(fmt_s "$deadline")"
   else
     # tail keeps its last line in memory; input without newlines is one long line.
-    { head -c "$((mib * 1048576))" /dev/zero; sleep "$secs"; } | tail -n 1 >/dev/null
+    # The left side's stdout goes to tail, so the fill time leaves through fd 3.
+    {
+      {
+        head -c "$((mib * 1048576))" /dev/zero || exit $?
+        read -r up _ </proc/uptime
+        printf '%s\n' "$up" >&3
+        sleep_until "$deadline"
+      } | tail -n 1 >/dev/null
+    } 3>&1
   fi
 }
 
@@ -190,6 +269,7 @@ stop_pid() {
 
 # Keep MIB of long-lived memory in use, like a service's resident set. A small
 # supervisor restarts the holder if the OOM killer takes it, and logs that.
+# The base is not on the planned clock: it holds its memory until the VM stops.
 set_base() {
   local mib=$1
   if [ "$PLAN" = 1 ]; then
@@ -205,7 +285,8 @@ set_base() {
     (
       while :; do
         rc=0
-        run_hold "$mib" "$FOREVER_S" || rc=$?
+        uptime_cs
+        hold_until "$mib" $((U + FOREVER_S * 100)) >/dev/null || rc=$?
         log "step=base mib=$mib result=killed rc=$rc restarting_in=5s"
         sleep 5
       done
@@ -215,29 +296,49 @@ set_base() {
   fi
 }
 
-# One step: use MIB more memory (on top of the base) for SECONDS, then free it.
+# One step: use MIB more memory (on top of the base), then free it. The step is planned
+# from P to P + SECONDS on the planned clock (see Timing at the top of this file).
 step() {
-  local label=$1 mib=$2 secs=$3 rc=0 result
+  local label=$1 mib=$2 secs=$3 rc=0 result planned_start planned_end began filled
+  local late=0 fill_s=0.00
   if [ "$PLAN" = 1 ]; then
     log "step=$label mib=$mib secs=$secs base_mib=$BASE_MIB plan"
     plan_advance "$secs"
     return 0
   fi
-  if [ "$mib" -gt 0 ]; then
-    run_hold "$mib" "$secs" || rc=$?
+  planned_start=$((START_CS + P * 100))
+  planned_end=$((planned_start + secs * 100))
+  uptime_cs
+  if [ "$U" -lt "$planned_start" ]; then
+    sleep_until "$planned_start" || true # ahead of plan: wait for the planned start
   else
-    sleep "$secs" || rc=$?
+    late=$((U - planned_start)) # due or behind plan: start at once
+  fi
+  uptime_cs
+  began=$U
+  if [ "$mib" -gt 0 ]; then
+    filled=$(hold_until "$mib" "$planned_end") || rc=$?
+    if [[ "$filled" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+      to_cs "$filled"
+      fill_s=$(fmt_s $((CS > began ? CS - began : 0)))
+    else
+      fill_s=-
+    fi
+  else
+    sleep_until "$planned_end" || rc=$?
   fi
   case $rc in
     0) result=ok ;;
     137) result=killed ;;
     *) result=failed-$rc ;;
   esac
-  log "step=$label mib=$mib secs=$secs base_mib=$BASE_MIB result=$result"
+  log "step=$label mib=$mib secs=$secs base_mib=$BASE_MIB result=$result planned_start=$P fill_s=$fill_s late_s=$(fmt_s "$late")"
+  P=$((P + secs))
 }
 
 # A slow leak: hold START MiB, add STEP MiB every EVERY seconds up to CAP MiB, then
-# exit, the way a leaking service is restarted.
+# exit, the way a leaking service is restarted. Not on the planned clock: python sleeps
+# EVERY seconds between fills, so a slow fill stretches the cycle.
 leak_cycle() {
   local start=$1 step_mib=$2 every=$3 cap=$4 rc=0 result secs
   secs=$(((cap - start) / step_mib * every + every))
@@ -375,9 +476,15 @@ profile_leaky() { # grows 1% every 30 s from 20% to 75%, then "restarts"
 trap cleanup EXIT
 trap 'exit 0' TERM INT
 
-log "start seed=$SEED total_mib=$TOTAL_MIB plan=$PLAN"
-if [ "$PLAN" = 0 ] && [ -r /proc/meminfo ]; then
-  report_meminfo &
-  BG_PIDS+=($!)
+if [ "$PLAN" = 1 ]; then
+  log "start seed=$SEED total_mib=$TOTAL_MIB plan=$PLAN"
+else
+  uptime_cs
+  START_CS=$U # the planned clock counts from here
+  log "start seed=$SEED total_mib=$TOTAL_MIB plan=$PLAN start_uptime_s=$(fmt_s "$START_CS")"
+  if [ -r /proc/meminfo ]; then
+    report_meminfo &
+    BG_PIDS+=($!)
+  fi
 fi
 "profile_$PROFILE"
