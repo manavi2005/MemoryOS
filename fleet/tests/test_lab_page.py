@@ -8,6 +8,8 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
+from django.urls import NoReverseMatch
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
@@ -676,3 +678,17 @@ class CopyTests(LabTestBase):
     def test_no_em_dash_in_page_copy(self):
         response = self.client.get(reverse(PAGE))
         self.assertNotIn(chr(0x2014), response.content.decode("utf-8"))  # no em dash
+
+
+class RunChartRouteTests(TestCase):
+    def setUp(self):
+        user = get_user_model().objects.create_user(username="chart-viewer", password="not-used-chart-1")
+        self.client.force_login(user)
+
+    def test_a_run_without_a_chart_is_a_404(self):
+        self.assertEqual(self.client.get(reverse("fleet:lab:run_chart", args=["z"])).status_code, 404)
+
+    def test_only_single_letter_runs_route(self):
+        with self.assertRaises(NoReverseMatch):
+            reverse("fleet:lab:run_chart", args=["cd"])
+

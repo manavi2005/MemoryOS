@@ -951,7 +951,7 @@ def run_results_context(letter):
     chart_url = None
     if (run_dir(letter) / "paired-run.png").is_file():
         # Only Run C's chart has a route here; another run's chart is linked in the repository.
-        chart_url = reverse("fleet:lab:run_c_chart") if letter == "c" else doc_url(doc_path + "paired-run.png")
+        chart_url = reverse("fleet:lab:run_chart", args=[letter])
     summary_url = doc_url(doc_path + "summary.md") if (run_dir(letter) / "summary.md").is_file() else None
     return dict(
         base,
@@ -975,14 +975,21 @@ def run_results_context(letter):
     )
 
 
-def run_c_chart(request):
-    """GET /fleet/lab/run-c/paired-run.png: the Run C chart, the only file this view serves."""
-    path = run_dir("c") / "paired-run.png"
+def run_chart(request, letter):
+    """GET /fleet/lab/run-<letter>/paired-run.png: a lettered run's chart, the only file name this view serves."""
+    if len(letter) != 1 or not ("a" <= letter <= "z"):
+        raise Http404("No such run.")
+    path = run_dir(letter) / "paired-run.png"
     if not path.is_file():
-        raise Http404("There is no Run C chart yet.")
+        raise Http404(f"There is no Run {letter.upper()} chart yet.")
     response = FileResponse(path.open("rb"), content_type="image/png")
     response["Cache-Control"] = "private, max-age=60"
     return response
+
+
+def run_c_chart(request):
+    """GET /fleet/lab/run-c/paired-run.png: kept for existing links; same as run_chart(request, "c")."""
+    return run_chart(request, "c")
 
 
 # ---------------------------------------------------------------------------
