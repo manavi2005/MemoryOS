@@ -1,0 +1,1117 @@
+{
+ "orig/static": {
+  "replay": [
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.3094600196678156
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.006024096385542169,
+    "miss_rate_ci95": [
+     0.0023450357311230645,
+     0.01538611488902399
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.3052180123869621
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.006024096385542169,
+    "miss_rate_ci95": [
+     0.0023450357311230645,
+     0.01538611488902399
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.2994669130501685
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.007530120481927711,
+    "miss_rate_ci95": [
+     0.0032205344938860576,
+     0.017505338228028838
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.29371078552427143
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.02108433734939759,
+    "miss_rate_ci95": [
+     0.012600206190892277,
+     0.035078165446933214
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.27049582554783663
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.022590361445783132,
+    "miss_rate_ci95": [
+     0.013736904764506461,
+     0.036936188975086874
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.26509118756279826
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.03765060240963856,
+    "miss_rate_ci95": [
+     0.025630404379090373,
+     0.05498991037818141
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.24388558117673861
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.043674698795180725,
+    "miss_rate_ci95": [
+     0.03057872015004131,
+     0.06202048301430186
+    ],
+    "raw_point_miss_rate": 0.13403614457831325,
+    "mean_reserved_share": 0.24237010438305395
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.31403622404844295
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.006024096385542169,
+    "miss_rate_ci95": [
+     0.0023450357311230645,
+     0.01538611488902399
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.30979421676758945
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.007530120481927711,
+    "miss_rate_ci95": [
+     0.0032205344938860576,
+     0.017505338228028838
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.3040431174307958
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.007530120481927711,
+    "miss_rate_ci95": [
+     0.0032205344938860576,
+     0.017505338228028838
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.29905264201268733
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.015060240963855422,
+    "miss_rate_ci95": [
+     0.008200539919190623,
+     0.02749894331156349
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.27834642174884655
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.01957831325301205,
+    "miss_rate_ci95": [
+     0.011476665506726455,
+     0.03320698402933119
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.27249181504709724
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.03162650602409638,
+    "miss_rate_ci95": [
+     0.020777113630262946,
+     0.047864312719937456
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.2557919054570358
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.0391566265060241,
+    "miss_rate_ci95": [
+     0.026859381272426555,
+     0.05675565558661308
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.25289950830209534
+   }
+  ],
+  "raw_misses_by_workload": {
+   "web": 5,
+   "etl": 8,
+   "model": 4,
+   "build": 49,
+   "sandbox": 14,
+   "parked": 0,
+   "leaky": 7,
+   "reader": 2
+  },
+  "checks_per_workload": 83
+ },
+ "aa/static": {
+  "replay": [
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.3266265317921379
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.3214603742445599
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.3109337468656672
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.004518072289156626,
+    "miss_rate_ci95": [
+     0.001537688986391129,
+     0.013198739531988078
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.3037312000248438
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.018072289156626505,
+    "miss_rate_ci95": [
+     0.010367691072191789,
+     0.03132123636209801
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.2734809320110141
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.02108433734939759,
+    "miss_rate_ci95": [
+     0.012600206190892277,
+     0.035078165446933214
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.2667457345706882
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.04066265060240964,
+    "miss_rate_ci95": [
+     0.028093945341007606,
+     0.058515813619799864
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.24409974365941653
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.043674698795180725,
+    "miss_rate_ci95": [
+     0.03057872015004131,
+     0.06202048301430186
+    ],
+    "raw_point_miss_rate": 0.1355421686746988,
+    "mean_reserved_share": 0.24279609663380664
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.33152455485870824
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.3263583973111304
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.004518072289156626,
+    "miss_rate_ci95": [
+     0.001537688986391129,
+     0.013198739531988078
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.3158317699322377
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.004518072289156626,
+    "miss_rate_ci95": [
+     0.001537688986391129,
+     0.013198739531988078
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.3096625081098616
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.012048192771084338,
+    "miss_rate_ci95": [
+     0.006117305393886184,
+     0.023592733633332242
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.2823602625792964
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.016566265060240965,
+    "miss_rate_ci95": [
+     0.009274967792224663,
+     0.0294192375402973
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.27446529730151864
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.03162650602409638,
+    "miss_rate_ci95": [
+     0.020777113630262946,
+     0.047864312719937456
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.256173834883218
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.04216867469879518,
+    "miss_rate_ci95": [
+     0.029333811816483146,
+     0.06027066924609216
+    ],
+    "raw_point_miss_rate": 0.22289156626506024,
+    "mean_reserved_share": 0.2535838304378124
+   }
+  ],
+  "raw_misses_by_workload": {
+   "web": 5,
+   "etl": 10,
+   "model": 4,
+   "build": 48,
+   "sandbox": 14,
+   "parked": 0,
+   "leaky": 7,
+   "reader": 2
+  },
+  "checks_per_workload": 83
+ },
+ "aa/static#2": {
+  "replay": [
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.33582042283673114
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.33058177664295957
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.0030120481927710845,
+    "miss_rate_ci95": [
+     0.0008263839499008246,
+     0.010915322466710538
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.31966244273292493
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.004518072289156626,
+    "miss_rate_ci95": [
+     0.001537688986391129,
+     0.013198739531988078
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.31239134610800295
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.01957831325301205,
+    "miss_rate_ci95": [
+     0.011476665506726455,
+     0.03320698402933119
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.2775639009448563
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.025602409638554216,
+    "miss_rate_ci95": [
+     0.016045181941397063,
+     0.040617356001731955
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.27014900835273215
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.045180722891566265,
+    "miss_rate_ci95": [
+     0.03182843121381172,
+     0.06376549405229928
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.2457801630663133
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.04819277108433735,
+    "miss_rate_ci95": [
+     0.0343413980864262,
+     0.0672419713832205
+    ],
+    "raw_point_miss_rate": 0.14006024096385541,
+    "mean_reserved_share": 0.24454418648121834
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.006024096385542169,
+    "miss_rate_ci95": [
+     0.0023450357311230645,
+     0.01538611488902399
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.3359945754036909
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.006024096385542169,
+    "miss_rate_ci95": [
+     0.0023450357311230645,
+     0.01538611488902399
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.3322919730392157
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.007530120481927711,
+    "miss_rate_ci95": [
+     0.0032205344938860576,
+     0.017505338228028838
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.319808913638985
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.007530120481927711,
+    "miss_rate_ci95": [
+     0.0032205344938860576,
+     0.017505338228028838
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.3171915459198385
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.018072289156626505,
+    "miss_rate_ci95": [
+     0.010367691072191789,
+     0.03132123636209801
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.28840138858852365
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.022590361445783132,
+    "miss_rate_ci95": [
+     0.013736904764506461,
+     0.036936188975086874
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.2855161926903114
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 664,
+    "miss_rate": 0.03463855421686747,
+    "miss_rate_ci95": [
+     0.023190492614791315,
+     0.051440377938944785
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.2594770716190889
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 664,
+    "miss_rate": 0.043674698795180725,
+    "miss_rate_ci95": [
+     0.03057872015004131,
+     0.06202048301430186
+    ],
+    "raw_point_miss_rate": 0.2213855421686747,
+    "mean_reserved_share": 0.25715421202181854
+   }
+  ],
+  "raw_misses_by_workload": {
+   "web": 5,
+   "etl": 12,
+   "model": 4,
+   "build": 49,
+   "sandbox": 14,
+   "parked": 0,
+   "leaky": 7,
+   "reader": 2
+  },
+  "checks_per_workload": 83
+ },
+ "static100/static": {
+  "replay": [
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.013513513513513514,
+    "miss_rate_ci95": [
+     0.005267269415773624,
+     0.034225582810201695
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.31357440899594663
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.013513513513513514,
+    "miss_rate_ci95": [
+     0.005267269415773624,
+     0.034225582810201695
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.3083371457309653
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.013513513513513514,
+    "miss_rate_ci95": [
+     0.005267269415773624,
+     0.034225582810201695
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.28477150090836817
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.013513513513513514,
+    "miss_rate_ci95": [
+     0.005267269415773624,
+     0.034225582810201695
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.2816731823887326
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.016891891891891893,
+    "miss_rate_ci95": [
+     0.007236132272172943,
+     0.038926908480010874
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.2610083067914737
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.02364864864864865,
+    "miss_rate_ci95": [
+     0.011501479436913192,
+     0.04800193836768764
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.25795437056217074
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.0472972972972973,
+    "miss_rate_ci95": [
+     0.028379817504722953,
+     0.07781491998333742
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.24077762011665227
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.04391891891891892,
+    "miss_rate_ci95": [
+     0.025843131255298954,
+     0.07368141770655291
+    ],
+    "raw_point_miss_rate": 0.19932432432432431,
+    "mean_reserved_share": 0.24114748659727014
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.013513513513513514,
+    "miss_rate_ci95": [
+     0.005267269415773624,
+     0.034225582810201695
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.32257321518350934
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.013513513513513514,
+    "miss_rate_ci95": [
+     0.005267269415773624,
+     0.034225582810201695
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.31676265685227084
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.02027027027027027,
+    "miss_rate_ci95": [
+     0.00932223086977977,
+     0.043510998408612556
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.2883865164655606
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.02027027027027027,
+    "miss_rate_ci95": [
+     0.00932223086977977,
+     0.043510998408612556
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.2912622941804927
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.02364864864864865,
+    "miss_rate_ci95": [
+     0.011501479436913192,
+     0.04800193836768764
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.27048704397624435
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.02364864864864865,
+    "miss_rate_ci95": [
+     0.011501479436913192,
+     0.04800193836768764
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.2712724214953076
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 296,
+    "miss_rate": 0.02364864864864865,
+    "miss_rate_ci95": [
+     0.011501479436913192,
+     0.04800193836768764
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.25795267526080945
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 296,
+    "miss_rate": 0.02364864864864865,
+    "miss_rate_ci95": [
+     0.011501479436913192,
+     0.04800193836768764
+    ],
+    "raw_point_miss_rate": 0.31756756756756754,
+    "mean_reserved_share": 0.2538836812101978
+   }
+  ],
+  "raw_misses_by_workload": {
+   "web": 5,
+   "etl": 9,
+   "model": 4,
+   "build": 23,
+   "sandbox": 9,
+   "parked": 0,
+   "leaky": 7,
+   "reader": 2
+  },
+  "checks_per_workload": 37
+ },
+ "seed200/static": {
+  "replay": [
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.012096774193548387,
+    "miss_rate_ci95": [
+     0.005555455063170303,
+     0.026137785355394294
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.30450381178609426
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.012096774193548387,
+    "miss_rate_ci95": [
+     0.005555455063170303,
+     0.026137785355394294
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.3032890149628786
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.016129032258064516,
+    "miss_rate_ci95": [
+     0.008194890184644782,
+     0.031500885437072176
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.2782300071782202
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.016129032258064516,
+    "miss_rate_ci95": [
+     0.008194890184644782,
+     0.031500885437072176
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.27540652577795666
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.028225806451612902,
+    "miss_rate_ci95": [
+     0.01688649229118504,
+     0.046816888939989004
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.2551255010052488
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.03024193548387097,
+    "miss_rate_ci95": [
+     0.01841100667995016,
+     0.04929364215280006
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.25589681758615707
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.05040322580645161,
+    "miss_rate_ci95": [
+     0.0343703175047554,
+     0.07334700734375661
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.23843033153898413
+   },
+   {
+    "model": "trained model",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.05040322580645161,
+    "miss_rate_ci95": [
+     0.0343703175047554,
+     0.07334700734375661
+    ],
+    "raw_point_miss_rate": 0.125,
+    "mean_reserved_share": 0.2379182412812335
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.010080645161290322,
+    "miss_rate_ci95": [
+     0.004313256347957258,
+     0.023378716469031162
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.30902939740349267
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.01,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.010080645161290322,
+    "miss_rate_ci95": [
+     0.004313256347957258,
+     0.023378716469031162
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.3087910391614328
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.010080645161290322,
+    "miss_rate_ci95": [
+     0.004313256347957258,
+     0.023378716469031162
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.28214768353630515
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.02,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.014112903225806451,
+    "miss_rate_ci95": [
+     0.006852654556048611,
+     0.028841853464092175
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.2819196035347733
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.018145161290322582,
+    "miss_rate_ci95": [
+     0.009574912133133398,
+     0.03412213109015974
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.2627040489047181
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.05,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.018145161290322582,
+    "miss_rate_ci95": [
+     0.009574912133133398,
+     0.03412213109015974
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.25901722627527574
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": false,
+    "checks": 496,
+    "miss_rate": 0.04233870967741935,
+    "miss_rate_ci95": [
+     0.0278562639769658,
+     0.06385599046524149
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.24237919227749694
+   },
+   {
+    "model": "rolling max",
+    "risk_budget": 0.1,
+    "adaptive": true,
+    "checks": 496,
+    "miss_rate": 0.04233870967741935,
+    "miss_rate_ci95": [
+     0.0278562639769658,
+     0.06385599046524149
+    ],
+    "raw_point_miss_rate": 0.2560483870967742,
+    "mean_reserved_share": 0.23963416604434745
+   }
+  ],
+  "raw_misses_by_workload": {
+   "web": 5,
+   "etl": 8,
+   "model": 6,
+   "build": 26,
+   "sandbox": 8,
+   "parked": 0,
+   "leaky": 7,
+   "reader": 2
+  },
+  "checks_per_workload": 62
+ }
+}

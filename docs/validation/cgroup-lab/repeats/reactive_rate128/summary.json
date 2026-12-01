@@ -1,0 +1,87 @@
+{
+  "meta": {
+    "image": "research-flink-py:latest",
+    "tick_seconds": 2.0,
+    "duration_seconds": 300.0,
+    "workloads": [
+      {
+        "name": "web",
+        "kind": "web",
+        "family": "web",
+        "seed": 11,
+        "memory_max_mib": 768
+      },
+      {
+        "name": "etl",
+        "kind": "batch_etl",
+        "family": "batch",
+        "seed": 12,
+        "memory_max_mib": 1024
+      },
+      {
+        "name": "model",
+        "kind": "ml_inference",
+        "family": "ml_inference",
+        "seed": 13,
+        "memory_max_mib": 768
+      },
+      {
+        "name": "build",
+        "kind": "ci_build",
+        "family": "ci_build",
+        "seed": 14,
+        "memory_max_mib": 1024
+      },
+      {
+        "name": "sandbox",
+        "kind": "agent_sandbox",
+        "family": "agent_sandbox",
+        "seed": 15,
+        "memory_max_mib": 1024
+      },
+      {
+        "name": "parked",
+        "kind": "idle",
+        "family": "idle",
+        "seed": 16,
+        "memory_max_mib": 384
+      },
+      {
+        "name": "leaky",
+        "kind": "leaky",
+        "family": "leaky",
+        "seed": 17,
+        "memory_max_mib": 768
+      },
+      {
+        "name": "reader",
+        "kind": "cache_reader",
+        "family": "web",
+        "seed": 18,
+        "memory_max_mib": 768
+      }
+    ],
+    "forecaster": "trained quantile model (never trained on this data)",
+    "squeeze_stall_fraction": 0.02,
+    "emergency_stall_fraction": 0.3,
+    "seed_offset": 0
+  },
+  "controllers": [
+    {
+      "controller": "reactive_balloon",
+      "strategy": "reactive_balloon",
+      "seed_offset": 0,
+      "inflate_rate_mib": 128.0,
+      "seconds_per_tick": 2.0408361597933578,
+      "ticks": 97,
+      "mean_reclaimed_mib": 3751.3505154639174,
+      "mean_used_mib": 1432.2525773195875,
+      "stall_seconds_total": 48.07080000000001,
+      "squeezed_share": 0.08118556701030928,
+      "emergency_deflates": 33,
+      "oom_kills": 0,
+      "forecast_miss_rate": null,
+      "total_allocated_mib": 6528.0
+    }
+  ]
+}

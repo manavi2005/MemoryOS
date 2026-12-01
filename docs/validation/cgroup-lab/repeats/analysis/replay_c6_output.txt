@@ -1,0 +1,96 @@
+forecaster quantile: 0.9
+
+== orig/static ==  raw misses by workload (83 checks each): {'web': 5, 'etl': 8, 'model': 4, 'build': 49, 'sandbox': 14, 'parked': 0, 'leaky': 7, 'reader': 2}
+trained model a=0.01 fixed checks=664 miss=0.30% (0.1-1.1) raw=13.4% reserved=0.309 <= budget
+trained model a=0.01 ACI   checks=664 miss=0.60% (0.2-1.5) raw=13.4% reserved=0.305 <= budget
+trained model a=0.02 fixed checks=664 miss=0.60% (0.2-1.5) raw=13.4% reserved=0.299 <= budget
+trained model a=0.02 ACI   checks=664 miss=0.75% (0.3-1.8) raw=13.4% reserved=0.294 <= budget
+trained model a=0.05 fixed checks=664 miss=2.11% (1.3-3.5) raw=13.4% reserved=0.270 <= budget
+trained model a=0.05 ACI   checks=664 miss=2.26% (1.4-3.7) raw=13.4% reserved=0.265 <= budget
+trained model a=0.10 fixed checks=664 miss=3.77% (2.6-5.5) raw=13.4% reserved=0.244 <= budget
+trained model a=0.10 ACI   checks=664 miss=4.37% (3.1-6.2) raw=13.4% reserved=0.242 <= budget
+rolling max   a=0.01 fixed checks=664 miss=0.30% (0.1-1.1) raw=22.3% reserved=0.314 <= budget
+rolling max   a=0.01 ACI   checks=664 miss=0.60% (0.2-1.5) raw=22.3% reserved=0.310 <= budget
+rolling max   a=0.02 fixed checks=664 miss=0.75% (0.3-1.8) raw=22.3% reserved=0.304 <= budget
+rolling max   a=0.02 ACI   checks=664 miss=0.75% (0.3-1.8) raw=22.3% reserved=0.299 <= budget
+rolling max   a=0.05 fixed checks=664 miss=1.51% (0.8-2.7) raw=22.3% reserved=0.278 <= budget
+rolling max   a=0.05 ACI   checks=664 miss=1.96% (1.1-3.3) raw=22.3% reserved=0.272 <= budget
+rolling max   a=0.10 fixed checks=664 miss=3.16% (2.1-4.8) raw=22.3% reserved=0.256 <= budget
+rolling max   a=0.10 ACI   checks=664 miss=3.92% (2.7-5.7) raw=22.3% reserved=0.253 <= budget
+trained-model raw q90 miss: 89/664 = 13.40% (Wilson 95% 11.0 to 16.2)
+
+== aa/static ==  raw misses by workload (83 checks each): {'web': 5, 'etl': 10, 'model': 4, 'build': 48, 'sandbox': 14, 'parked': 0, 'leaky': 7, 'reader': 2}
+trained model a=0.01 fixed checks=664 miss=0.30% (0.1-1.1) raw=13.6% reserved=0.327 <= budget
+trained model a=0.01 ACI   checks=664 miss=0.30% (0.1-1.1) raw=13.6% reserved=0.321 <= budget
+trained model a=0.02 fixed checks=664 miss=0.30% (0.1-1.1) raw=13.6% reserved=0.311 <= budget
+trained model a=0.02 ACI   checks=664 miss=0.45% (0.2-1.3) raw=13.6% reserved=0.304 <= budget
+trained model a=0.05 fixed checks=664 miss=1.81% (1.0-3.1) raw=13.6% reserved=0.273 <= budget
+trained model a=0.05 ACI   checks=664 miss=2.11% (1.3-3.5) raw=13.6% reserved=0.267 <= budget
+trained model a=0.10 fixed checks=664 miss=4.07% (2.8-5.9) raw=13.6% reserved=0.244 <= budget
+trained model a=0.10 ACI   checks=664 miss=4.37% (3.1-6.2) raw=13.6% reserved=0.243 <= budget
+rolling max   a=0.01 fixed checks=664 miss=0.30% (0.1-1.1) raw=22.3% reserved=0.332 <= budget
+rolling max   a=0.01 ACI   checks=664 miss=0.30% (0.1-1.1) raw=22.3% reserved=0.326 <= budget
+rolling max   a=0.02 fixed checks=664 miss=0.45% (0.2-1.3) raw=22.3% reserved=0.316 <= budget
+rolling max   a=0.02 ACI   checks=664 miss=0.45% (0.2-1.3) raw=22.3% reserved=0.310 <= budget
+rolling max   a=0.05 fixed checks=664 miss=1.20% (0.6-2.4) raw=22.3% reserved=0.282 <= budget
+rolling max   a=0.05 ACI   checks=664 miss=1.66% (0.9-2.9) raw=22.3% reserved=0.274 <= budget
+rolling max   a=0.10 fixed checks=664 miss=3.16% (2.1-4.8) raw=22.3% reserved=0.256 <= budget
+rolling max   a=0.10 ACI   checks=664 miss=4.22% (2.9-6.0) raw=22.3% reserved=0.254 <= budget
+trained-model raw q90 miss: 90/664 = 13.55% (Wilson 95% 11.2 to 16.4)
+
+== aa/static#2 ==  raw misses by workload (83 checks each): {'web': 5, 'etl': 12, 'model': 4, 'build': 49, 'sandbox': 14, 'parked': 0, 'leaky': 7, 'reader': 2}
+trained model a=0.01 fixed checks=664 miss=0.30% (0.1-1.1) raw=14.0% reserved=0.336 <= budget
+trained model a=0.01 ACI   checks=664 miss=0.30% (0.1-1.1) raw=14.0% reserved=0.331 <= budget
+trained model a=0.02 fixed checks=664 miss=0.30% (0.1-1.1) raw=14.0% reserved=0.320 <= budget
+trained model a=0.02 ACI   checks=664 miss=0.45% (0.2-1.3) raw=14.0% reserved=0.312 <= budget
+trained model a=0.05 fixed checks=664 miss=1.96% (1.1-3.3) raw=14.0% reserved=0.278 <= budget
+trained model a=0.05 ACI   checks=664 miss=2.56% (1.6-4.1) raw=14.0% reserved=0.270 <= budget
+trained model a=0.10 fixed checks=664 miss=4.52% (3.2-6.4) raw=14.0% reserved=0.246 <= budget
+trained model a=0.10 ACI   checks=664 miss=4.82% (3.4-6.7) raw=14.0% reserved=0.245 <= budget
+rolling max   a=0.01 fixed checks=664 miss=0.60% (0.2-1.5) raw=22.1% reserved=0.336 <= budget
+rolling max   a=0.01 ACI   checks=664 miss=0.60% (0.2-1.5) raw=22.1% reserved=0.332 <= budget
+rolling max   a=0.02 fixed checks=664 miss=0.75% (0.3-1.8) raw=22.1% reserved=0.320 <= budget
+rolling max   a=0.02 ACI   checks=664 miss=0.75% (0.3-1.8) raw=22.1% reserved=0.317 <= budget
+rolling max   a=0.05 fixed checks=664 miss=1.81% (1.0-3.1) raw=22.1% reserved=0.288 <= budget
+rolling max   a=0.05 ACI   checks=664 miss=2.26% (1.4-3.7) raw=22.1% reserved=0.286 <= budget
+rolling max   a=0.10 fixed checks=664 miss=3.46% (2.3-5.1) raw=22.1% reserved=0.259 <= budget
+rolling max   a=0.10 ACI   checks=664 miss=4.37% (3.1-6.2) raw=22.1% reserved=0.257 <= budget
+trained-model raw q90 miss: 93/664 = 14.01% (Wilson 95% 11.6 to 16.9)
+
+== static100/static ==  raw misses by workload (37 checks each): {'web': 5, 'etl': 9, 'model': 4, 'build': 23, 'sandbox': 9, 'parked': 0, 'leaky': 7, 'reader': 2}
+trained model a=0.01 fixed checks=296 miss=1.35% (0.5-3.4) raw=19.9% reserved=0.314 ABOVE budget
+trained model a=0.01 ACI   checks=296 miss=1.35% (0.5-3.4) raw=19.9% reserved=0.308 ABOVE budget
+trained model a=0.02 fixed checks=296 miss=1.35% (0.5-3.4) raw=19.9% reserved=0.285 <= budget
+trained model a=0.02 ACI   checks=296 miss=1.35% (0.5-3.4) raw=19.9% reserved=0.282 <= budget
+trained model a=0.05 fixed checks=296 miss=1.69% (0.7-3.9) raw=19.9% reserved=0.261 <= budget
+trained model a=0.05 ACI   checks=296 miss=2.36% (1.2-4.8) raw=19.9% reserved=0.258 <= budget
+trained model a=0.10 fixed checks=296 miss=4.73% (2.8-7.8) raw=19.9% reserved=0.241 <= budget
+trained model a=0.10 ACI   checks=296 miss=4.39% (2.6-7.4) raw=19.9% reserved=0.241 <= budget
+rolling max   a=0.01 fixed checks=296 miss=1.35% (0.5-3.4) raw=31.8% reserved=0.323 ABOVE budget
+rolling max   a=0.01 ACI   checks=296 miss=1.35% (0.5-3.4) raw=31.8% reserved=0.317 ABOVE budget
+rolling max   a=0.02 fixed checks=296 miss=2.03% (0.9-4.4) raw=31.8% reserved=0.288 ABOVE budget
+rolling max   a=0.02 ACI   checks=296 miss=2.03% (0.9-4.4) raw=31.8% reserved=0.291 ABOVE budget
+rolling max   a=0.05 fixed checks=296 miss=2.36% (1.2-4.8) raw=31.8% reserved=0.270 <= budget
+rolling max   a=0.05 ACI   checks=296 miss=2.36% (1.2-4.8) raw=31.8% reserved=0.271 <= budget
+rolling max   a=0.10 fixed checks=296 miss=2.36% (1.2-4.8) raw=31.8% reserved=0.258 <= budget
+rolling max   a=0.10 ACI   checks=296 miss=2.36% (1.2-4.8) raw=31.8% reserved=0.254 <= budget
+trained-model raw q90 miss: 59/296 = 19.93% (Wilson 95% 15.8 to 24.9)
+
+== seed200/static ==  raw misses by workload (62 checks each): {'web': 5, 'etl': 8, 'model': 6, 'build': 26, 'sandbox': 8, 'parked': 0, 'leaky': 7, 'reader': 2}
+trained model a=0.01 fixed checks=496 miss=1.21% (0.6-2.6) raw=12.5% reserved=0.305 ABOVE budget
+trained model a=0.01 ACI   checks=496 miss=1.21% (0.6-2.6) raw=12.5% reserved=0.303 ABOVE budget
+trained model a=0.02 fixed checks=496 miss=1.61% (0.8-3.2) raw=12.5% reserved=0.278 <= budget
+trained model a=0.02 ACI   checks=496 miss=1.61% (0.8-3.2) raw=12.5% reserved=0.275 <= budget
+trained model a=0.05 fixed checks=496 miss=2.82% (1.7-4.7) raw=12.5% reserved=0.255 <= budget
+trained model a=0.05 ACI   checks=496 miss=3.02% (1.8-4.9) raw=12.5% reserved=0.256 <= budget
+trained model a=0.10 fixed checks=496 miss=5.04% (3.4-7.3) raw=12.5% reserved=0.238 <= budget
+trained model a=0.10 ACI   checks=496 miss=5.04% (3.4-7.3) raw=12.5% reserved=0.238 <= budget
+rolling max   a=0.01 fixed checks=496 miss=1.01% (0.4-2.3) raw=25.6% reserved=0.309 ABOVE budget
+rolling max   a=0.01 ACI   checks=496 miss=1.01% (0.4-2.3) raw=25.6% reserved=0.309 ABOVE budget
+rolling max   a=0.02 fixed checks=496 miss=1.01% (0.4-2.3) raw=25.6% reserved=0.282 <= budget
+rolling max   a=0.02 ACI   checks=496 miss=1.41% (0.7-2.9) raw=25.6% reserved=0.282 <= budget
+rolling max   a=0.05 fixed checks=496 miss=1.81% (1.0-3.4) raw=25.6% reserved=0.263 <= budget
+rolling max   a=0.05 ACI   checks=496 miss=1.81% (1.0-3.4) raw=25.6% reserved=0.259 <= budget
+rolling max   a=0.10 fixed checks=496 miss=4.23% (2.8-6.4) raw=25.6% reserved=0.242 <= budget
+rolling max   a=0.10 ACI   checks=496 miss=4.23% (2.8-6.4) raw=25.6% reserved=0.240 <= budget
+trained-model raw q90 miss: 62/496 = 12.50% (Wilson 95% 9.9 to 15.7)

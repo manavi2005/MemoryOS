@@ -61,10 +61,12 @@ MIN_LIMIT_MIB = 128
 INFLATE_RATE_MIB = 256  # the most memory.high may drop per tick
 SQUEEZE_STALL_FRACTION = 0.02  # a tick with more than 2% stall time counts as squeezed
 EMERGENCY_STALL_FRACTION = 0.30  # deflate-on-OOM analogue: lift the limit at once
+REFAULT_SQUEEZE_FRACTION = 0.02  # refaulting more than 2% of the limit in one tick counts as squeezed
 
 CONTROLLERS = {
     "static": lambda forecaster: build_strategy("static"),
     "reactive_balloon": lambda forecaster: build_strategy("reactive_balloon"),
+    "pressure_feedback": lambda forecaster: build_strategy("pressure_feedback"),
     "memoryos": lambda forecaster: build_strategy(
         "memoryos", forecaster=forecaster, risk_budget=0.02, headroom_pct=10.0,
         min_vm_mib=MIN_LIMIT_MIB, max_step_mib=128,
@@ -138,22 +140,41 @@ def collect_ops(controller):
     return rows
 
 
+def container_exit(name):
+    """(oom_killed, exit_code, status) for a lab container, from Docker."""
+    text = docker("inspect", "-f", "{{.State.OOMKilled}} {{.State.ExitCode}} {{.State.Status}}", f"{PREFIX}-{name}", check=False)
+    parts = text.split()
+    if len(parts) != 3:
+        return False, None, "missing"
+    return parts[0] == "true", int(parts[1]), parts[2]
+
+
 def run_controller(controller, duration, tick_seconds, forecaster, helper, label=None, seed_offset=0,
-                   inflate_rate=INFLATE_RATE_MIB):
-    """One closed-loop run. Returns (per-tick rows, summary dict, op rows)."""
+                   inflate_rate=INFLATE_RATE_MIB, refault_signal=True):
+    """One closed-loop run. Returns (per-tick rows, summary dict, op rows).
+
+    A container that exits (for example OOM-killed at its own memory.max) is
+    recorded and dropped from control; the run continues with the others.
+    """
     label = label or controller
     cleanup_workloads()
     ids = start_workloads(duration, seed_offset)
+    names = [w[0] for w in WORKLOADS]
+    n = len(ids)
     specs = [VMSpec(vm_id=name, family=family, allocated_mib=alloc, min_mib=MIN_LIMIT_MIB)
              for name, _kind, family, _seed, alloc in WORKLOADS]
     allocated = np.array([s.allocated_mib for s in specs], dtype=float)
-    mins = np.full(len(specs), float(MIN_LIMIT_MIB))
+    mins = np.full(n, float(MIN_LIMIT_MIB))
     strategy = CONTROLLERS[controller](forecaster)
     strategy.reset(specs, HostConfig(capacity_mib=7000))
     limits = allocated.copy()
     for cid in ids:
         helper.call(f"SET {cid} max")
 
+    alive = np.ones(n, dtype=bool)
+    exits = {}
+    last = [None] * n
+    oom_events = np.zeros(n, dtype=int)
     history = []
     previous = None
     rows = []
@@ -161,80 +182,119 @@ def run_controller(controller, duration, tick_seconds, forecaster, helper, label
     tick_us = tick_seconds * 1e6
     started = time.monotonic()
     tick = 0
+    stop_reason = "duration reached"
     while time.monotonic() - started < duration:
         tick_started = time.monotonic()
-        reply = helper.call("READ " + " ".join(ids))
-        stats = [reply[cid] for cid in ids]
-        if any("error" in s for s in stats):
-            break  # a workload exited early
+        live_ids = [cid for cid, ok in zip(ids, alive) if ok]
+        reply = helper.call("READ " + " ".join(live_ids))
+        for i, cid in enumerate(ids):
+            if not alive[i]:
+                continue
+            stats_i = reply.get(cid, {"error": "missing"})
+            if "error" in stats_i:
+                alive[i] = False
+                oom_killed, code, status = container_exit(names[i])
+                exits[names[i]] = {"tick": tick, "seconds": round(time.monotonic() - started, 1),
+                                   "oom_killed": oom_killed, "exit_code": code, "status": status}
+            else:
+                last[i] = stats_i
+                oom_events[i] = max(oom_events[i], int(stats_i["oom_kill"]))
+        if not alive.any():
+            stop_reason = "all workloads exited"
+            break
+        stats = last
         anon = np.array([s["anon"] for s in stats]) / MIB
         active_file = np.array([s["active_file"] for s in stats]) / MIB
         current = np.array([s["current"] for s in stats]) / MIB
-        estimate = anon + active_file  # working set: anonymous memory plus hot page cache
+        estimate = anon + active_file  # working set: anonymous memory plus active page cache
         stall = np.array([s["some_total_us"] for s in stats], dtype=float)
-        ooms = np.array([s["oom_kill"] for s in stats])
-        stall_delta = stall - previous["stall"] if previous else np.zeros(len(ids))
-        previous = {"stall": stall}
+        refault = np.array([s.get("refault_file", 0) for s in stats], dtype=float)
+        stall_delta = np.where(alive, stall - previous["stall"], 0.0) if previous else np.zeros(n)
+        # Refaults are counted in pages; 4 KiB pages on this kernel.
+        refault_mib = np.where(alive, (refault - previous["refault"]) * 4096 / MIB, 0.0) if previous else np.zeros(n)
+        previous = {"stall": stall, "refault": refault}
         squeezed = stall_delta > SQUEEZE_STALL_FRACTION * tick_us
+        if refault_signal:
+            # Evicted page cache that the program needed again is a squeeze the stall counter misses.
+            squeezed |= refault_mib > REFAULT_SQUEEZE_FRACTION * np.maximum(limits, 1.0)
         history.append(estimate)
         history = history[-HISTORY_TICKS:]
 
         obs = Observation(
-            tick=tick, allocated=allocated, min_mib=mins, latency_critical=np.zeros(len(ids), dtype=bool),
+            tick=tick, allocated=allocated, min_mib=mins, latency_critical=np.zeros(n, dtype=bool),
             limit=limits.copy(), demand_estimate=estimate, history=np.array(history), squeezed=squeezed,
-            shortfall_mib=np.where(squeezed, np.maximum(estimate - limits, 0.0), 0.0),
+            shortfall_mib=np.where(squeezed, np.maximum(estimate - limits, refault_mib), 0.0),
             host_pressure=float(reply["_host"]["some_avg10"]), capacity_mib=7000, resident_mib=current,
         )
         decision = strategy.decide(obs)
         target = np.clip(np.asarray(decision.target_limit, dtype=float), mins, allocated)
         new_limits = limits + np.clip(target - limits, -inflate_rate, np.inf)
-        emergency = stall_delta > EMERGENCY_STALL_FRACTION * tick_us
+        emergency = alive & (stall_delta > EMERGENCY_STALL_FRACTION * tick_us)
         if emergency.any():
             emergencies += int(emergency.sum())
             new_limits = np.where(emergency, allocated, new_limits)
         for i, cid in enumerate(ids):
-            value = "max" if new_limits[i] >= allocated[i] - 0.5 else str(int(new_limits[i] * MIB))
-            helper.call(f"SET {cid} {value}")
+            if alive[i]:
+                value = "max" if new_limits[i] >= allocated[i] - 0.5 else str(int(new_limits[i] * MIB))
+                helper.call(f"SET {cid} {value}")
         upper = decision.forecast_upper
-        for i, (name, *_rest) in enumerate(WORKLOADS):
+        for i, name in enumerate(names):
+            if not alive[i]:
+                continue
             rows.append({
-                "controller": label, "tick": tick, "workload": name,
+                "controller": label, "tick": tick, "seconds": round(tick_started - started, 2), "workload": name,
                 "allocated_mib": allocated[i], "limit_mib": round(limits[i], 1),
                 "current_mib": round(current[i], 1), "anon_mib": round(anon[i], 1),
                 "file_mib": round(stats[i]["file"] / MIB, 1), "estimate_mib": round(estimate[i], 1),
-                "stall_ms": round(stall_delta[i] / 1000, 1), "squeezed": bool(squeezed[i]),
-                "emergency": bool(emergency[i]), "oom_kill_total": int(ooms[i]),
+                "stall_ms": round(stall_delta[i] / 1000, 1), "refault_mib": round(refault_mib[i], 1),
+                "squeezed": bool(squeezed[i]), "emergency": bool(emergency[i]), "oom_kill_total": int(oom_events[i]),
                 "forecast_upper_mib": round(float(upper[i]), 1) if upper is not None else "",
             })
         limits = new_limits
         tick += 1
         time.sleep(max(0.0, tick_seconds - (time.monotonic() - tick_started)))
 
-    # Let every workload finish its last operation, then gather what they measured.
+    observed_seconds = time.monotonic() - started
+    # Let every workload finish its last operation, then gather what it measured and how it ended.
     time.sleep(3)
     ops = collect_ops(label)
-    final = helper.call("READ " + " ".join(ids))
-    oom_kills = int(sum(final[cid].get("oom_kill", 0) for cid in ids if "error" not in final[cid]))
+    for i, name in enumerate(names):
+        if name not in exits:
+            oom_killed, code, status = container_exit(name)
+            if oom_killed or code not in (0, None):  # a normal finish is not an exit worth reporting
+                exits[name] = {"tick": tick, "seconds": round(observed_seconds, 1),
+                               "oom_killed": oom_killed, "exit_code": code, "status": status}
+    oom_kills = int(sum(max(int(oom_events[i]), 1 if exits.get(name, {}).get("oom_killed") else 0)
+                        for i, name in enumerate(names)))
     misses = strategy.miss_stats()
-    ticks = max(tick, 1)
     table = [r for r in rows if r["controller"] == label]
-    elapsed_s = time.monotonic() - started
+    by_tick = {}
+    for r in table:
+        by_tick.setdefault(r["tick"], []).append(r)
     summary = {
         "controller": label,
         "strategy": controller,
         "seed_offset": seed_offset,
         "inflate_rate_mib": inflate_rate,
-        "seconds_per_tick": elapsed_s / max(tick, 1),
+        "refault_signal": refault_signal,
         "ticks": tick,
-        "mean_reclaimed_mib": float(np.mean([sum(r["allocated_mib"] - r["limit_mib"] for r in table if r["tick"] == t) for t in range(ticks)])),
-        "mean_used_mib": float(np.mean([sum(r["current_mib"] for r in table if r["tick"] == t) for t in range(ticks)])),
+        "observed_seconds": round(observed_seconds, 1),
+        "seconds_per_tick": observed_seconds / max(tick, 1),
+        "stop_reason": stop_reason,
+        "exits": exits,
+        "limits_lowered_mib": float(np.mean([sum(r["allocated_mib"] - r["limit_mib"] for r in rs) for rs in by_tick.values()])) if by_tick else 0.0,
+        "mean_used_mib": float(np.mean([sum(r["current_mib"] for r in rs) for rs in by_tick.values()])) if by_tick else 0.0,
         "stall_seconds_total": float(sum(r["stall_ms"] for r in table) / 1000),
+        "refault_mib_total": float(sum(r["refault_mib"] for r in table)),
         "squeezed_share": float(np.mean([r["squeezed"] for r in table])) if table else 0.0,
         "emergency_deflates": emergencies,
         "oom_kills": oom_kills,
         "forecast_miss_rate": (misses[0] / misses[1]) if misses and misses[1] else None,
+        "forecast_checks": int(misses[1]) if misses else None,
         "total_allocated_mib": float(allocated.sum()),
     }
+    # Older reports read this name.
+    summary["mean_reclaimed_mib"] = summary["limits_lowered_mib"]
     cleanup_workloads()
     return rows, summary, ops
 
@@ -261,6 +321,8 @@ def main():
                         help="Comma separated; repeat a name (static,static) for a noise check.")
     parser.add_argument("--seed-offset", type=int, default=0, help="Shift every workload seed for a repeat run.")
     parser.add_argument("--out", default=str(OUT), help="Output folder.")
+    parser.add_argument("--no-refault-signal", action="store_true",
+                        help="Count only pressure-stall time as a squeeze (the original lab's rule).")
     parser.add_argument("--inflate-rate", type=float, default=INFLATE_RATE_MIB,
                         help="Most MiB a limit may drop per tick, for every controller.")
     args = parser.parse_args()
@@ -279,7 +341,7 @@ def main():
             print(f"running {label} for {args.duration:.0f} s ...", flush=True)
             rows, summary, ops = run_controller(
                 controller, args.duration, args.tick, forecaster, helper, label=label, seed_offset=args.seed_offset,
-                inflate_rate=args.inflate_rate,
+                inflate_rate=args.inflate_rate, refault_signal=not args.no_refault_signal,
             )
             all_rows += rows
             all_ops += ops
