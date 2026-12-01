@@ -85,7 +85,8 @@ overcommit and reclaim together with replay-based certification of policy change
   budgets). In Runs A and B on 1 December 2026 the host agent ran live against four
   real Firecracker microVMs (nested virtualization in a Lima Linux VM): it worked end
   to end with zero guest OOM kills, but mean host memory was 2.9% higher than
-  static, so it saved nothing on average. See
+  static, so it saved nothing on average. Runs C and D then compared 4 static and
+  4 managed microVMs side by side, once each way round. See
   [validation/firecracker-results.md](validation/firecracker-results.md).
 - **The value proposition was sharpened by that test.** Firecracker backs only
   touched pages, so ballooning memory a guest never touched saves nothing. The
@@ -97,9 +98,16 @@ overcommit and reclaim together with replay-based certification of policy change
   a limit, in one decision, by more than the memory the host has backed and the
   guest is not using (from each VM's Firecracker RSS), with hysteresis that is
   slow to take memory and quick to give it back, and a history reset when a guest
-  reboots. They are first tested in Run C, 4 static and 4 managed microVMs side
-  by side; its result is pending ([roadmap.md](roadmap.md),
-  [validation/firecracker-results.md](validation/firecracker-results.md#run-c-the-fair-rerun)).
+  reboots. Runs C and D tested them: on real Firecracker, MemoryOS cut host memory
+  by about 25% under the rule written before Run D, but on this
+  nested-virtualization host much of that came from slowing the managed guests to
+  about 30% of the static guests' work and squeezing two of them to the edge; at
+  equal work the saving is an estimated 7 to 19%, and the controller needs a
+  working squeeze guard before production. What held up supports the second job:
+  the controller left guests alone when nothing backed was unused, and returned
+  touched memory when demand fell, while a static host stays at its high-water
+  mark ([roadmap.md](roadmap.md),
+  [validation/firecracker-results.md](validation/firecracker-results.md#runs-c-and-d-combined)).
 - **The AI design became a hybrid.** A local forecaster runs on the 10-second hot
   path (a language model would be far too slow and costly there). Claude handles
   the two language tasks, policy compilation and explanations, behind validation,

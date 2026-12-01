@@ -1,5 +1,5 @@
 from django.urls import path
-from django.urls import include
+from django.urls import include, re_path
 
 from . import views
 from . import lab
@@ -26,6 +26,7 @@ lab_patterns = (
     [
         path("", lab.lab_page, name="page"),
         path("run-c/paired-run.png", lab.run_c_chart, name="run_c_chart"),
+        re_path(r"^run-(?P<letter>[a-z])/paired-run\.png$", lab.run_chart, name="run_chart"),
     ],
     "lab",
 )

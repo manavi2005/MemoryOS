@@ -385,7 +385,12 @@ These are known simplifications. They matter when reading results.
   workload, and evicting cache is free of latency. Real cache refaults cost
   some I/O.
 * **Demand is exogenous.** A squeezed or OOM-killed guest does not reduce its
-  demand or slow down; the twin only counts the damage.
+  demand or slow down; the twin only counts the damage. On real Firecracker in Runs C
+  and D, squeezed guests did slow down: memory a balloon returned had to be faulted in
+  again at about 0.2 to 0.8 MiB per second in nested guests, and the managed guests
+  finished about 29% of the static guests' workload steps
+  (`docs/validation/firecracker-results.md`, Runs C and D combined). The twin does not
+  show this cost.
 * **The working-set estimate sees true demand**, even for a squeezed guest
   (real estimators under-read when the guest is constrained).
 * **Deflate-on-OOM is instant.** The guest gets its memory back within the

@@ -14,15 +14,19 @@ interval (10 seconds by default) it:
 It is a single file that uses only the Python standard library. Copy it to a
 host with `python3` and it runs. There is nothing to `pip install`.
 
-> **Status: tested with unit tests, in simulate mode, and once live.** On
+> **Status: tested with unit tests, in simulate mode, and live in four runs.** On
 > 1 December 2026 the agent ran against four real Firecracker 1.18 microVMs for
-> two 15-minute runs: it read their balloon statistics, posted them to the
+> two 15-minute runs (Runs A and B): it read their balloon statistics, posted them to the
 > Console, and resized their balloons, and no guest was OOM-killed. The controller behind
-> it saved no host memory in that run. Results and what they mean:
+> it saved no host memory in that pair. The deflate on exit, SIGHUP handling, and the
+> `backed_mib` and `instance_id` fields were added after that pair. In Runs C and D the
+> same day (one agent per group of four microVMs, 60 minutes live) the agent reported
+> `backed_mib` and `instance_id` for every VM, and on SIGTERM at the end of each run it
+> deflated every balloon it had moved, with Firecracker accepting each call (the recorder
+> had already stopped, so the memory coming back was not recorded). SIGHUP and a guest
+> reboot have been tested only against fake Firecracker sockets and a fake `/proc`.
+> Results and what they mean:
 > [docs/validation/firecracker-results.md](../docs/validation/firecracker-results.md).
-> The deflate on exit, SIGHUP handling, and the `backed_mib` and `instance_id`
-> fields were added after that run. They are tested against fake Firecracker
-> sockets and a fake `/proc`, not yet against real Firecracker.
 > See [What has been tested](#what-has-been-tested-and-what-has-not).
 
 ## Requirements
@@ -459,20 +463,25 @@ They cover:
   `Retry-After`, the fail-safe on a balloon that is still inflating, every VM
   bursting or idle at once, no VM readable, and a 20,000-case seeded sweep of the clamp.
 
-Run live once, on 1 December 2026, against four Firecracker 1.18 microVMs in a
+Run live on 1 December 2026, first against four Firecracker 1.18 microVMs in a
 Lima Linux VM on a Mac (nested virtualization), with Linux 6.18 guests: one
 15-minute run with `--dry-run` and one with the agent resizing balloons. In
 each run the first interval came before the guests had reported any balloon
 statistics, so the agent posted an empty report and the Console rejected it
 with HTTP 400; that is why it now posts nothing in that case. Every later
 interval succeeded (91 in the first run, 93 in the second, where the agent made
-309 balloon changes). Details and raw logs:
+309 balloon changes). Later that day, in Runs C and D, one agent per group ran
+against eight microVMs side by side (the static group's in `--dry-run`), reporting
+`backed_mib` and `instance_id` for every VM, and the live agent's deflate on exit
+ran on SIGTERM at the end of each run, with Firecracker accepting every call.
+Details and raw logs:
 [docs/validation/firecracker-results.md](../docs/validation/firecracker-results.md).
 
 **Not tested:**
 
-- The deflate on exit, SIGHUP handling, and `backed_mib` and `instance_id`
-  against real Firecracker and a real `/proc`. They were added after the live run.
+- SIGINT and SIGHUP handling, and a guest reboot changing `instance_id`, against
+  real Firecracker. (The deflate on exit on SIGTERM, `backed_mib` and `instance_id`
+  ran against real Firecracker in Runs C and D.)
 - The jailer layout, and `/proc` mounted with `hidepid`, on a real host.
 - A balloon without `deflate_on_oom` on a live guest.
 - Every error text real Firecracker can return.

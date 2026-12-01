@@ -13,6 +13,9 @@ Run D is the same experiment with the groups swapped between the microVM slots.
 the defaults are Run C's. The i-th static VM is paired with the i-th managed VM,
 and the pair runs the i-th profile in the list above, so for Run D pass
 --static-vms vm-0005,vm-0006,vm-0007,vm-0008 --managed-vms vm-0001,vm-0002,vm-0003,vm-0004.
+--run-name names the run in summary.md's heading and is stored in results.json as
+inputs.run_name; for Run D pass --run-name 'Run D'. Without it the heading says
+Run C and results.json has no run_name, exactly as before the option existed.
 
 Phase 1 runs from the first sample until the managed agent goes live (at least
 15 minutes). Both groups are static then, so it checks that they are matched.
@@ -45,6 +48,8 @@ log = logging.getLogger("analyze_paired_run")
 STATIC_VMS = ("vm-0001", "vm-0002", "vm-0003", "vm-0004")
 MANAGED_VMS = ("vm-0005", "vm-0006", "vm-0007", "vm-0008")
 ALL_VMS = STATIC_VMS + MANAGED_VMS
+# The heading's run name when --run-name is not given.
+DEFAULT_RUN_NAME = "Run C"
 # The i-th static VM and the i-th managed VM run the i-th profile.
 PAIR_PROFILES = ("web", "batch", "agent_sandbox", "ci_build")
 PHASES = ("phase1", "phase2")
@@ -272,6 +277,16 @@ def parse_vm_list(text):
     if bad:
         raise argparse.ArgumentTypeError(f"{text!r}: {', '.join(map(repr, bad))} is not a VM id")
     return vms
+
+
+def parse_run_name(text):
+    """The run's name for --run-name: one line of text, such as 'Run D'. Spaces at either end are dropped."""
+    name = str(text).strip()
+    if not name:
+        raise argparse.ArgumentTypeError("the run name is empty; use for example 'Run D'")
+    if any(not ch.isprintable() for ch in name):
+        raise argparse.ArgumentTypeError(f"{text!r}: the run name must be one line of printable text")
+    return name
 
 
 def vm_span(vms):
@@ -926,7 +941,8 @@ def render_summary(results, csv_path=None):
     groups, vms, phases = results["groups"], results["vms"], results["phases"]
     s2, m2 = groups["S"]["phase2"], groups["M"]["phase2"]
     s1, m1 = groups["S"]["phase1"], groups["M"]["phase1"]
-    out = ["# Run C: paired Firecracker analysis", "", f"Verdict: **{v['verdict']}**", ""]
+    run_name = results["inputs"].get("run_name") or DEFAULT_RUN_NAME
+    out = [f"# {run_name}: paired Firecracker analysis", "", f"Verdict: **{v['verdict']}**", ""]
     out += [f"- {reason}" for reason in v["reasons"]]
     out += [
         "",
@@ -1194,8 +1210,12 @@ def _end_labels(ax, ends):
 
 
 def run(csv_path, live_start, out_dir, live_minutes=60, serial_dir=None, agent_log=None, agent_log_utc_offset=None,
-        chart=True, static_vms=STATIC_VMS, managed_vms=MANAGED_VMS):
-    """Read the inputs, analyse, and write results.json, summary.md and paired-run.png. Returns the results."""
+        chart=True, static_vms=STATIC_VMS, managed_vms=MANAGED_VMS, run_name=None):
+    """Read the inputs, analyse, and write results.json, summary.md and paired-run.png. Returns the results.
+
+    run_name goes in summary.md's heading and in results.json as inputs.run_name. When it is None the heading
+    says DEFAULT_RUN_NAME and results.json leaves run_name out, so the output matches the script before the option.
+    """
     static_vms, managed_vms = check_groups(static_vms, managed_vms)
     rows = load_rows(csv_path)
     serial_logs = load_serial_logs(serial_dir, static_vms + managed_vms) if serial_dir else None
@@ -1206,6 +1226,8 @@ def run(csv_path, live_start, out_dir, live_minutes=60, serial_dir=None, agent_l
         "csv": str(csv_path), "serial_dir": None if serial_dir is None else str(serial_dir),
         "agent_log": None if agent_log is None else str(agent_log),
     })
+    if run_name is not None:
+        results["inputs"]["run_name"] = parse_run_name(run_name)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(clean_for_json(results), indent=2) + "\n")
@@ -1232,6 +1254,10 @@ def main(argv=None):
     parser.add_argument("--managed-vms", type=parse_vm_list, default=MANAGED_VMS,
                         help=f"the managed group M, comma-separated and paired with S by position "
                              f"(default {','.join(MANAGED_VMS)})")
+    parser.add_argument("--run-name", type=parse_run_name,
+                        help=f"the run's name for summary.md's heading, also stored in results.json as "
+                             f"inputs.run_name, for example 'Run D' (default: the heading says {DEFAULT_RUN_NAME} "
+                             f"and results.json has no run_name)")
     args = parser.parse_args(argv)
     if args.live_minutes <= 0:
         parser.error("--live-minutes must be positive")
@@ -1243,7 +1269,7 @@ def main(argv=None):
     try:
         results = run(args.csv, args.live_start, args.out, args.live_minutes, args.serial_dir, args.agent_log,
                       args.agent_log_utc_offset, chart=not args.no_chart, static_vms=args.static_vms,
-                      managed_vms=args.managed_vms)
+                      managed_vms=args.managed_vms, run_name=args.run_name)
     except (OSError, ValueError) as err:
         log.error("%s", err)
         return 1

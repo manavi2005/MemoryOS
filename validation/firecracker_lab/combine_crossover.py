@@ -8,7 +8,9 @@ and against it in the other, and the geometric mean of the two ratios cancels it
 
 Each run is first analysed on its own by analyze_paired_run.py. This script reads
 the two results.json files, applies RULE exactly as written (summary.md quotes it)
-and writes results.json (every number) and summary.md into --out.
+and writes results.json (every number) and summary.md into --out. When --out already
+holds independent-checks.json, summary.md quotes its work and safety numbers under the
+verdict; results.json never depends on that file.
 
 Usage:
     python validation/firecracker_lab/combine_crossover.py \\
@@ -68,6 +70,13 @@ APPLIED_ORDER = (
 )
 
 RUNS = ("C", "D")
+
+# The rule's verdict counts host memory and kills, not the work the guests finished. summary.md
+# says so right under the verdict, with the numbers from the independent checks of the combined
+# result when they sit in the same output folder (written by hand, not by this script).
+CHECKS_FILE = "independent-checks.json"
+WRITE_UP = "docs/validation/firecracker-results.md"
+WRITE_UP_SECTION = "Runs C and D combined"
 
 
 # ---------------------------------------------------------------- small helpers
@@ -466,12 +475,89 @@ def check_text(value):
     return {True: "passed", False: "failed", None: "could not be checked"}[value]
 
 
-def render_summary(results):
+def load_checks(out_dir):
+    """The independent checks in out_dir as a dict, or None when the file is missing or unreadable."""
+    path = Path(out_dir) / CHECKS_FILE
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        log.warning("%s could not be read (%s); summary.md points to the write-up instead", path, err)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _number(value):
+    """A finite int or float (not a bool), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _numbers(value):
+    """A non-empty list of finite numbers, else None."""
+    if not isinstance(value, list) or not value:
+        return None
+    numbers = [_number(item) for item in value]
+    return None if any(n is None for n in numbers) else numbers
+
+
+def _plain(value):
+    """7 for 7.0, 7.4 for 7.4: how the write-up prints a percentage or MiB figure."""
+    return f"{value:,.0f}" if float(value).is_integer() else f"{value:,.1f}"
+
+
+def _and_list(items):
+    """'a', 'a and b', 'a, b, and c'."""
+    if len(items) < 3:
+        return " and ".join(items)
+    return ", ".join(items[:-1]) + ", and " + items[-1]
+
+
+COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
+
+
+def caveat_paragraph(checks):
+    """The paragraph under the verdict: what the rule leaves out, from the independent checks when given."""
+    lead = "This is the verdict of the rule alone."
+    if checks is None:
+        return (
+            f"{lead} The rule counts host memory and kills, not the work the guests finished; read it with the "
+            f"section \"{WRITE_UP_SECTION}\" in {WRITE_UP}."
+        )
+    findings = []
+    steps = _number(checks.get("work_steps_ratio"))
+    if steps is not None:
+        findings.append(
+            f"the managed guests did much less work than their static twins (about {steps:.0%} of their "
+            "workload steps)"
+        )
+    lows = _numbers(checks.get("min_guest_available_mib"))
+    if lows is not None:
+        many = len(lows) > 1
+        findings.append(
+            f"{COUNT_WORDS.get(len(lows), str(len(lows)))} managed guest{'s' if many else ''} "
+            f"{'were' if many else 'was'} squeezed to {_and_list([_plain(low) for low in lows])} MiB available"
+        )
+    equal = _numbers(checks.get("equal_work_saving_estimate_pct"))
+    if equal is not None:
+        low, high = min(equal), max(equal)
+        estimate = f"{_plain(low)}%" if low == high else f"{_plain(low)} to {_plain(high)}%"
+        findings.append(f"at equal work the saving is an estimated {estimate}")
+    where = f"Read it with {CHECKS_FILE} in this folder and the section \"{WRITE_UP_SECTION}\" in {WRITE_UP}"
+    return f"{lead} {where}" + (f": {_and_list(findings)}." if findings else ".")
+
+
+def render_summary(results, checks=None):
+    """summary.md as text. checks is independent-checks.json as a dict (see load_checks), or None."""
     v, ratios, runs, slot = results["verdict"], results["ratios"], results["runs"], results["slot_effect"]
     validity = v["validity"]
     out = ["# Runs C and D combined: crossover analysis", "", f"Verdict: **{v['verdict']}**", ""]
     out += [f"- {reason}" for reason in v["reasons"]]
     out += [
+        "",
+        caveat_paragraph(checks),
         "",
         "Combined reduction in mean summed Firecracker RSS over Phase 2 (sample means): "
         f"{pct(v['combined_reduction'])} (R = sqrt(r_C * r_D) = {four(v['combined_ratio'])}, "
@@ -621,12 +707,16 @@ def load_results(path):
 
 
 def run(run_c_path, run_d_path, out_dir):
-    """Read both results.json files, combine them, and write results.json and summary.md. Returns the results."""
+    """Read both results.json files, combine them, and write results.json and summary.md. Returns the results.
+
+    summary.md quotes the independent checks' numbers under the verdict when out_dir already holds
+    independent-checks.json; results.json never reads that file.
+    """
     results = combine(load_results(run_c_path), load_results(run_d_path), run_c_path, run_d_path)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(clean_for_json(results), indent=2, allow_nan=False) + "\n")
-    (out / "summary.md").write_text(render_summary(results))
+    (out / "summary.md").write_text(render_summary(results, load_checks(out)))
     return results
 
 

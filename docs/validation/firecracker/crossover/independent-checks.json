@@ -1,0 +1,70 @@
+{
+  "title": "Independent checks of Runs C and D combined",
+  "checked_on": "2026-12-01",
+  "independent_checks": 4,
+  "source": "docs/validation/firecracker-results.md#runs-c-and-d-combined",
+  "source_note": "These are the numbers four independent checks found when they rechecked the combined result in crossover/results.json against the data in docs/validation/firecracker/run-c/ and run-d/. The section Runs C and D combined in docs/validation/firecracker-results.md has the methods and the detail. The Real hardware page shows these numbers next to the combined verdict and never shows that verdict without them.",
+  "combined": {
+    "verdict": "SUCCESS",
+    "rule": "The combination rule written before Run D booted (validation/firecracker_lab/combine_crossover.py).",
+    "r_C": 0.7501,
+    "r_D": 0.7517,
+    "combined_ratio": 0.751,
+    "reduction_pct": 24.9,
+    "measure": "Mean summed Firecracker RSS over Phase 2, MemoryOS groups against static groups.",
+    "recomputed_exactly": true,
+    "guest_oom_kills": 0,
+    "killed_steps": 0,
+    "zero_kills_confirmed_ways": 4,
+    "deflate_on_oom_fired": false
+  },
+  "run_d_alone": {
+    "verdict": "INVALID",
+    "managed_vms": ["vm-0001", "vm-0002", "vm-0003", "vm-0004"],
+    "phase1_ratio": 1.284,
+    "run_c_phase1_ratio": 0.668,
+    "reading": "Run D's Phase 1 ratio mirrors Run C's, so the microVM slots, not the groups, set guest speed."
+  },
+  "work_steps_ratio": 0.287,
+  "work_steps": {
+    "run_c": {"managed": 102, "static": 350},
+    "run_d": {"managed": 100, "static": 351}
+  },
+  "mib_filled_ratio_range": [0.12, 0.18],
+  "stall_vm_minutes_managed": 139,
+  "stall_vm_minutes_static": 1.5,
+  "stall_starts_within_minutes_of_balloon_move": 2,
+  "run_d_managed_started_ahead": true,
+  "refault_cost_mib_per_s_range": [0.2, 0.8],
+  "work_note": "Less work, not the same work. The managed guests were stalled for minutes at a time, each long stall starting within about two minutes of that VM's balloon moving. In Run D the managed guests started ahead on the faster slots and still ended far behind, so the slowdown follows the balloon. Likely mechanism: memory the balloon returned must be faulted in again, which costs about 0.2 to 0.8 MiB per second in these nested guests.",
+  "equal_work_saving_estimate_pct": [7, 19],
+  "equal_work_estimates": {
+    "post_hoc_adjustments_pct": 19,
+    "post_hoc_adjustments_is_upper_bound": true,
+    "per_pair_extrapolation_pct": [7, 12]
+  },
+  "placebo_phase1_reduction_pct": 7.4,
+  "placebo_note": "The same formula applied to Phase 1, with no balloon at all, gives a 7.4% apparent saving, because the slot effect differed between the two boots. The crossover does not fully cancel the slot effect.",
+  "min_guest_available_mib": [3, 0],
+  "min_guest_available_where": ["Run C vm-0006", "Run D vm-0002"],
+  "vm_minutes_below_128_mib": 95,
+  "vm_minutes_below_50_mib": 24,
+  "static_min_available_mib": 149,
+  "controller_gave_back_seconds_before_bottom": true,
+  "host_needed_squeeze": false,
+  "squeeze_guard_bug": true,
+  "squeeze_guard": {
+    "rule": "demand > limit + 1",
+    "guest_memtotal_below_allocation_mib": 41,
+    "finding": "The Console's squeeze guard (demand > limit + 1) cannot fire on real Firecracker hosts, because guest MemTotal is about 41 MiB below the allocation, so the back-off after a squeeze never triggered.",
+    "fix": "Judge a squeeze from the guest's MemAvailable reported by the agent, and do not squeeze guests when the host has memory to spare.",
+    "fixed": false
+  },
+  "still_supported": [
+    "The controller held balloons at 0 when nothing backed was unused, so it did not squeeze for nothing.",
+    "It returned touched memory when demand fell, which static allocation never does: static host memory stays at its high-water mark.",
+    "It reversed direction 3 to 6 times less often per active minute than in Run B.",
+    "The agent's exit deflate ran on real Firecracker."
+  ],
+  "summary": "On real Firecracker, MemoryOS cut host memory by about 25% under the rule written before Run D, but on this nested-virtualization host much of that came from slowing the managed guests to about 30% of the static guests' work and squeezing two of them to the edge; at equal work the saving is an estimated 7 to 19%, and the controller needs a working squeeze guard before production."
+}

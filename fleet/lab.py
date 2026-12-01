@@ -15,6 +15,10 @@ Three parts, each read from its own source:
 - Run results: the stored output of validation/firecracker_lab/analyze_paired_run.py
   for the chosen run, shown as stored once it is committed under
   docs/validation/firecracker/run-<letter>/.
+- Runs C and D combined: the stored output of combine_crossover.py
+  (crossover/results.json) shown together with what the independent checks of it
+  found (crossover/independent-checks.json). The combined verdict is shown only
+  with those caveats beside it; without the checks file it is not shown at all.
 
 Nothing here decides a verdict. A verdict comes only from the rule written
 before each run, applied to the recorder's data by the analysis script.
@@ -48,6 +52,9 @@ from .models import ControllerDecision, Host, VMSample
 # Where the committed lab data lives. Module-level so tests can point them elsewhere.
 DATA_DIR = Path(settings.BASE_DIR) / "docs" / "validation" / "firecracker"
 RUNS_DIR = DATA_DIR  # each lettered run's analysis sits in RUNS_DIR / "run-<letter>"
+CROSSOVER_DIR = DATA_DIR / "crossover"  # Runs C and D combined: results.json and independent-checks.json
+CROSSOVER_DOC_PATH = "docs/validation/firecracker/crossover/"
+CROSSOVER_LETTERS = ("c", "d")
 
 LAB_GUIDE_PATH = "docs/validation/firecracker-lab.md"
 RESULTS_DOC_PATH = "docs/validation/firecracker-results.md"
@@ -55,8 +62,9 @@ REPO_BLOB_URL = getattr(settings, "MEMORYOS_REPO_BLOB_URL", "https://github.com/
 # Each run's section in the write-up, as the other docs already link to it.
 RESULTS_DOC_ANCHORS = {
     "c": "run-c-the-fair-rerun",
-    "d": "run-d-the-same-comparison-with-the-groups-swapped",
+    "d": "run-d-results",
 }
+CROSSOVER_DOC_ANCHOR = "runs-c-and-d-combined"
 
 # The pair shown when the workspace has no lab pair at all (the empty state names them as an example).
 DEFAULT_STATIC_HOST = "fc-c-static"
@@ -889,12 +897,21 @@ def _invalid_meaning(ratio, managed_phase1):
     if _finite(ratio) and round(abs(ratio - 1), 9) > PHASE1_MATCH_LIMIT:
         balloon = managed_phase1.get("balloon_actual") if isinstance(managed_phase1.get("balloon_actual"), dict) else {}
         when = "with every balloon empty" if balloon.get("peak") == 0 else "before go-live"
-        side = "below" if ratio < 1 else "above"
+        gap = f"{abs(ratio - 1) * 100:.1f}%"
+        if ratio < 1:
+            return (
+                "INVALID here means the two groups were not matched before MemoryOS did anything (in Phase 1, "
+                f"{when}, the MemoryOS group's host memory was {gap} below the static group's), "
+                "so this run cannot say whether MemoryOS saved memory, and the Phase 2 reduction below does not "
+                "count as a saving."
+            )
+        # The mirrored case: the MemoryOS group was the heavier one before MemoryOS did anything.
         return (
             "INVALID here means the two groups were not matched before MemoryOS did anything (in Phase 1, "
-            f"{when}, the MemoryOS group's host memory was {abs(ratio - 1) * 100:.1f}% {side} the static group's), "
-            "so this run cannot say whether MemoryOS saved memory, and the Phase 2 reduction below does not count "
-            "as a saving."
+            f"{when}, the MemoryOS group was the heavier one: its host memory was {gap} above the static group's), "
+            "so this run cannot say whether MemoryOS saved memory. Starting heavier does not mean the Phase 2 "
+            "reduction below understates a saving, because the gap between unmatched groups can change on its own; "
+            "that reduction does not count as a saving either way."
         )
     return (
         "INVALID here means the run failed a validity check in the rule written before it (see the stored "
@@ -916,6 +933,8 @@ def run_results_context(letter):
         "doc_path": doc_path,
         "writeup_url": doc_url(RESULTS_DOC_PATH) + (f"#{anchor}" if anchor else ""),
         "writeup_path": RESULTS_DOC_PATH,
+        # Runs C and D were also combined; the page points from either one to that section.
+        "in_crossover": letter in CROSSOVER_LETTERS,
     }
     path = run_dir(letter) / "results.json"
     try:
@@ -950,8 +969,8 @@ def run_results_context(letter):
             )
     chart_url = None
     if (run_dir(letter) / "paired-run.png").is_file():
-        # Only Run C's chart has a route here; another run's chart is linked in the repository.
-        chart_url = reverse("fleet:lab:run_c_chart") if letter == "c" else doc_url(doc_path + "paired-run.png")
+        # Every lettered run's chart is served by run_chart at /fleet/lab/run-<letter>/paired-run.png.
+        chart_url = reverse("fleet:lab:run_chart", args=[letter])
     summary_url = doc_url(doc_path + "summary.md") if (run_dir(letter) / "summary.md").is_file() else None
     return dict(
         base,
@@ -969,20 +988,293 @@ def run_results_context(letter):
         live_start_utc=inputs.get("live_start_utc"),
         live_minutes=inputs.get("live_minutes"),
         chart_url=chart_url,
-        chart_is_served=chart_url is not None and letter == "c",
+        chart_is_served=chart_url is not None,
         summary_url=summary_url,
         summary_path=doc_path + "summary.md",
     )
 
 
-def run_c_chart(request):
-    """GET /fleet/lab/run-c/paired-run.png: the Run C chart, the only file this view serves."""
-    path = run_dir("c") / "paired-run.png"
+def run_chart(request, letter):
+    """GET /fleet/lab/run-<letter>/paired-run.png: a lettered run's chart, the only file name this view serves."""
+    if len(letter) != 1 or not ("a" <= letter <= "z"):
+        raise Http404("No such run.")
+    path = run_dir(letter) / "paired-run.png"
     if not path.is_file():
-        raise Http404("There is no Run C chart yet.")
+        raise Http404(f"There is no Run {letter.upper()} chart yet.")
     response = FileResponse(path.open("rb"), content_type="image/png")
     response["Cache-Control"] = "private, max-age=60"
     return response
+
+
+def run_c_chart(request):
+    """GET /fleet/lab/run-c/paired-run.png: kept for existing links; same as run_chart(request, "c")."""
+    return run_chart(request, "c")
+
+
+# ---------------------------------------------------------------------------
+# Runs C and D combined: the stored crossover verdict and what the checks of it found
+# ---------------------------------------------------------------------------
+
+
+def _num_text(value):
+    """A stored number as plain text: whole numbers without a decimal point, with thousands separators."""
+    return f"{int(value):,}" if float(value).is_integer() else f"{value:,g}"
+
+
+def _span_text(pair, scale=1, unit="%"):
+    """'7 to 19%' from [7, 19]; `scale` turns stored fractions into percentages."""
+    low, high = (round(value * scale, 1) for value in pair)
+    return f"{_num_text(low)} to {_num_text(high)}{unit}"
+
+
+def _and_text(values):
+    values = [_num_text(value) for value in values]
+    return values[0] if len(values) == 1 else ", ".join(values[:-1]) + " and " + values[-1]
+
+
+def _is_pair(value):
+    return isinstance(value, (list, tuple)) and len(value) == 2 and all(_finite(v) for v in value)
+
+
+def _is_steps(value):
+    return isinstance(value, dict) and all(
+        isinstance(value.get(run), dict) and all(_finite(value[run].get(group)) for group in ("managed", "static"))
+        for run in ("run_c", "run_d")
+    )
+
+
+# The fields of independent-checks.json that the combined verdict is never shown without.
+CHECK_FIELDS = {
+    "work_steps_ratio": _finite,
+    "work_steps": _is_steps,
+    "mib_filled_ratio_range": _is_pair,
+    "stall_vm_minutes_managed": _finite,
+    "stall_vm_minutes_static": _finite,
+    "equal_work_saving_estimate_pct": _is_pair,
+    "placebo_phase1_reduction_pct": _finite,
+    "min_guest_available_mib": lambda v: isinstance(v, list) and bool(v) and all(_finite(x) for x in v),
+    "vm_minutes_below_128_mib": _finite,
+    "vm_minutes_below_50_mib": _finite,
+    "static_min_available_mib": _finite,
+    "squeeze_guard_bug": lambda v: isinstance(v, bool),
+    "summary": lambda v: isinstance(v, str) and bool(v.strip()),
+}
+
+CROSSOVER_VALIDITY = (
+    ("a_static_groups_unbroken", "static groups unbroken in Phase 2"),
+    ("b_phase1_follows_slots", "Phase 1 mismatch follows the slots"),
+    ("c_phase2_complete", "Phase 2 complete in both runs"),
+)
+
+COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four"}
+
+
+def _read_crossover_file(name):
+    """(data, reason): one file in CROSSOVER_DIR read as a JSON object, or None and a plain reason."""
+    path = CROSSOVER_DIR / name
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        return None, f"{CROSSOVER_DOC_PATH}{name} is not on this server"
+    try:
+        data = _load_json(str(path), mtime)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None, f"{CROSSOVER_DOC_PATH}{name} could not be read as JSON"
+    if not isinstance(data, dict):
+        return None, f"{CROSSOVER_DOC_PATH}{name} does not hold the expected fields"
+    return data, None
+
+
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _run_alone(label, run):
+    """One run's own stored verdict, as combine_crossover.py copied it into crossover/results.json."""
+    ratio, reduction = run.get("own_phase1_ratio"), run.get("own_reduction")
+    return {
+        "label": label,
+        "verdict": run.get("own_verdict") if isinstance(run.get("own_verdict"), str) else "not recorded",
+        "phase1_ratio_text": f"{ratio:.3f}" if _finite(ratio) else "not recorded",
+        "reduction_text": f"{reduction:.1%}" if _finite(reduction) else "not recorded",
+    }
+
+
+def _managed_kills(runs):
+    """(oom kills, killed steps) summed over both runs' MemoryOS groups in Phase 2, or None when not stored."""
+    totals = [0, 0]
+    for key in ("C", "D"):
+        kills = _dict(_dict(_dict(runs.get(key)).get("phase2_kills")).get("managed"))
+        for index, name in enumerate(("oom_kills", "killed_steps")):
+            value = kills.get(name)
+            if not isinstance(value, int) or isinstance(value, bool):
+                return None
+            totals[index] += value
+    return tuple(totals)
+
+
+def _crossover_caveats(checks, runs, ratios):
+    """What the independent checks found, as (title, text) items, in the order the page lists them."""
+    steps = checks["work_steps"]
+    c, d = steps["run_c"], steps["run_d"]
+    work = (
+        f"The managed guests finished about {round(checks['work_steps_ratio'] * 100)}% of the static guests' "
+        f"workload steps ({_num_text(d['managed'])} against {_num_text(d['static'])} in Run D, "
+        f"{_num_text(c['managed'])} against {_num_text(c['static'])} in Run C) and filled "
+        f"{_span_text(checks['mib_filled_ratio_range'], scale=100)} as much memory. They were stalled for minutes "
+        f"at a time ({_num_text(checks['stall_vm_minutes_managed'])} VM-minutes of silence against "
+        f"{_num_text(checks['stall_vm_minutes_static'])} for the static guests)"
+    )
+    within = checks.get("stall_starts_within_minutes_of_balloon_move")
+    if _finite(within):
+        work += f", each long stall starting within about {_num_text(within)} minutes of that VM's balloon moving"
+    work += "."
+    if checks.get("run_d_managed_started_ahead") is True:
+        work += (
+            " In Run D the managed guests started ahead on the faster slots and still ended far behind, so the "
+            "slowdown follows the balloon."
+        )
+    refault = checks.get("refault_cost_mib_per_s_range")
+    if _is_pair(refault):
+        work += (
+            " Likely mechanism: memory the balloon returned must be faulted in again, which costs about "
+            f"{_span_text(refault, unit=' MiB per second')} in these nested guests."
+        )
+
+    equal_span = _span_text(checks["equal_work_saving_estimate_pct"])
+    estimates = _dict(checks.get("equal_work_estimates"))
+    post_hoc, per_pair = estimates.get("post_hoc_adjustments_pct"), estimates.get("per_pair_extrapolation_pct")
+    if _finite(post_hoc) and _is_pair(per_pair):
+        bound = ", an upper bound" if estimates.get("post_hoc_adjustments_is_upper_bound") is True else ""
+        equal = (
+            f"Two adjustments made after the runs give about {_num_text(post_hoc)}%{bound}; a per-pair "
+            f"extrapolation to equal work gives {_span_text(per_pair)}. Both are estimates, not a measurement."
+        )
+    else:
+        equal = "This is an estimate, not a measurement; the write-up gives the methods."
+
+    p_c, p_d = ratios.get("p_C"), ratios.get("p_D")
+    placebo = (
+        f"The same formula on Phase 1, with no balloon at all, gives a {_num_text(checks['placebo_phase1_reduction_pct'])}% "
+        "apparent saving, because the slot effect differed between the two boots"
+    )
+    if _finite(p_c) and _finite(p_d):
+        placebo += f" (Phase 1 ratios {p_c:.3f} in Run C and {p_d:.3f} in Run D)"
+    placebo += ". So part of the combined figure can come from the slots, not from MemoryOS."
+
+    lows = checks["min_guest_available_mib"]
+    kills = _managed_kills(runs)
+    if kills == (0, 0):
+        safety = "No guest OOM kill or killed workload step in either run, but "
+    elif kills is None:
+        safety = "Kills in the MemoryOS groups are not stored here. "
+    else:
+        safety = (
+            f"The MemoryOS groups had {kills[0]} guest OOM kill{'s' if kills[0] != 1 else ''} and {kills[1]} "
+            f"killed step{'s' if kills[1] != 1 else ''} in Phase 2, and "
+        )
+    count = COUNT_WORDS.get(len(lows), str(len(lows)))
+    safety += (
+        f"{count} managed guest{'s' if len(lows) != 1 else ''} reached {_and_text(lows)} MiB available. Managed "
+        f"guests spent {_num_text(checks['vm_minutes_below_128_mib'])} VM-minutes below 128 MiB available and "
+        f"{_num_text(checks['vm_minutes_below_50_mib'])} below 50 MiB; their static twins never went below "
+        f"{_num_text(checks['static_min_available_mib'])} MiB."
+    )
+    if checks.get("controller_gave_back_seconds_before_bottom") is True:
+        safety += " The controller gave memory back only seconds before the bottom."
+    host_lows = [
+        _dict(runs.get(key)).get("host_min_available_mib_phase2")
+        for key in ("C", "D")
+        if _finite(_dict(runs.get(key)).get("host_min_available_mib_phase2"))
+    ]
+    if host_lows:
+        safety += f" The Linux VM never had less than {_num_text(min(host_lows))} MiB available"
+        safety += ", so the host did not need the squeeze." if checks.get("host_needed_squeeze") is False else "."
+
+    return [
+        {"title": "Less work, not the same work.", "text": work},
+        {"title": f"At equal work the saving is an estimated {equal_span}.", "text": equal},
+        {"title": "The crossover leaks.", "text": placebo},
+        {"title": "Safety near misses.", "text": safety},
+    ]
+
+
+def _squeeze_guard_bug(checks):
+    """The squeeze guard finding as one sentence and its fix, or None when the checks found no such bug."""
+    if checks.get("squeeze_guard_bug") is not True:
+        return None
+    guard = _dict(checks.get("squeeze_guard"))
+    finding = guard.get("finding") if isinstance(guard.get("finding"), str) else (
+        "The checks found that the Console's squeeze guard cannot fire on real Firecracker hosts."
+    )
+    fix = guard.get("fix") if isinstance(guard.get("fix"), str) else None
+    return {"finding": finding, "fix": fix, "fixed": guard.get("fixed") is True}
+
+
+def crossover_context():
+    """
+    Runs C and D combined, for the page: the stored verdict from crossover/results.json with what the
+    independent checks found (crossover/independent-checks.json) beside it. "available" is False, with a
+    reason, when either file is missing, unreadable or lacks a caveat field, so the verdict is never
+    shown on its own.
+    """
+    writeup_url = doc_url(RESULTS_DOC_PATH) + f"#{CROSSOVER_DOC_ANCHOR}"
+    base = {
+        "writeup_url": writeup_url,
+        "writeup_path": RESULTS_DOC_PATH,
+        "doc_path": CROSSOVER_DOC_PATH,
+        "data_url": doc_url(CROSSOVER_DOC_PATH),
+        "results_url": doc_url(CROSSOVER_DOC_PATH + "results.json"),
+        "checks_url": doc_url(CROSSOVER_DOC_PATH + "independent-checks.json"),
+        "run_d_url": doc_url("docs/validation/firecracker/run-d/"),
+    }
+    results, reason = _read_crossover_file("results.json")
+    checks, checks_reason = _read_crossover_file("independent-checks.json")
+    reasons = [text for text in (reason, checks_reason) if text]
+    if not reasons:
+        missing = [name for name, ok in CHECK_FIELDS.items() if not ok(checks.get(name))]
+        if missing:
+            reasons.append(f"{CROSSOVER_DOC_PATH}independent-checks.json lacks {', '.join(missing)}")
+    if not reasons:
+        verdict, ratios = _dict(results.get("verdict")), _dict(results.get("ratios"))
+        numbers = (verdict.get("combined_reduction"), verdict.get("combined_ratio"), ratios.get("r_C"), ratios.get("r_D"))
+        if not isinstance(verdict.get("verdict"), str) or not all(_finite(n) for n in numbers):
+            reasons.append(f"{CROSSOVER_DOC_PATH}results.json does not hold the combined verdict and ratios")
+    if reasons:
+        return dict(base, available=False, reason="; ".join(reasons))
+
+    reduction, combined, r_c, r_d = numbers
+    runs = _dict(results.get("runs"))
+    validity = _dict(verdict.get("validity"))
+    validity_text = "; ".join(
+        f"{label}: {'passed' if validity.get(key) is True else 'failed' if validity.get(key) is False else 'not recorded'}"
+        for key, label in CROSSOVER_VALIDITY
+    )
+    p_c, p_d = ratios.get("p_C"), ratios.get("p_D")
+    mirrored = _finite(p_c) and _finite(p_d) and (p_c - 1) * (p_d - 1) < 0
+    stored_reasons = verdict.get("reasons") if isinstance(verdict.get("reasons"), list) else []
+    supported = checks.get("still_supported") if isinstance(checks.get("still_supported"), list) else []
+    return dict(
+        base,
+        available=True,
+        reason=None,
+        summary=checks["summary"].strip(),
+        verdict=verdict["verdict"],
+        valid=verdict.get("valid") is True,
+        validity_text=validity_text,
+        reasons=[str(text) for text in stored_reasons],
+        reduction=reduction,
+        reduction_text=f"{reduction:.1%}",
+        ratio_text=f"R = sqrt({r_c:.4f} x {r_d:.4f}) = {combined:.3f}",
+        work_text=f"about {round(checks['work_steps_ratio'] * 100)}%",
+        equal_work_text=_span_text(checks["equal_work_saving_estimate_pct"]),
+        placebo_text=f"{_num_text(checks['placebo_phase1_reduction_pct'])}%",
+        caveats=_crossover_caveats(checks, runs, ratios),
+        bug=_squeeze_guard_bug(checks),
+        runs_alone=[_run_alone("Run C", _dict(runs.get("C"))), _run_alone("Run D", _dict(runs.get("D")))],
+        mirrored=mirrored,
+        still_supported=[item for item in supported if isinstance(item, str)],
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1006,7 +1298,7 @@ def _page_url(static_name, managed_name):
 
 @require_GET
 def lab_page(request):
-    """GET /fleet/lab/: live paired run, Runs A and B as recorded, and the chosen run's stored result."""
+    """GET /fleet/lab/: live paired run, Runs A and B as recorded, the chosen run's stored result, Runs C and D combined."""
     workspace = get_current_workspace(request)
     hosts = _agent_hosts(workspace)
     pairs = lab_pairs(hosts)
@@ -1055,6 +1347,7 @@ def lab_page(request):
         "defaults": {"static": DEFAULT_STATIC_HOST, "managed": DEFAULT_MANAGED_HOST},
         "recorded": recorded_context(),
         "result": run_results_context(letter) if letter else None,
+        "crossover": crossover_context(),
         "docs": {
             "guide_path": LAB_GUIDE_PATH,
             "guide_url": doc_url(LAB_GUIDE_PATH),

@@ -313,6 +313,73 @@ class OutputTests(CrossoverTest):
         self.assertIn("| Managed balloons held, Phase 2 mean (MiB) | 0 | 850 |", summary)
         self.assertIn("| vm-0001 | 3 | 1 | 1 | n/a | n/a |", summary)
         self.assertNotIn("\u2014", summary)
+        # No independent-checks.json in --out: the generic pointer to the write-up, right after the reasons.
+        self.assertIn(
+            "in Phase 2.\n\nThis is the verdict of the rule alone. The rule counts host memory and kills, not the "
+            "work the guests finished; read it with the section \"Runs C and D combined\" in "
+            "docs/validation/firecracker-results.md.\n\nCombined reduction",
+            summary,
+        )
+
+    def test_summary_caveat_reads_the_independent_checks(self):
+        run_c = self.write_results("C", managed2=900)
+        run_d = self.write_results("D", managed2=625)
+        plain, checked = self.dir / "plain", self.dir / "checked"
+        checked.mkdir()
+        checks = {
+            "work_steps_ratio": 0.287,
+            "min_guest_available_mib": [3, 0],
+            "equal_work_saving_estimate_pct": [7, 19],
+            "summary": "not quoted",
+        }
+        (checked / cc.CHECKS_FILE).write_text(json.dumps(checks))
+        for out in (plain, checked):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cc.main(["--run-c", str(run_c), "--run-d", str(run_d), "--out", str(out)]), 0)
+
+        # results.json does not depend on the checks file.
+        self.assertEqual((plain / "results.json").read_text(), (checked / "results.json").read_text())
+        caveat = (
+            "This is the verdict of the rule alone. Read it with independent-checks.json in this folder and the "
+            "section \"Runs C and D combined\" in docs/validation/firecracker-results.md: the managed guests did "
+            "much less work than their static twins (about 29% of their workload steps), two managed guests were "
+            "squeezed to 3 and 0 MiB available, and at equal work the saving is an estimated 7 to 19%."
+        )
+        summary = (checked / "summary.md").read_text()
+        reasons = "".join(f"- {r}\n" for r in json.loads((checked / "results.json").read_text())["verdict"]["reasons"])
+        self.assertIn(f"Verdict: **SUCCESS**\n\n{reasons}\n{caveat}\n\nCombined reduction", summary)
+        # Only that paragraph differs from the summary written without the checks file.
+        without = (plain / "summary.md").read_text().split("\n")
+        with_checks = summary.split("\n")
+        self.assertEqual(len(without), len(with_checks))
+        differing = [(a, b) for a, b in zip(without, with_checks) if a != b]
+        self.assertEqual(len(differing), 1)
+        self.assertEqual(differing[0][1], caveat)
+
+    def test_caveat_paragraph_with_partial_or_bad_checks(self):
+        self.assertEqual(
+            cc.caveat_paragraph({"work_steps_ratio": 0.5, "min_guest_available_mib": [12.5]}),
+            "This is the verdict of the rule alone. Read it with independent-checks.json in this folder and the "
+            "section \"Runs C and D combined\" in docs/validation/firecracker-results.md: the managed guests did "
+            "much less work than their static twins (about 50% of their workload steps) and one managed guest was "
+            "squeezed to 12.5 MiB available.",
+        )
+        self.assertIn("an estimated 9%.", cc.caveat_paragraph({"equal_work_saving_estimate_pct": [9, 9]}))
+        # Fields of the wrong type are left out rather than printed.
+        bad = {"work_steps_ratio": "29%", "min_guest_available_mib": [], "equal_work_saving_estimate_pct": [7, None]}
+        self.assertEqual(
+            cc.caveat_paragraph(bad),
+            "This is the verdict of the rule alone. Read it with independent-checks.json in this folder and the "
+            "section \"Runs C and D combined\" in docs/validation/firecracker-results.md.",
+        )
+        # A missing, unreadable or non-object file gives the generic sentence.
+        self.assertIsNone(cc.load_checks(self.dir))
+        (self.dir / cc.CHECKS_FILE).write_text("[1, 2]")
+        self.assertIsNone(cc.load_checks(self.dir))
+        (self.dir / cc.CHECKS_FILE).write_text("{not json")
+        with self.assertLogs(cc.log, "WARNING"):
+            self.assertIsNone(cc.load_checks(self.dir))
+        self.assertIn("The rule counts host memory and kills", cc.caveat_paragraph(None))
 
     def test_groups_not_swapped_warn(self):
         r = cc.combine(self.results("C"), self.results("D", groups=GROUPS["C"]))

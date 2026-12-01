@@ -2,7 +2,7 @@
 
 > **Status: design notes.** MemoryOS has an adapter for Firecracker microVMs
 > (`agent/memoryos_agent.py`, run against real Firecracker 1.18 in Runs A and B on
-> 1 December 2026, with Run C in progress and its result pending; results in
+> 1 December 2026, then in Runs C and D, side by side against static microVMs; results in
 > [firecracker-results.md](firecracker-results.md), setup in
 > [firecracker-lab.md](firecracker-lab.md)) and a real-kernel adapter for cgroup v2
 > containers (`validation/cgroup_lab/`, measured). There is **no adapter yet** for QEMU,
@@ -77,7 +77,15 @@ deflate-on-OOM were not run.
    host has backed and the guest is not using. For Firecracker this is implemented:
    the agent reports each VM's Firecracker RSS, and the controller never lowers a
    limit, in one decision, by more than the memory the host has backed and the guest
-   is not using. Run C is its first real test (result pending).
+   is not using. In Runs C and D it held balloons at 0 when nothing backed was
+   unused. Combined under the rule written before Run D, the managed microVMs used
+   24.9% less host memory than static ones with no OOM kill, but on that
+   nested-virtualization host the balloons slowed the managed guests to about 30% of
+   the static guests' work and squeezed two of them to 3 and 0 MiB available; at
+   equal work the saving is an estimated 7 to 19%
+   ([firecracker-results.md](firecracker-results.md#runs-c-and-d-combined)). On a
+   lazily-backed host, memory a balloon returns costs the guest a page fault when it
+   is needed again, so an adapter has to weigh that cost, not only the memory freed.
 2. **Bigger memory, slower balloons.** Full VMs have 4 GiB to hundreds of GiB. The
    per-tick caps in MemoryOS are absolute numbers tuned for microVMs: the Console takes
    at most 512 MiB from a VM per 10-second interval (`HostConfig.inflate_rate_mib`, which
@@ -133,7 +141,10 @@ deflate-on-OOM were not run.
   per host: pressure and capacity. Output: a target limit in MiB with a reason.
 - **The guard rails.** A per-VM floor, a per-tick reclaim cap, back-off after a squeeze,
   the host capacity allocator, and the agent's local clamp that the Console cannot
-  override.
+  override. The squeeze check needs care per platform: on real Firecracker a guest's
+  MemTotal is about 41 MiB below its allocation, so the Console's check (demand >
+  limit + 1 MiB) never fired in Runs C and D and the back-off never triggered. The
+  fix, not done yet, is to judge a squeeze from the guest's MemAvailable.
 - **Normalisation by allocation.** Every memory feature is a fraction of the VM's
   allocation (with the size caveat in point 4 above).
 - **Calibration.** Adaptive conformal calibration adjusts each VM's bound online from
