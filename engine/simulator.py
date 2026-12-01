@@ -141,6 +141,8 @@ def simulate(
       2. Page cache fills part of the memory the guest can see but is not using.
          Resident memory = working set held + page cache.
          Host: used = sum(resident); overflow above capacity.
+         With host.lazy_backing, backed memory per VM: the most the guest has
+         held so far, never above what it can see (see _lazy_backing).
       3. Latency, guest OOM (only when deflate_on_oom is off) and host OOM
          (with OOM_COOLDOWN_TICKS), host pressure.
       4. Observation with a noisy working-set estimate and up to HISTORY_TICKS of history.
@@ -207,6 +209,9 @@ def simulate(
             raise ValueError(f"initial_cache must have {n} entries, got {given.shape[0]}")
         cache = np.clip(np.where(np.isfinite(given), given, 0.0), 0.0, allocated)
     deflate_on_oom = enforcing and bool(host.deflate_on_oom)
+    lazy = bool(getattr(host, "lazy_backing", False))
+    backed_overhead = float(getattr(host, "backed_overhead_mib", 0.0))
+    backed = np.zeros(n)  # a fresh boot: the host has backed nothing yet
     cache_fill = float(host.page_cache_fill)
     cache_growth = float(host.page_cache_growth) * allocated
     emergency_deflates = 0
@@ -236,6 +241,10 @@ def simulate(
         squeezed_series = np.zeros((ticks, n), dtype=bool)
         upper_series = np.full((ticks, n), np.nan)
         risk_series = np.full((ticks, n), np.nan)
+    if lazy:
+        backed_series = np.empty(ticks)
+        if record_vm_series:
+            vm_backed_series = np.empty((ticks, n))
 
     zeros = np.zeros(n)
     no_squeeze = np.zeros(n, dtype=bool)
@@ -276,6 +285,8 @@ def simulate(
         cache_target = cache_fill * np.maximum(visible - working, 0.0)
         cache = np.where(cache < cache_target, np.minimum(cache_target, cache + cache_growth), cache_target)
         resident = working + cache
+        if lazy:
+            backed = _lazy_backing(backed, resident, visible if enforcing else current)
 
         # Host overflow.
         used = float(resident.sum())
@@ -326,6 +337,7 @@ def simulate(
             shortfall_mib=observed_shortfall,
             host_pressure=pressure,
             capacity_mib=host.capacity_mib,
+            backed_mib=backed + backed_overhead if lazy else None,
         )
 
         # 5. Decide, clip, rate-limit, allocate.
@@ -355,6 +367,10 @@ def simulate(
         used_series[t] = used
         pressure_series[t] = pressure
         squeezed_count[t] = int(squeezed.sum())
+        if lazy:
+            backed_series[t] = float(backed.sum())
+            if record_vm_series:
+                vm_backed_series[t] = backed
         if record_vm_series:
             limit_series[t] = current
             resident_series[t] = resident
@@ -403,8 +419,36 @@ def simulate(
         result.squeezed = squeezed_series
         result.forecast_upper_mib = upper_series
         result.risk_level = risk_series
+    if lazy:
+        result.backed_mib = backed_series
+        if record_vm_series:
+            result.vm_backed_mib = vm_backed_series
     result.final_history = np.array(history_buffer[max(0, history_pos - HISTORY_TICKS) : history_pos])
     return result
+
+
+def _lazy_backing(backed, resident, visible):
+    """Host memory backing each VM after this tick, under lazy backing.
+
+    The host backs a page the first time the guest touches it and keeps it
+    backed after the guest frees it, so backing follows the most the guest has
+    held. Pages the guest cannot see are never backed: a balloon hands its pages
+    back to the host, so lowering a limit lowers backing with it. `visible` is
+    the limit in force for balloon strategies (the bookkeeping for free page
+    reporting, whose reported pages the host also takes back), so static ends
+    up at the running maximum of resident memory. Backing never drops below
+    what the guest holds right now.
+
+    This is pessimistic for ballooning: an inflating balloon is assumed to take
+    never-backed free pages first, so lowering a limit that is still above what
+    the guest ever touched frees no host memory at all. The same assumption
+    makes MemoryOS's backed-memory cap weaker here than on a real host: a Linux
+    guest tends to hand the balloon recently freed (backed) pages first, so
+    backing falls after an inflation and the cap then stops; here backing only
+    falls once the limit is below it, so the cap slows the descent of a limit
+    over never-backed memory but does not stop it.
+    """
+    return np.maximum(np.minimum(np.maximum(backed, resident), visible), resident)
 
 
 def _optional_float(values, i):

@@ -50,6 +50,12 @@ class HostConfig:
     # using. A balloon evicts it cheaply; free page reporting cannot return it.
     page_cache_fill: float = 0.5
     page_cache_growth: float = 0.01  # cache growth per tick, as a fraction of allocation
+    # Lazy host backing, as in Firecracker: the host backs a guest page only once the
+    # guest touches it, and keeps it backed until the balloon takes it. When on, the
+    # twin tracks backed memory per VM and reports it to the strategy
+    # (Observation.backed_mib). Off by default so earlier results are unchanged.
+    lazy_backing: bool = False
+    backed_overhead_mib: float = 32.0  # fixed host memory per VM in backed_mib (the VMM process itself)
 
 
 @dataclass
@@ -68,6 +74,10 @@ class Observation:
     host_pressure: float  # 0..100, like Linux PSI "some avg10"
     capacity_mib: int
     resident_mib: np.ndarray | None = None  # (n,) memory the guest holds: working set plus page cache
+    # (n,) host memory backing each VM as the hypervisor reports it (for Firecracker
+    # the VMM process VmRSS, which includes about 30 MiB of fixed overhead); NaN
+    # where unknown. None when the hypervisor reports nothing.
+    backed_mib: np.ndarray | None = None
 
 
 @dataclass
@@ -143,6 +153,11 @@ class SimResult:
     latency_samples: np.ndarray | None = None  # flat array of every VM-tick latency, for percentiles
     emergency_deflates: int = 0  # deflate-on-OOM events (a guest took memory back to avoid an OOM kill)
     final_cache: np.ndarray | None = None  # (n,) page cache at the end, for resuming
+    # Only with host.lazy_backing: guest memory the host has backed, without the
+    # fixed per-VM overhead. (ticks,) summed over VMs, and (ticks, n) per VM when
+    # record_vm_series is on.
+    backed_mib: np.ndarray | None = None
+    vm_backed_mib: np.ndarray | None = None
 
     @property
     def oom_kills(self):

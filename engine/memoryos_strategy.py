@@ -11,6 +11,18 @@ Each tick, for every VM:
 4. Set the limit to the bound plus headroom, with guard rails: a per-VM floor,
    latency-critical protection, a back-off after a squeeze, and a cap on how
    much memory one tick may take from a VM.
+5. Before the step cap and latency-critical protection of step 4: reclaim
+   only memory the host can get back, and only once the forecast has stayed
+   low. Where the hypervisor reports how much host memory backs a VM
+   (Observation.backed_mib), a limit is never lowered by more than the memory
+   that is backed and not in the guest's working set: a hypervisor like
+   Firecracker only backs guest pages that were touched, so ballooning pages
+   the host never backed squeezes the guest and frees nothing. Then a
+   hysteresis that is slow to take and fast to give: a higher target applies
+   at once, a lower one only after it has stayed at least min_reclaim_mib
+   below the limit for inflate_dwell_ticks ticks in a row, and then only down
+   to the highest target seen in that run, so the controller does not inflate
+   and deflate the same balloon on every wiggle of the forecast.
 
 The controller only sees Observations (noisy estimates), never true demand, so
 misses are counted against the observed peak, capped at the allocation (a guest
@@ -29,6 +41,7 @@ Pure Python and numpy. No Django imports.
 from __future__ import annotations
 
 import math
+import numbers
 
 import numpy as np
 
@@ -43,6 +56,9 @@ ACI_GAMMA_PER_RISK = 0.25
 
 REASON_LATENCY_CRITICAL = "latency-critical: not reclaimed"
 REASON_BACKOFF = "squeezed: backing off"
+# Reason prefix when the backed-memory cap is what keeps a limit where it is.
+# (It avoids the word "back": the console reads that as a back-off.)
+REASON_UNBACKED = "hold: host never allocated this memory"
 
 # Back-off end tick meaning "no back-off" (any real tick is larger).
 _NO_BACKOFF = -(2**62)
@@ -108,6 +124,29 @@ def _state_vector(values, n):
     return array
 
 
+def _saved_streak(state, n):
+    """
+    (streak (n,) int, streak max (n,) float) from a saved state.
+
+    The inflation streak is a soft hint, so a state without it (saved before
+    it existed) or with an unreadable one restarts every dwell count instead of
+    rejecting the whole state.
+    """
+    fresh = np.zeros(n, dtype=np.int64), np.full(n, np.nan)
+    if "inflate_streak" not in state and "inflate_streak_max" not in state:
+        return fresh
+    try:
+        streak = np.asarray(state.get("inflate_streak", [0] * n), dtype=np.float64).reshape(-1)
+        highest = _state_vector(state.get("inflate_streak_max", [None] * n), n)
+        if streak.shape != (n,) or not np.isfinite(streak).all():
+            return fresh
+    except (TypeError, ValueError, OverflowError):
+        return fresh
+    streak = np.maximum(streak, 0).astype(np.int64)
+    highest = np.where((streak > 0) & np.isfinite(highest), highest, np.nan)
+    return streak, highest
+
+
 class MemoryOSStrategy(Strategy):
     """
     Forecast-driven memory reclaim under a risk budget.
@@ -130,11 +169,20 @@ class MemoryOSStrategy(Strategy):
     backoff_ticks: after a squeeze, ticks during which the VM's limit may not fall.
         The back-off is counted in ticks of time, so a VM squeezed at tick t is
         held at ticks t .. t + backoff_ticks - 1 even if some ticks are skipped.
+    inflate_dwell_ticks: decisions in a row a lower target must persist before
+        the limit falls. 1 lowers at once (the behaviour before hysteresis).
+    min_reclaim_mib: deadband. A target less than this far below the limit
+        holds the limit instead of lowering it. Raising is never delayed.
+    backed_overhead_mib: fixed host memory in Observation.backed_mib that is
+        not guest memory (the hypervisor process itself, about 30 MiB for
+        Firecracker), subtracted before the backed-memory cap.
 
     decide() calls must have increasing ticks. A call for the same tick as the
     previous one is treated as a retry of that decision: nothing is scored
-    twice and the back-off is unchanged. A call for an earlier tick means a new
-    run on this object without reset(), so the controller starts fresh.
+    twice, the back-off is unchanged and the inflation streaks are not counted
+    twice (within one object; after set_state a retry of the saved tick counts
+    toward the dwell again). A call for an earlier tick means a new run on this
+    object without reset(), so the controller starts fresh.
     """
 
     name = "memoryos"
@@ -151,6 +199,9 @@ class MemoryOSStrategy(Strategy):
         aci_gamma=None,
         residual_window=240,
         backoff_ticks=6,
+        inflate_dwell_ticks=3,
+        min_reclaim_mib=64.0,
+        backed_overhead_mib=32.0,
     ):
         # Written as "not (valid)" so NaN is rejected too.
         if not 0.0 < risk_budget < 1.0:
@@ -165,6 +216,18 @@ class MemoryOSStrategy(Strategy):
             raise ValueError("backoff_ticks must be >= 0")
         if not residual_window >= 1:
             raise ValueError("residual_window must be >= 1")
+        if not (
+            isinstance(inflate_dwell_ticks, numbers.Real)
+            and not isinstance(inflate_dwell_ticks, bool)
+            and math.isfinite(inflate_dwell_ticks)
+            and float(inflate_dwell_ticks).is_integer()
+            and inflate_dwell_ticks >= 1
+        ):
+            raise ValueError("inflate_dwell_ticks must be a whole number >= 1")
+        if not 0.0 <= min_reclaim_mib < math.inf:
+            raise ValueError("min_reclaim_mib must be finite and >= 0")
+        if not 0.0 <= backed_overhead_mib < math.inf:
+            raise ValueError("backed_overhead_mib must be finite and >= 0")
         self.uses_fallback_forecaster = forecaster is None
         self.forecaster = forecaster if forecaster is not None else RollingMaxForecaster(window=12)
         self.risk_budget = float(risk_budget)
@@ -180,11 +243,17 @@ class MemoryOSStrategy(Strategy):
         self.aci_gamma = float(aci_gamma)
         self.residual_window = int(residual_window)
         self.backoff_ticks = int(backoff_ticks)
+        self.inflate_dwell_ticks = int(inflate_dwell_ticks)
+        self.min_reclaim_mib = float(min_reclaim_mib)
+        self.backed_overhead_mib = float(backed_overhead_mib)
         self.n = None
         self._conformal = None
         self._pending = {}  # issue tick -> (point (n,), upper (n,)) in MiB
         self._recent = {}  # tick -> demand estimate (n,) in MiB, NaN where unknown
         self._backoff_until = np.zeros(0, dtype=np.int64)  # back-off holds while tick < this
+        self._streak = np.zeros(0, dtype=np.int64)  # decisions in a row with a target below the deadband
+        self._streak_max = np.zeros(0)  # highest such target in the current streak, NaN when none
+        self._streak_before = None  # streak state before the last decision, to replay a retry
         self._last_tick = None
 
     # -- lifecycle -----------------------------------------------------------
@@ -212,6 +281,9 @@ class MemoryOSStrategy(Strategy):
             "aci_gamma": self.aci_gamma,
             "residual_window": self.residual_window,
             "backoff_ticks": self.backoff_ticks,
+            "inflate_dwell_ticks": self.inflate_dwell_ticks,
+            "min_reclaim_mib": self.min_reclaim_mib,
+            "backed_overhead_mib": self.backed_overhead_mib,
         }
 
     def _new_conformal(self, n):
@@ -229,6 +301,9 @@ class MemoryOSStrategy(Strategy):
         self._pending = {}
         self._recent = {}
         self._backoff_until = np.full(self.n, _NO_BACKOFF, dtype=np.int64)
+        self._streak = np.zeros(self.n, dtype=np.int64)
+        self._streak_max = np.full(self.n, np.nan)
+        self._streak_before = None
         self._last_tick = None
 
     def reset(self, specs, host):
@@ -290,7 +365,12 @@ class MemoryOSStrategy(Strategy):
             # Time went backwards: a new run on this object without reset(). Start clean.
             self._init_runtime(n)
         # tick == self._last_tick is a retry of the last decision: the bounds due at this
-        # tick were already scored, so nothing is scored twice.
+        # tick were already scored, so nothing is scored twice, and the inflation
+        # streaks start again from where they were before that decision.
+        if self._last_tick is not None and tick == self._last_tick and self._streak_before is not None:
+            self._streak, self._streak_max = (a.copy() for a in self._streak_before)
+        else:
+            self._streak_before = (self._streak.copy(), self._streak_max.copy())
 
         raw_estimate = _vector(obs.demand_estimate, n, "demand_estimate")
         known = np.isfinite(raw_estimate)
@@ -332,19 +412,68 @@ class MemoryOSStrategy(Strategy):
             need = np.where(squeezed, np.maximum(estimate, limit + shortfall) * headroom, 0.0)
             target = np.where(backing_off, np.maximum(target, np.maximum(limit, need)), target)
 
+        # 5a. Never lower a limit by more than the host has backed and the guest is not using.
+        wanted = target.copy()
+        backed = None if getattr(obs, "backed_mib", None) is None else _vector(obs.backed_mib, n, "backed_mib")
+        capped = np.zeros(n, dtype=bool)
+        if backed is not None:
+            known_backed = np.isfinite(backed)
+            if known_backed.any():
+                reclaimable = np.maximum(0.0, np.maximum(backed, 0.0) - self.backed_overhead_mib - estimate)
+                cap = np.where(known_backed, limit - reclaimable, -np.inf)
+                capped = cap > target
+                target = np.maximum(target, cap)
+
+        # 5b. Hysteresis: slow to take, fast to give.
+        target, waiting, lowered = self._hysteresis(target, limit, critical)
+
         step_floor = limit - self.max_step_mib
         step_limited = target < step_floor
         target = np.maximum(target, step_floor)
         target = np.where(critical, allocated, target)
         target = np.minimum(target, allocated)
 
-        reasons = self._reasons(target, limit, upper, alpha_t, critical, backing_off, step_limited)
+        unbacked = capped & (wanted < limit - self.min_reclaim_mib) & ~lowered & (waiting == 0)
+        reasons = self._reasons(
+            target, limit, upper, alpha_t, critical, backing_off, step_limited,
+            capped=capped, unbacked=unbacked, backed=backed, waiting=waiting, lowered=lowered,
+            dwell=self.inflate_dwell_ticks,
+        )
         return Decision(target_limit=target, forecast_upper=upper, risk_level=alpha_t, reasons=reasons)
 
+    def _hysteresis(self, raw, limit, critical):
+        """
+        (target, wait count, lowered) after the dwell and deadband, updating the streaks.
+
+        Above the limit: the raw target at once, streak cleared. Within
+        min_reclaim_mib below it: hold the limit, streak cleared. Further
+        below: count the decision; on the inflate_dwell_ticks-th in a row,
+        lower to the highest raw target of the streak and clear it, else hold.
+        wait count is the streak length for VMs still holding (0 otherwise).
+        """
+        low = raw < limit - self.min_reclaim_mib
+        streak = np.where(low, self._streak + 1, 0)
+        highest = np.where(low, np.fmax(self._streak_max, raw), np.nan)
+        lowered = low & (streak >= self.inflate_dwell_ticks) & ~critical
+        target = np.where(raw > limit, raw, np.where(lowered, highest, limit))
+        waiting = np.where(low & ~lowered & ~critical, streak, 0)
+        done = lowered | critical
+        self._streak = np.where(done, 0, streak).astype(np.int64)
+        self._streak_max = np.where(done, np.nan, highest)
+        return target, waiting, lowered
+
     @staticmethod
-    def _reasons(target, limit, upper, alpha_t, critical, backing_off, step_limited):
+    def _reasons(
+        target, limit, upper, alpha_t, critical, backing_off, step_limited,
+        capped=None, unbacked=None, backed=None, waiting=None, lowered=None, dwell=1,
+    ):
+        n = target.shape[0]
+        capped = np.zeros(n, dtype=bool) if capped is None else capped
+        unbacked = np.zeros(n, dtype=bool) if unbacked is None else unbacked
+        waiting = np.zeros(n, dtype=np.int64) if waiting is None else waiting
+        lowered = np.zeros(n, dtype=bool) if lowered is None else lowered
         reasons = []
-        for i in range(target.shape[0]):
+        for i in range(n):
             if critical[i]:
                 reasons.append(REASON_LATENCY_CRITICAL)
                 continue
@@ -354,10 +483,21 @@ class MemoryOSStrategy(Strategy):
             basis = f"bound {format_mib(upper[i])} at {alpha_t[i] * 100:.1f}% risk"
             delta = target[i] - limit[i]
             if delta <= -1.0:
-                step = " (step limit)" if step_limited[i] else ""
-                reasons.append(f"reclaim {format_mib(-delta)}{step}: {basis}")
+                notes = []
+                if step_limited[i]:
+                    notes.append("step limit")
+                if capped[i]:
+                    notes.append("limited to unused host memory")
+                note = f" ({', '.join(notes)})" if notes else ""
+                why = f"forecast low for {dwell} ticks, " if lowered[i] and dwell > 1 else ""
+                reasons.append(f"reclaim {format_mib(-delta)}{note}: {why}{basis}")
             elif delta >= 1.0:
-                reasons.append(f"return {format_mib(delta)}: {basis}")
+                reasons.append(f"return {format_mib(delta)}: forecast rose, {basis}")
+            elif unbacked[i]:
+                held = "" if backed is None else f" (host RSS {format_mib(max(float(backed[i]), 0.0))})"
+                reasons.append(f"{REASON_UNBACKED}{held}")
+            elif waiting[i] > 0:
+                reasons.append(f"wait {int(waiting[i])}/{dwell}: forecast low, {basis}")
             else:
                 reasons.append(f"hold: {basis}")
         return reasons
@@ -393,6 +533,8 @@ class MemoryOSStrategy(Strategy):
             ],
             "recent": [{"tick": int(s), "estimate": _json_floats(e)} for s, e in sorted(self._recent.items())],
             "backoff_until": self._backoff_until.tolist(),
+            "inflate_streak": self._streak.tolist(),
+            "inflate_streak_max": _json_floats(self._streak_max),
         }
 
     def set_state(self, state):
@@ -404,7 +546,9 @@ class MemoryOSStrategy(Strategy):
         number of VMs than the fleet given to reset() (a VM was added or
         removed), or malformed in any way (missing fields, wrong lengths, values
         that are not numbers). A bad saved state therefore never fails a request;
-        the controller just starts learning again.
+        the controller just starts learning again. The inflation streaks are the
+        exception: a state without them, or with unreadable ones, is restored
+        with every streak at zero.
         """
         if not isinstance(state, dict) or not state or state.get("version") != STATE_VERSION:
             return False
@@ -430,6 +574,7 @@ class MemoryOSStrategy(Strategy):
                 backoff_until = np.where(remaining > 0, start + remaining, _NO_BACKOFF)
             if backoff_until.shape != (n,):
                 raise ValueError("saved back-off has the wrong length")
+            streak, streak_max = _saved_streak(state, n)
         except (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError):
             return False
 
@@ -438,5 +583,8 @@ class MemoryOSStrategy(Strategy):
         self._pending = pending
         self._recent = recent
         self._backoff_until = backoff_until
+        self._streak = streak
+        self._streak_max = streak_max
+        self._streak_before = None
         self._last_tick = last_tick
         return True

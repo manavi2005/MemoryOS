@@ -261,7 +261,7 @@ class PageCopyAndChartTests(TestCase):
         response = self.client.get(reverse("fleet:dashboard"))
         host = response.context["hosts"][0]
         self.assertContains(response, f'value="{host.reclaimed_mib}"')
-        self.assertContains(response, 'aria-label="Share of allocation reclaimed"')
+        self.assertContains(response, 'aria-label="Share of allocation held by balloons"')
 
     def test_host_page_shows_risk_budget_as_percent(self):
         response = self.client.get(self.host.get_absolute_url())

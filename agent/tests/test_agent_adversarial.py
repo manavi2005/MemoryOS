@@ -304,14 +304,16 @@ class FleetExtremesTests(LiveModeBase):
         for vm_id, fake in fakes.items():
             self.assertEqual(fake.patches, [{"amount_mib": expected[vm_id]}], vm_id)
 
-    def test_no_vm_readable_still_posts_and_ignores_targets(self):
+    def test_no_vm_readable_posts_nothing_and_changes_nothing(self):
+        # The Console rejects an empty "vms" list with HTTP 400, so nothing is sent.
         vms = [self.vm("vm-0001"), self.vm("vm-0002")]  # no sockets at all
         self.console.limits = {"vm-0001": 1024, "vm-0002": 1024}
         agent = self.make_agent(vms)
         with self.assertLogs(LOGGER, level="INFO"):
             report = agent.run_once()
-        self.assertEqual((report.status, report.vms_read, report.changed), ("ok", 0, 0))
-        self.assertEqual(self.console.requests[0]["payload"]["vms"], [])
+        self.assertEqual((report.status, report.vms_read, report.changed), ("nothing_to_post", 0, 0))
+        self.assertEqual(self.console.requests, [])
+        self.assertEqual(agent.moved_vms(), [])
 
     def test_garbage_balloon_statistics_skip_only_that_vm(self):
         good = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))

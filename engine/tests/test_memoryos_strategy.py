@@ -17,6 +17,11 @@ HAS_TWIN = (
 )
 
 
+# The controller before hysteresis: lowers at once, no deadband. Tests of other
+# mechanisms use it so they test only that mechanism.
+NO_HYSTERESIS = {"inflate_dwell_ticks": 1, "min_reclaim_mib": 0.0}
+
+
 def make_specs(allocs, critical=()):
     return [
         VMSpec(vm_id=f"vm{i}", family="web", allocated_mib=int(a), latency_critical=i in critical)
@@ -126,13 +131,13 @@ class DecisionTests(unittest.TestCase):
 
     def test_reclaim_is_rate_limited(self):
         fake = FakeHost(self.specs, steady_demand(30, self.allocs))
-        strategy = self.fresh(max_step_mib=300)
+        strategy = self.fresh(max_step_mib=300, **NO_HYSTERESIS)
         for t in range(30):
             obs = fake.observation(t)
             decision = strategy.decide(obs)
             self.assertTrue(np.all(decision.target_limit >= obs.limit - 300 - 1e-9))
             fake.apply(decision)
-        first = MemoryOSStrategy(max_step_mib=300)
+        first = MemoryOSStrategy(max_step_mib=300, **NO_HYSTERESIS)
         first.reset(self.specs, self.host)
         d0 = first.decide(FakeHost(self.specs, steady_demand(1, self.allocs)).observation(0))
         self.assertEqual(d0.target_limit[3], 8192 - 300)
@@ -154,7 +159,7 @@ class DecisionTests(unittest.TestCase):
 
     def test_squeeze_starts_a_backoff(self):
         fake = FakeHost(self.specs, steady_demand(60, self.allocs))
-        strategy = self.fresh(backoff_ticks=6)
+        strategy = self.fresh(backoff_ticks=6, **NO_HYSTERESIS)
         fake.run(strategy, 40)
         squeezed = np.array([False, False, False, True])
         decision = strategy.decide(fake.observation(40, squeezed=squeezed))

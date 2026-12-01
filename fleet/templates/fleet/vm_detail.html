@@ -10,6 +10,7 @@
       {% if is_twin %}<span class="badge badge-info">Digital twin</span>{% endif %}
     </h1>
     <p>{{ workload_label }} on {{ host.name }}. How its working set moved against the memory limit MemoryOS set and the calibrated forecast bound{% if is_twin %}, from the digital twin's simulation{% endif %}.</p>
+    {% if vm.history_start_tick %}<p class="small muted">The guest rebooted at tick {{ vm.history_start_tick }}. The controller ignores this VM's telemetry from before then and calibrates it from scratch.</p>{% endif %}
   </div>
   <div class="page-actions">
     <form method="post" action="{% url 'fleet:vm_explain' vm.pk %}">
@@ -31,7 +32,7 @@
     <progress class="meter mt-1" value="{{ vm.current_limit_mib }}" max="{{ vm.allocated_mib }}">{{ limit_pct }}%</progress>
   </div>
   <div class="card kpi kpi-accent">
-    <div class="kpi-label">Reclaimed</div>
+    <div class="kpi-label">Held by balloon</div>
     <div class="kpi-value">{{ reclaimed }}<small>MiB</small></div>
     <div class="kpi-note">{{ limit_pct }}% of allocation still available to the guest</div>
   </div>
@@ -42,7 +43,14 @@
   </div>
 </div>
 
-<div class="grid grid-2 section">
+<div class="grid {% if backed_mib is not None %}grid-3{% else %}grid-2{% endif %} section">
+  {% if backed_mib is not None %}
+  <div class="card kpi">
+    <div class="kpi-label">Backed by host</div>
+    <div class="kpi-value">{{ backed_mib }}<small>MiB</small></div>
+    <div class="kpi-note">Firecracker process RSS at tick {{ backed_tick }}: what the host really spends on this VM, including a few tens of MiB of VMM overhead.</div>
+  </div>
+  {% endif %}
   <div class="card kpi">
     <div class="kpi-label">Forecast miss rate</div>
     <div class="kpi-value">{% if stats.miss_rate_pct is not None %}{{ stats.miss_rate_pct }}<small>%</small>{% else %}<span class="faint">n/a</span>{% endif %}</div>
