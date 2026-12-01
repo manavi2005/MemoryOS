@@ -1,0 +1,106 @@
+{
+  "meta": {
+    "image": "research-flink-py:latest",
+    "tick_seconds": 2.0,
+    "duration_seconds": 300.0,
+    "workloads": [
+      {
+        "name": "web",
+        "kind": "web",
+        "family": "web",
+        "seed": 11,
+        "memory_max_mib": 768
+      },
+      {
+        "name": "etl",
+        "kind": "batch_etl",
+        "family": "batch",
+        "seed": 12,
+        "memory_max_mib": 1024
+      },
+      {
+        "name": "model",
+        "kind": "ml_inference",
+        "family": "ml_inference",
+        "seed": 13,
+        "memory_max_mib": 768
+      },
+      {
+        "name": "build",
+        "kind": "ci_build",
+        "family": "ci_build",
+        "seed": 14,
+        "memory_max_mib": 1024
+      },
+      {
+        "name": "sandbox",
+        "kind": "agent_sandbox",
+        "family": "agent_sandbox",
+        "seed": 15,
+        "memory_max_mib": 1024
+      },
+      {
+        "name": "parked",
+        "kind": "idle",
+        "family": "idle",
+        "seed": 16,
+        "memory_max_mib": 384
+      },
+      {
+        "name": "leaky",
+        "kind": "leaky",
+        "family": "leaky",
+        "seed": 17,
+        "memory_max_mib": 768
+      },
+      {
+        "name": "reader",
+        "kind": "cache_reader",
+        "family": "web",
+        "seed": 18,
+        "memory_max_mib": 768
+      }
+    ],
+    "forecaster": "trained quantile model (never trained on this data)",
+    "squeeze_stall_fraction": 0.02,
+    "emergency_stall_fraction": 0.3
+  },
+  "controllers": [
+    {
+      "controller": "static",
+      "ticks": 88,
+      "mean_reclaimed_mib": 0.0,
+      "mean_used_mib": 1723.1954545454546,
+      "stall_seconds_total": 0.0,
+      "squeezed_share": 0.0,
+      "emergency_deflates": 0,
+      "oom_kills": 0,
+      "forecast_miss_rate": null,
+      "total_allocated_mib": 6528.0
+    },
+    {
+      "controller": "reactive_balloon",
+      "ticks": 97,
+      "mean_reclaimed_mib": 3926.6701030927834,
+      "mean_used_mib": 1434.580412371134,
+      "stall_seconds_total": 59.4202,
+      "squeezed_share": 0.09664948453608248,
+      "emergency_deflates": 45,
+      "oom_kills": 0,
+      "forecast_miss_rate": null,
+      "total_allocated_mib": 6528.0
+    },
+    {
+      "controller": "memoryos",
+      "ticks": 90,
+      "mean_reclaimed_mib": 3711.6322222222225,
+      "mean_used_mib": 1435.4455555555558,
+      "stall_seconds_total": 4.4864,
+      "squeezed_share": 0.009722222222222222,
+      "emergency_deflates": 4,
+      "oom_kills": 0,
+      "forecast_miss_rate": 0.018465909090909092,
+      "total_allocated_mib": 6528.0
+    }
+  ]
+}
