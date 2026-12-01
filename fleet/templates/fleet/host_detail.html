@@ -84,6 +84,8 @@
   <p class="legend-note">Empty means no VM ran short of memory in this window.</p>
 </section>
 
+{% if host.vms.exists %}{% include "fleet/partials/risk_dial.html" %}{% endif %}
+
 {% if not is_twin %}
 <section class="section card">
   <div class="card-head"><h2>Install the agent</h2></div>
