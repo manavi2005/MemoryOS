@@ -1,0 +1,33 @@
+forecaster: trained model
+running static for 300 s ...
+{"controller": "static", "strategy": "static", "seed_offset": 0, "inflate_rate_mib": 256, "seconds_per_tick": 2.0445007102276906, "ticks": 88, "mean_reclaimed_mib": 0.0, "mean_used_mib": 1724.9045454545455, "stall_seconds_total": 0.0, "squeezed_share": 0.0, "emergency_deflates": 0, "oom_kills": 0, "forecast_miss_rate": null, "total_allocated_mib": 6528.0}
+running static#2 for 300 s ...
+{"controller": "static#2", "strategy": "static", "seed_offset": 0, "inflate_rate_mib": 256, "seconds_per_tick": 2.04357167707944, "ticks": 88, "mean_reclaimed_mib": 0.0, "mean_used_mib": 1733.4840909090906, "stall_seconds_total": 0.0, "squeezed_share": 0.0, "emergency_deflates": 0, "oom_kills": 0, "forecast_miss_rate": null, "total_allocated_mib": 6528.0}
+wrote docs/validation/cgroup-lab/repeats/aa_static
+EXIT 0
+forecaster: trained model
+running reactive_balloon for 300 s ...
+{"controller": "reactive_balloon", "strategy": "reactive_balloon", "seed_offset": 100, "inflate_rate_mib": 256, "seconds_per_tick": 2.0802707554349857, "ticks": 46, "mean_reclaimed_mib": 4144.40652173913, "mean_used_mib": 1268.6826086956523, "stall_seconds_total": 23.359000000000005, "squeezed_share": 0.07880434782608696, "emergency_deflates": 18, "oom_kills": 0, "forecast_miss_rate": null, "total_allocated_mib": 6528.0}
+running memoryos for 300 s ...
+{"controller": "memoryos", "strategy": "memoryos", "seed_offset": 100, "inflate_rate_mib": 256, "seconds_per_tick": 2.0831416354088685, "ticks": 44, "mean_reclaimed_mib": 3565.8568181818177, "mean_used_mib": 1297.5500000000002, "stall_seconds_total": 6.5912999999999995, "squeezed_share": 0.02556818181818182, "emergency_deflates": 4, "oom_kills": 0, "forecast_miss_rate": 0.03273809523809524, "total_allocated_mib": 6528.0}
+wrote docs/validation/cgroup-lab/repeats/seed100
+EXIT 0
+forecaster: trained model
+running reactive_balloon for 300 s ...
+{"controller": "reactive_balloon", "strategy": "reactive_balloon", "seed_offset": 0, "inflate_rate_mib": 128.0, "seconds_per_tick": 2.0408361597933578, "ticks": 97, "mean_reclaimed_mib": 3751.3505154639174, "mean_used_mib": 1432.2525773195875, "stall_seconds_total": 48.07080000000001, "squeezed_share": 0.08118556701030928, "emergency_deflates": 33, "oom_kills": 0, "forecast_miss_rate": null, "total_allocated_mib": 6528.0}
+wrote docs/validation/cgroup-lab/repeats/reactive_rate128
+EXIT 0
+forecaster: trained model
+running static for 300 s ...
+{"controller": "static", "strategy": "static", "seed_offset": 100, "inflate_rate_mib": 256, "seconds_per_tick": 2.0833577182617904, "ticks": 42, "mean_reclaimed_mib": 0.0, "mean_used_mib": 1580.411904761905, "stall_seconds_total": 0.0, "squeezed_share": 0.0, "emergency_deflates": 0, "oom_kills": 0, "forecast_miss_rate": null, "total_allocated_mib": 6528.0}
+wrote docs/validation/cgroup-lab/repeats/static_seed100
+EXIT 0
+forecaster: trained model
+running static for 300 s ...
+{"controller": "static", "strategy": "static", "seed_offset": 200, "inflate_rate_mib": 256, "seconds_per_tick": 2.0550412095826007, "ticks": 67, "mean_reclaimed_mib": 0.0, "mean_used_mib": 1624.4552238805973, "stall_seconds_total": 0.0, "squeezed_share": 0.0, "emergency_deflates": 0, "oom_kills": 0, "forecast_miss_rate": null, "total_allocated_mib": 6528.0}
+running reactive_balloon for 300 s ...
+{"controller": "reactive_balloon", "strategy": "reactive_balloon", "seed_offset": 200, "inflate_rate_mib": 256, "seconds_per_tick": 2.051244734374955, "ticks": 72, "mean_reclaimed_mib": 4287.140277777778, "mean_used_mib": 1316.4708333333333, "stall_seconds_total": 35.88950000000001, "squeezed_share": 0.09027777777777778, "emergency_deflates": 24, "oom_kills": 0, "forecast_miss_rate": null, "total_allocated_mib": 6528.0}
+running memoryos for 300 s ...
+{"controller": "memoryos", "strategy": "memoryos", "seed_offset": 200, "inflate_rate_mib": 256, "seconds_per_tick": 2.0528000356229628, "ticks": 69, "mean_reclaimed_mib": 3771.2840579710146, "mean_used_mib": 1313.813043478261, "stall_seconds_total": 7.353499999999999, "squeezed_share": 0.019927536231884056, "emergency_deflates": 5, "oom_kills": 0, "forecast_miss_rate": 0.022388059701492536, "total_allocated_mib": 6528.0}
+wrote docs/validation/cgroup-lab/repeats/seed200
+EXIT 0

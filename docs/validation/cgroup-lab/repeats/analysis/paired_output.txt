@@ -1,0 +1,35 @@
+seed 0 original/reactive_balloon etl: n=12 paired ratio median 9.94, max 14.92, ops >1.2x: 12, ops >2x: 12; static-vs-median worst 1.29; extra ms total 21498
+    ratios: 8.84 11.38 6.87 11.46 11.28 11.05 4.68 8.21 8.87 14.92 5.87 11.01
+seed 0 original/memoryos etl: n=13 paired ratio median 0.96, max 1.30, ops >1.2x: 2, ops >2x: 0; static-vs-median worst 1.29; extra ms total -65
+    ratios: 0.86 1.15 1.07 1.20 0.69 0.68 1.07 1.30 0.81 0.90 1.13 0.84 0.96
+seed 0 reactive_rate128/reactive_balloon etl: n=12 paired ratio median 7.45, max 21.23, ops >1.2x: 10, ops >2x: 9; static-vs-median worst 1.29; extra ms total 21208
+    ratios: 7.64 1.14 18.42 16.17 21.23 1.34 6.08 1.11 7.25 15.52 2.75 12.76
+seed 0 original/reactive_balloon sandbox: n=16 paired ratio median 1.32, max 2.53, ops >1.2x: 9, ops >2x: 1; static-vs-median worst 1.02; extra ms total 16552
+    ratios: 1.35 2.53 1.00 1.37 1.96 1.50 1.28 1.00 1.00 1.00 1.00 1.52 0.99 1.52 1.00 1.56
+seed 0 original/memoryos sandbox: n=16 paired ratio median 1.00, max 1.80, ops >1.2x: 2, ops >2x: 0; static-vs-median worst 1.02; extra ms total 2750
+    ratios: 1.00 0.99 0.99 1.00 1.80 1.01 1.00 1.00 1.00 1.01 1.01 1.00 0.99 1.41 1.00 0.99
+seed 0 reactive_rate128/reactive_balloon sandbox: n=16 paired ratio median 1.12, max 2.57, ops >1.2x: 8, ops >2x: 1; static-vs-median worst 1.02; extra ms total 14757
+    ratios: 1.29 0.97 1.31 1.00 2.57 1.01 1.22 1.46 1.00 1.00 1.00 1.47 0.99 1.40 1.00 1.82
+seed 0 original/reactive_balloon build: n=183 paired ratio median 1.01, max 67.75, ops >1.2x: 66, ops >2x: 25; static-vs-median worst 3.64; extra ms total 2630
+seed 0 original/memoryos build: n=187 paired ratio median 1.05, max 4.36, ops >1.2x: 69, ops >2x: 15; static-vs-median worst 3.64; extra ms total 204
+seed 0 reactive_rate128/reactive_balloon build: n=185 paired ratio median 0.94, max 58.52, ops >1.2x: 51, ops >2x: 17; static-vs-median worst 3.64; extra ms total 1449
+seed 100 seed100/reactive_balloon etl: n=4 paired ratio median 10.92, max 15.04, ops >1.2x: 4, ops >2x: 3; static-vs-median worst nan; extra ms total 7978
+    ratios: 8.94 1.43 15.04 12.91
+seed 100 seed100/memoryos etl: n=4 paired ratio median 1.26, max 8.83, ops >1.2x: 2, ops >2x: 1; static-vs-median worst nan; extra ms total 1575
+    ratios: 0.95 1.14 1.39 8.83
+seed 100 seed100/reactive_balloon sandbox: n=9 paired ratio median 1.03, max 2.02, ops >1.2x: 3, ops >2x: 1; static-vs-median worst nan; extra ms total 6957
+    ratios: 1.03 1.55 0.99 2.02 1.02 1.15 1.40 1.00 0.99
+seed 100 seed100/memoryos sandbox: n=9 paired ratio median 1.00, max 1.88, ops >1.2x: 1, ops >2x: 0; static-vs-median worst nan; extra ms total 2341
+    ratios: 1.00 1.13 1.00 1.88 1.02 0.99 1.00 1.04 0.99
+seed 100 seed100/reactive_balloon build: n=90 paired ratio median 0.88, max 22.05, ops >1.2x: 26, ops >2x: 10; static-vs-median worst nan; extra ms total 763
+seed 100 seed100/memoryos build: n=92 paired ratio median 0.88, max 3.90, ops >1.2x: 23, ops >2x: 6; static-vs-median worst nan; extra ms total -205
+seed 200 seed200/reactive_balloon etl: n=6 paired ratio median 14.66, max 16.90, ops >1.2x: 4, ops >2x: 4; static-vs-median worst nan; extra ms total 12230
+    ratios: 1.03 16.39 15.83 16.90 13.50 0.54
+seed 200 seed200/memoryos etl: n=6 paired ratio median 1.08, max 7.07, ops >1.2x: 3, ops >2x: 2; static-vs-median worst nan; extra ms total 2225
+    ratios: 0.78 0.62 7.07 6.50 1.37 0.66
+seed 200 seed200/reactive_balloon sandbox: n=9 paired ratio median 1.12, max 1.74, ops >1.2x: 2, ops >2x: 0; static-vs-median worst nan; extra ms total 6662
+    ratios: 1.11 1.17 1.74 0.99 1.12 1.00 1.48 1.15 1.01
+seed 200 seed200/memoryos sandbox: n=9 paired ratio median 1.00, max 1.46, ops >1.2x: 1, ops >2x: 0; static-vs-median worst nan; extra ms total 2006
+    ratios: 1.00 0.99 1.46 0.99 1.00 0.99 1.18 1.00 1.03
+seed 200 seed200/reactive_balloon build: n=139 paired ratio median 1.01, max 118.92, ops >1.2x: 51, ops >2x: 23; static-vs-median worst nan; extra ms total 3047
+seed 200 seed200/memoryos build: n=146 paired ratio median 0.97, max 3.68, ops >1.2x: 51, ops >2x: 29; static-vs-median worst nan; extra ms total 134

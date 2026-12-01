@@ -63,6 +63,8 @@ def stats(container_id):
         "inactive_file": memory_stat.get("inactive_file", 0),
         "some_total_us": pressure["some_total_us"],
         "full_total_us": pressure["full_total_us"],
+        # Evicted page cache that was needed again: harm that pressure-stall time misses.
+        "refault_file": memory_stat.get("workingset_refault_file", memory_stat.get("workingset_refault", 0)),
         "events_high": events.get("high", 0),
         "oom_kill": events.get("oom_kill", 0),
     }

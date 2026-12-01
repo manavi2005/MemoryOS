@@ -122,6 +122,9 @@ def agent_sandbox(rng, duration):
         started = time.monotonic()
         mb = int(min(40 * (1 + rng.pareto(1.6)), 520))
         tool = int(rng.integers(0, 3))
+        # Each tool needs a multiple of its input in memory (an FFT keeps input and output,
+        # a DataFrame carries overhead), so cap the input to fit the container's 1 GiB with room.
+        mb = min(mb, (480, 400, 260)[tool])
         if tool == 0:
             arr = rng.random(mb * MIB // 8)
             arr.sort()
