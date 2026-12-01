@@ -4,7 +4,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import Membership
@@ -12,7 +12,7 @@ from accounts.workspace import SESSION_KEY, ensure_personal_workspace
 from benchmarks.forms import BenchmarkFilterForm, BenchmarkForm
 from benchmarks.models import BenchmarkResult, BenchmarkRun
 from benchmarks.runner import run_benchmark
-from engine.catalog import STRATEGIES
+from engine.catalog import SCENARIOS, STRATEGIES
 
 User = get_user_model()
 
@@ -132,9 +132,8 @@ class AccessTests(BenchmarkTestBase):
         viewer = User.objects.create_user("viewer", password="pw-viewer-123")
         Membership.objects.create(user=viewer, workspace=self.workspace, role=Membership.Role.VIEWER)
         self.client.force_login(viewer)
-        session = self.client.session
-        session[SESSION_KEY] = self.workspace.pk
-        session.save()
+        self.client.post(reverse("accounts:switch_workspace"), {"workspace_id": self.workspace.pk})
+        self.assertEqual(self.client.session[SESSION_KEY], self.workspace.pk)
 
     def test_viewer_post_is_403(self):
         self._as_viewer()
@@ -297,8 +296,40 @@ class ExplainTests(BenchmarkTestBase):
         self.assertEqual(response.status_code, 405)
 
     def test_explain_rate_limited(self):
-        with mock.patch("benchmarks.views.hit", return_value=(False, 30)), \
+        with mock.patch("benchmarks.views.ai_allowed", return_value=(False, 30)), \
                 mock.patch("benchmarks.views.explain") as explain:
             response = self.client.post(reverse("benchmarks:explain", args=[self.bench.pk]), follow=True)
         explain.assert_not_called()
         self.assertContains(response, "limit for AI requests")
+
+
+class ReviewFixTests(BenchmarkTestBase):
+    def test_committed_chart_legend_and_tooltip_use_display_names(self):
+        from benchmarks.views import chart_specs
+
+        committed = chart_specs(self.bench)["committed"]
+        color = committed["encoding"]["color"]
+        self.assertEqual(color["field"], "strategy")  # the fixed strategy palette is keyed by strategy
+        expr = color["legend"]["labelExpr"]
+        for key, label in STRATEGIES.items():
+            self.assertIn(json.dumps(key), expr)
+            self.assertIn(json.dumps(label), expr)
+        self.assertEqual(committed["encoding"]["tooltip"][0]["field"], "label")
+
+    def test_reproduce_box_uses_the_form_units(self):
+        response = self.client.get(reverse("benchmarks:detail", args=[self.bench.pk]))
+        self.assertContains(response, "<dt>Risk budget</dt><dd>2%</dd>", html=True)
+        self.assertNotContains(response, "<dd>0.02</dd>", html=True)
+        self.assertContains(response, SCENARIOS["web_mix"])
+
+    @override_settings(MEMORYOS_SIMULATION_RATE_LIMITS={"user": [(1, 60)], "workspace": [(100, 60)]})
+    def test_benchmark_create_is_rate_limited(self):
+        data = {"name": "Quick", "scenario": "web_mix", "vm_count": 4, "host_memory_gib": 32,
+                "duration_ticks": 360, "seed": 1, "risk_budget_pct": 2.0, "headroom_pct": 10.0}
+        self.assertEqual(self.client.post(reverse("benchmarks:create"), data).status_code, 302)
+        count = BenchmarkRun.objects.count()
+        response = self.client.post(reverse("benchmarks:create"), data)
+        self.assertEqual(response.status_code, 429)
+        self.assertContains(response, "Too many simulations", status_code=429)
+        self.assertEqual(BenchmarkRun.objects.count(), count)
+

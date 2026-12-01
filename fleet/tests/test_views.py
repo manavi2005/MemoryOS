@@ -220,7 +220,7 @@ class MutationTests(FleetViewTestBase):
         self.assertContains(response, "Why MemoryOS set this limit")
 
     def test_vm_explain_rate_limited(self):
-        with mock.patch("fleet.views.hit", return_value=(False, 30)):
+        with mock.patch("fleet.views.ai_allowed", return_value=(False, 30)):
             response = self.client.post(reverse("fleet:vm_explain", args=[self.vm.pk]), follow=True)
         self.assertContains(response, "Please wait")
         self.assertNotContains(response, "Why MemoryOS set this limit")

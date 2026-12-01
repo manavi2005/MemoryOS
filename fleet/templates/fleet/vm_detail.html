@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load policy_tags %}
 {% block title %}{{ vm.vm_id }} · {{ host.name }}{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="{% url 'fleet:host_list' %}">Hosts</a> / <a href="{{ host.get_absolute_url }}">{{ host.name }}</a> / {{ vm.vm_id }}</div>
@@ -45,7 +46,7 @@
   <div class="card kpi">
     <div class="kpi-label">Forecast miss rate</div>
     <div class="kpi-value">{% if stats.miss_rate_pct is not None %}{{ stats.miss_rate_pct }}<small>%</small>{% else %}<span class="faint">n/a</span>{% endif %}</div>
-    <div class="kpi-note">{% if stats.forecast_checks %}Share of {{ stats.forecast_checks }} recent intervals where the working set went above the forecast bound.{% else %}No forecast yet: this VM runs on static allocation.{% endif %}</div>
+    <div class="kpi-note">{% if stats.forecast_checks %}Share of {{ stats.forecast_checks }} recent forecast bounds that the peak working set over the next two intervals went above.{% else %}No forecast yet: this VM runs on static allocation.{% endif %}</div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">Risk level in use</div>
@@ -67,7 +68,7 @@
 
 <section class="section card">
   <div class="card-head"><h2>Working set, limit, and forecast bound</h2>{% if is_twin %}<span class="badge badge-info">Simulated</span>{% endif %}</div>
-  <p class="card-sub">Red points mark intervals where the working set went above the limit (the VM was squeezed).</p>
+  <p class="card-sub">The dashed forecast bound is drawn over the intervals it covers. Red points mark intervals where the working set went above the limit (the VM was squeezed).</p>
   {{ chart_spec|json_script:"vm-chart-spec" }}
   <div class="chart chart-tall" data-vega-spec="vm-chart-spec"></div>
 </section>
@@ -85,7 +86,7 @@
             <td class="num">{{ d.delta_mib|stringformat:"+d" }} MiB</td>
             <td class="num">{{ d.new_limit_mib }} MiB</td>
             <td class="num">{% if d.forecast_upper_mib is not None %}{{ d.forecast_upper_mib }} MiB{% else %}<span class="faint">n/a</span>{% endif %}</td>
-            <td class="num">{% if d.risk_level is not None %}{% widthratio d.risk_level 0.01 1 %}%{% else %}<span class="faint">n/a</span>{% endif %}</td>
+            <td class="num">{% if d.risk_level is not None %}{{ d.risk_level|as_pct:2 }}%{% else %}<span class="faint">n/a</span>{% endif %}</td>
             <td class="small">{{ d.reason }}</td>
           </tr>
         {% empty %}

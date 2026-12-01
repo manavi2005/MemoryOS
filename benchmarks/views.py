@@ -1,9 +1,9 @@
 """Benchmark pages: list with cross-run aggregates, create, detail with charts, exports, explanations."""
 
 import csv
+import json
 import math
 
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -18,7 +18,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from django.views.generic import DetailView, ListView
 
 from accounts.workspace import WorkspaceMixin, get_current_workspace, get_membership, require_editor
-from common.ratelimit import hit
+from common.ratelimit import ai_allowed, simulation_allowed
 from engine.catalog import SCENARIOS, STRATEGIES, TICK_SECONDS
 from intelligence.explainer import explain
 from intelligence.forecasting_service import forecaster_label, forecaster_status
@@ -141,18 +141,16 @@ def benchmark_facts(run, rows=None):
     }
 
 
-def ai_allowed(request):
-    """Apply the per-minute and per-day AI limits for this user. True when allowed."""
-    key = f"ai:user:{request.user.pk}"
-    allowed, _ = hit(key, *settings.MEMORYOS_AI_RATE_LIMIT)
-    if not allowed:
-        return False
-    allowed, _ = hit(key, *settings.MEMORYOS_AI_DAILY_LIMIT)
-    return allowed
-
-
 def _strategy_color():
     return {"field": "strategy", "type": "nominal", "scale": {"scheme": "memoryos-strategies"}, "title": "Strategy"}
+
+
+def _strategy_label_expr():
+    """A Vega expression that turns a strategy key (datum.label in a legend) into its display name."""
+    expr = "datum.label"
+    for key, label in reversed(list(STRATEGIES.items())):
+        expr = f"datum.label === {json.dumps(key)} ? {json.dumps(label)} : ({expr})"
+    return expr
 
 
 def _bar_spec(url, field, title, axis_title):
@@ -188,9 +186,10 @@ def chart_specs(run):
         "encoding": {
             "x": {"field": "minute", "type": "quantitative", "title": "Minutes into the run"},
             "y": {"field": "committed_gib", "type": "quantitative", "title": "Committed memory (GiB)"},
-            "color": _strategy_color(),
+            # Colored by the key so the fixed strategy palette applies; the legend and tooltip show names.
+            "color": {**_strategy_color(), "legend": {"labelExpr": _strategy_label_expr(), "labelLimit": 280}},
             "tooltip": [
-                {"field": "strategy", "title": "Strategy"},
+                {"field": "label", "title": "Strategy"},
                 {"field": "minute", "title": "Minute", "format": ".1f"},
                 {"field": "committed_gib", "title": "Committed GiB", "format": ".1f"},
                 {"field": "used_gib", "title": "Used GiB", "format": ".1f"},
@@ -301,6 +300,15 @@ def benchmark_create(request):
         require_editor(request)
         form = BenchmarkForm(request.POST)
         if form.is_valid():
+            allowed, retry_after = simulation_allowed(request, membership.workspace)
+            if not allowed:
+                messages.error(request, f"Too many simulations right now. Try again in {retry_after} seconds.")
+                return render(
+                    request,
+                    "benchmarks/benchmark_form.html",
+                    {"form": form, "can_edit": membership.can_edit, "strategies": STRATEGIES},
+                    status=429,
+                )
             run = form.save(commit=False)
             run.workspace = membership.workspace
             run.created_by = request.user
@@ -433,7 +441,8 @@ def benchmark_explain(request, pk):
     if run.status != BenchmarkRun.Status.DONE or not run.results.exists():
         messages.error(request, "Only a finished benchmark can be explained.")
         return redirect(run.get_absolute_url())
-    if not ai_allowed(request):
+    allowed, _retry_after = ai_allowed(request, run.workspace)
+    if not allowed:
         messages.error(request, "You have reached the limit for AI requests. Try again in a little while.")
         return redirect(run.get_absolute_url())
     try:

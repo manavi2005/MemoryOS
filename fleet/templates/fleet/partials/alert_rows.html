@@ -21,5 +21,9 @@
     </td>
   </tr>
 {% empty %}
-  <tr><td colspan="6" class="muted">No open alerts. Squeezes, OOM kills, and host pressure events show up here.</td></tr>
+  {% if filtered %}
+    <tr><td colspan="6" class="muted">No alerts match these filters. <a href="{% url 'fleet:alert_list' %}">Clear the filters</a></td></tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">No open alerts. Squeezes, OOM kills, and host pressure events show up here.</td></tr>
+  {% endif %}
 {% endfor %}

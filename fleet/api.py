@@ -9,6 +9,7 @@ import math
 import statistics
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db.models import F, Sum
 from django.http import JsonResponse
 from django.utils import timezone
@@ -18,13 +19,15 @@ from accounts.workspace import get_current_workspace
 from common.api_auth import api_login_required, bearer_token, json_error
 from common.ratelimit import client_ip, hit, rate_limited_response
 
-from .models import AgentKey, Host, HostSample, MicroVM, VMSample
+from .models import AgentKey, Host, HostSample, MicroVM, VMSample, reporting_vm_q
 from .twin_service import TwinError, controller_step_from_ingest
 
 MAX_INGEST_BYTES = 512 * 1024
 DEFAULT_WINDOW = 720
 MAX_WINDOW = 4320
 MAX_POINTS = 720
+PUBLIC_STATS_CACHE_KEY = "fleet:public-stats"
+PUBLIC_STATS_CACHE_SECONDS = 30
 
 
 def _minute(tick):
@@ -74,7 +77,7 @@ def ingest(request):
         return json_error(400, "payload_too_large", "The report must be at most 512 KB.")
     try:
         payload = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):  # RecursionError: deeply nested JSON
         return json_error(400, "invalid_json", "The body must be valid UTF-8 JSON.")
     host = key.host
     if host.source != Host.Source.AGENT:
@@ -118,7 +121,9 @@ def host_timeseries(request, pk):
     if host is None:
         return json_error(404, "not_found", "No such host in this workspace.")
     last = _window(request)
-    allocated = MicroVM.objects.filter(host=host).aggregate(total=Sum("allocated_mib"))["total"] or 0
+    allocated = (
+        MicroVM.objects.filter(host=host).filter(reporting_vm_q()).aggregate(total=Sum("allocated_mib"))["total"] or 0
+    )
     samples = list(
         HostSample.objects.filter(host=host)
         .order_by("-tick")
@@ -176,7 +181,8 @@ def vm_timeseries(request, pk):
         rows.append({"tick": tick, "minute": minute, "series": "Working set", "mib": int(demand)})
         rows.append({"tick": tick, "minute": minute, "series": "Limit", "mib": int(limit)})
         if upper is not None:
-            rows.append({"tick": tick, "minute": minute, "series": "Forecast bound", "mib": int(upper)})
+            # The bound issued at a tick covers the next ticks, so it is drawn from the next tick on.
+            rows.append({"tick": tick + 1, "minute": _minute(tick + 1), "series": "Forecast bound", "mib": int(upper)})
     return JsonResponse(
         {
             "rows": rows,
@@ -196,7 +202,17 @@ def public_stats(request):
     allowed, retry_after = hit(f"public:ip:{client_ip(request)}", *settings.MEMORYOS_PUBLIC_API_RATE_LIMIT)
     if not allowed:
         return rate_limited_response(retry_after)
-    reclaimed = MicroVM.objects.aggregate(total=Sum(F("allocated_mib") - F("current_limit_mib")))["total"] or 0
+    payload = cache.get(PUBLIC_STATS_CACHE_KEY)
+    if payload is None:
+        payload = _public_stats_payload()
+        cache.set(PUBLIC_STATS_CACHE_KEY, payload, PUBLIC_STATS_CACHE_SECONDS)
+    return JsonResponse(payload)
+
+
+def _public_stats_payload():
+    """Whole-deployment aggregates, cached briefly because they read every tenant's rows."""
+    vms = MicroVM.objects.filter(reporting_vm_q())
+    reclaimed = vms.aggregate(total=Sum(F("allocated_mib") - F("current_limit_mib")))["total"] or 0
     benchmark_runs = 0
     median_gain = None
     try:
@@ -212,14 +228,12 @@ def public_stats(request):
             median_gain = round(statistics.median(gains), 1)
     except Exception:  # noqa: BLE001 - the public endpoint never fails on a missing app
         pass
-    return JsonResponse(
-        {
-            "hosts": Host.objects.count(),
-            "vms": MicroVM.objects.count(),
-            "reclaimed_gib_now": _gib(reclaimed),
-            "benchmark_runs": benchmark_runs,
-            "median_memoryos_density_gain_pct": median_gain,
-            "simulated": True,
-            "generated_at": timezone.now().isoformat(),
-        }
-    )
+    return {
+        "hosts": Host.objects.count(),
+        "vms": vms.count(),
+        "reclaimed_gib_now": _gib(reclaimed),
+        "benchmark_runs": benchmark_runs,
+        "median_memoryos_density_gain_pct": median_gain,
+        "simulated": True,
+        "generated_at": timezone.now().isoformat(),
+    }

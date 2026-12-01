@@ -3,6 +3,7 @@
 import logging
 
 from django.db import transaction
+from django.db.models import F
 
 from fleet.models import Alert
 
@@ -17,27 +18,64 @@ class ActivationError(Exception):
     """A policy cannot be activated; the message is a plain reason for the operator."""
 
 
-def active_policy_for(host):
-    """The policy in force on `host`: host-scoped first, then workspace-wide, else None."""
-    if host is None:
-        return None
-    scoped = Policy.objects.filter(workspace_id=host.workspace_id, host=host, status=Policy.Status.ACTIVE).first()
-    if scoped is not None:
-        return scoped
-    return Policy.objects.filter(
-        workspace_id=host.workspace_id, host__isnull=True, status=Policy.Status.ACTIVE
-    ).first()
-
-
 def fresh_passing_certification(policy, host):
-    """The newest passing certification for (policy, host) made after the policy's last edit, or None."""
-    return (
-        Certification.objects.filter(
-            policy=policy, host=host, passed=True, created_at__gt=policy.updated_at
-        )
-        .order_by("-created_at")
+    """
+    The newest certification for (policy, host) made after the policy's last
+    edit, if it passed; else None. A newer failing run on the host withdraws an
+    earlier pass.
+    """
+    latest = (
+        Certification.objects.filter(policy=policy, host=host, created_at__gt=policy.updated_at)
+        .order_by("-created_at", "-pk")
         .first()
     )
+    return latest if latest is not None and latest.passed else None
+
+
+def active_policy_for(host):
+    """
+    The policy in force on `host`, or None for static allocation.
+
+    A host-scoped active policy wins. A workspace-wide active policy is in
+    force only on hosts where its latest policy CI run since its last edit
+    passed: activating it on one host never puts it on a host where it failed
+    or never ran.
+    """
+    if host is None or host.pk is None:
+        return None
+    return active_policies_by_host(host.workspace_id, [host])[host.pk]
+
+
+def active_policies_by_host(workspace, hosts):
+    """{host.pk: policy in force or None} for many hosts of one workspace, in a fixed number of queries."""
+    hosts = list(hosts)
+    workspace_id = getattr(workspace, "pk", workspace)
+    active = list(
+        Policy.objects.filter(workspace_id=workspace_id, status=Policy.Status.ACTIVE).order_by("-updated_at", "-pk")
+    )
+    scoped = {}
+    for policy in active:
+        if policy.host_id is not None:
+            scoped.setdefault(policy.host_id, policy)
+    wide = [policy for policy in active if policy.host_id is None]
+    passed = {}
+    if wide and hosts:
+        rows = (
+            Certification.objects.filter(
+                policy__in=wide, host__in=[h.pk for h in hosts], created_at__gt=F("policy__updated_at")
+            )
+            .order_by("-created_at", "-pk")
+            .values_list("policy_id", "host_id", "passed")
+        )
+        for policy_id, host_id, ok in rows:
+            passed.setdefault((policy_id, host_id), bool(ok))  # newest run per (policy, host) decides
+    result = {}
+    for host in hosts:
+        policy = scoped.get(host.pk)
+        if policy is None:
+            policy = next((p for p in wide if passed.get((p.pk, host.pk))), None)
+        result[host.pk] = policy
+    return result
 
 
 def activate_policy(policy, host, user=None):
@@ -67,7 +105,14 @@ def activate_policy(policy, host, user=None):
         others.update(status=Policy.Status.RETIRED)
         # QuerySet.update keeps updated_at, so the certification stays fresh.
         Policy.objects.filter(pk=policy.pk).update(status=Policy.Status.ACTIVE)
-        message = f"Policy {policy.name} is now active on {host.name}"
+        in_force = active_policy_for(host)
+        if in_force is not None and in_force.pk != policy.pk:
+            message = (
+                f"Policy {policy.name} is now active across the workspace, but {host.name} keeps its own "
+                f"policy {in_force.name}, which takes precedence there"
+            )
+        else:
+            message = f"Policy {policy.name} is now active on {host.name}"
         if retired:
             message += f"; it replaces {', '.join(retired)}"
         Alert.objects.create(

@@ -5,6 +5,7 @@ the demo builder, and the ingest API go through them.
 """
 
 import math
+import re
 
 import numpy as np
 from django.conf import settings
@@ -17,12 +18,17 @@ from engine.strategies import build_strategy
 from engine.types import HISTORY_TICKS, HostConfig, Observation, VMSpec
 from engine.workloads import demand_matrix
 
-from .models import Alert, ControllerDecision, Host, HostSample, MicroVM, VMSample
+from .models import STALE_VM_TICKS, Alert, ControllerDecision, Host, HostSample, MicroVM, VMSample
 
 MAX_DECISIONS_PER_CALL = 1500
 MAX_INGEST_VMS = 512
+# VMs an agent host may keep on record. Room for a full report plus VMs that
+# recently stopped; VMs that stopped longest ago make room for new ones.
+MAX_VMS_PER_HOST = 2 * MAX_INGEST_VMS
 MAX_MIB = 4 * 1024 * 1024  # 4 TiB, far above any real microVM
 VM_ID_MAX = 64
+VM_ID_RE = re.compile(r"[A-Za-z0-9._:-]+")  # ASCII only, so ids cannot imitate each other
+PRUNE_EVERY_TICKS = 360  # agent hosts drop old telemetry once an hour of reports
 
 
 class TwinError(Exception):
@@ -34,14 +40,10 @@ class TwinError(Exception):
 
 
 def active_policy_for(host):
-    """The active policy for this host, else a workspace-wide active one, else None."""
-    from policies.models import Policy
+    """The policy in force on this host (see policies.services.active_policy_for), else None."""
+    from policies.services import active_policy_for as policy_in_force
 
-    active = Policy.objects.filter(workspace_id=host.workspace_id, status=Policy.Status.ACTIVE)
-    policy = active.filter(host=host).order_by("-updated_at").first()
-    if policy is None:
-        policy = active.filter(host__isnull=True).order_by("-updated_at").first()
-    return policy
+    return policy_in_force(host)
 
 
 def _get_forecaster():
@@ -54,10 +56,42 @@ def _get_forecaster():
 
 
 def _strategy_for(policy):
-    """(strategy name, Strategy, policy or None) for the current active policy."""
-    if policy is not None and policy.adaptive_enabled:
+    """
+    (strategy name, Strategy, policy or None) for the current active policy.
+
+    Any active policy runs MemoryOS, exactly as policy CI certified it;
+    adaptive_enabled only picks adaptive or plain split conformal calibration.
+    """
+    if policy is not None:
         return "memoryos", build_strategy("memoryos", forecaster=_get_forecaster(), **policy.to_engine_params()), policy
     return "static", build_strategy("static"), None
+
+
+def _saved_cache(saved, n):
+    """Guest page cache saved by the last advance, if it fits this fleet. It is guest state, not controller state."""
+    values = saved.get("cache") if isinstance(saved, dict) else None
+    if not isinstance(values, list) or len(values) != n:
+        return None
+    try:
+        arr = np.asarray(values, dtype=np.float64)
+    except (TypeError, ValueError):
+        return None
+    if arr.shape != (n,) or not np.all(np.isfinite(arr)) or np.any(arr < 0):
+        return None
+    return arr
+
+
+def prune_old_samples(host, now_tick):
+    """Delete telemetry older than MEMORYOS_SAMPLE_RETENTION_TICKS behind `now_tick` (and old twin decisions)."""
+    keep = int(getattr(settings, "MEMORYOS_SAMPLE_RETENTION_TICKS", 4320))
+    cutoff = int(now_tick) - keep
+    if keep <= 0 or cutoff <= 0:
+        return
+    HostSample.objects.filter(host=host, tick__lt=cutoff).delete()
+    VMSample.objects.filter(vm__host=host, tick__lt=cutoff).delete()
+    if host.source == Host.Source.SIMULATED:
+        # Agent decisions are the audit trail of real balloon changes and are kept.
+        ControllerDecision.objects.filter(vm__host=host, tick__lt=cutoff).delete()
 
 
 def _spec(vm):
@@ -149,6 +183,7 @@ def advance_host(host, ticks, user=None):
                 initial_history = None
 
     initial_limits = [float(vm.current_limit_mib or vm.allocated_mib) for vm in vms]
+    initial_cache = _saved_cache(saved, n)
     result = simulate(
         specs,
         demand,
@@ -161,6 +196,7 @@ def advance_host(host, ticks, user=None):
         record_decisions=True,
         record_vm_series=True,
         resume=resume,
+        initial_cache=initial_cache,
     )
 
     start = int(host.sim_tick)
@@ -246,6 +282,30 @@ def advance_host(host, ticks, user=None):
                 tick=end_tick,
             )
         )
+    if result.host_oom_kills:
+        alerts.append(
+            Alert(
+                host=host,
+                severity=Alert.Severity.CRITICAL,
+                kind=Alert.Kind.OOM,
+                message=f"{result.host_oom_kills} host out-of-memory kill(s) on {host.name} between ticks {start} and {end_tick}.",
+                tick=end_tick,
+            )
+        )
+    emergency = int(getattr(result, "emergency_deflates", 0) or 0)
+    if emergency:
+        alerts.append(
+            Alert(
+                host=host,
+                severity=Alert.Severity.WARNING,
+                kind=Alert.Kind.EMERGENCY_DEFLATE,
+                message=(
+                    f"Guests pulled memory back from the balloon {emergency} time(s) on {host.name} between ticks "
+                    f"{start} and {end_tick} to avoid an out-of-memory kill. Each one stalled the guest."
+                )[:300],
+                tick=end_tick,
+            )
+        )
     if result.host_oom_kills or result.host_overflow_ticks:
         alerts.append(
             Alert(
@@ -270,6 +330,12 @@ def advance_host(host, ticks, user=None):
     if final_history is None or not np.size(final_history):
         final_history = demand[-HISTORY_TICKS:]
     history_rows = np.round(np.asarray(final_history, dtype=np.float64)[-HISTORY_TICKS:], 1).tolist()
+    final_cache = getattr(result, "final_cache", None)
+    cache_rows = None
+    if final_cache is not None:
+        cache_arr = np.asarray(final_cache, dtype=np.float64).reshape(-1)
+        if cache_arr.shape == (n,) and np.all(np.isfinite(cache_arr)):
+            cache_rows = np.round(np.maximum(cache_arr, 0.0), 1).tolist()
 
     with transaction.atomic():
         HostSample.objects.bulk_create(host_samples, batch_size=2000)
@@ -287,8 +353,11 @@ def advance_host(host, ticks, user=None):
             "state": result.strategy_state or {},
             "history": history_rows,
         }
+        if cache_rows is not None:
+            host.controller_state["cache"] = cache_rows
         host.last_seen_at = now
         host.save(update_fields=["sim_tick", "controller_state", "last_seen_at"])
+        prune_old_samples(host, host.sim_tick)
 
     reclaimed_now = sum(vm.allocated_mib - vm.current_limit_mib for vm in vms)
     return {
@@ -298,6 +367,7 @@ def advance_host(host, ticks, user=None):
         "reclaimed_gib_now": round(reclaimed_now / 1024.0, 2),
         "squeezed_intervals": int(np.sum(squeezed_per_vm)),
         "oom_kills": int(result.oom_kills),
+        "emergency_deflates": emergency,
         "decisions": len(decisions),
     }
 
@@ -335,10 +405,13 @@ def validate_ingest_payload(payload):
     used = host_part.get("used_mib")
     used = None if used is None else _whole_mib(used, "host.used_mib")
     psi = host_part.get("psi_some_avg10", 0.0)
-    if isinstance(psi, bool) or not isinstance(psi, (int, float)) or not math.isfinite(float(psi)):
+    if isinstance(psi, bool) or not isinstance(psi, (int, float)):
         raise TwinError("'host.psi_some_avg10' must be a number between 0 and 100.")
-    psi = float(psi)
-    if psi < 0 or psi > 100:
+    try:
+        psi = float(psi)  # a huge JSON integer raises OverflowError here
+    except (OverflowError, ValueError):
+        raise TwinError("'host.psi_some_avg10' must be a number between 0 and 100.")
+    if not math.isfinite(psi) or psi < 0 or psi > 100:
         raise TwinError("'host.psi_some_avg10' must be a number between 0 and 100.")
 
     seen = set()
@@ -349,7 +422,7 @@ def validate_ingest_payload(payload):
         vm_id = row.get("vm_id")
         if not isinstance(vm_id, str) or not vm_id.strip() or len(vm_id) > VM_ID_MAX:
             raise TwinError(f"Each VM needs a 'vm_id' string of 1 to {VM_ID_MAX} characters.")
-        if not all(ch.isalnum() or ch in "-_.:" for ch in vm_id):
+        if not VM_ID_RE.fullmatch(vm_id):
             raise TwinError("'vm_id' may only contain letters, digits, '-', '_', '.' and ':'.")
         if vm_id in seen:
             raise TwinError(f"VM {vm_id} appears twice.")
@@ -373,6 +446,115 @@ def validate_ingest_payload(payload):
     return {"used_mib": used, "psi_some_avg10": psi}, clean
 
 
+# Per-VM fields of a saved MemoryOS state (engine/memoryos_strategy.py get_state).
+_CONFORMAL_PER_VM = ("alpha_t", "scores", "scale", "misses", "checks")
+
+
+def remap_strategy_state(state, old_ids, new_ids):
+    """
+    A saved MemoryOS state for `old_ids`, rearranged for `new_ids` by vm_id.
+
+    VMs that are new start fresh (no residuals, no pending bounds, no back-off).
+    Returns None when the state cannot be read, so the controller just starts
+    learning again instead of failing the report.
+    """
+    try:
+        if not isinstance(state, dict) or not state or not isinstance(old_ids, list):
+            return None
+        n_old = len(old_ids)
+        if int(state.get("n", -1)) != n_old or len(set(old_ids)) != n_old:
+            return None
+        index = {vm_id: i for i, vm_id in enumerate(old_ids)}
+        pick = [index.get(vm_id) for vm_id in new_ids]
+
+        def take(values, default):
+            values = list(values)
+            if len(values) != n_old:
+                raise ValueError("per-VM list has the wrong length")
+            return [values[i] if i is not None else default for i in pick]
+
+        conformal = dict(state["conformal"])
+        if int(conformal.get("n", -1)) != n_old:
+            return None
+        defaults = {"alpha_t": conformal.get("alpha"), "scores": [], "scale": 1.0, "misses": 0, "checks": 0}
+        for key in _CONFORMAL_PER_VM:
+            conformal[key] = take(conformal[key], defaults[key])
+        conformal["n"] = len(new_ids)
+        out = dict(state)
+        out["n"] = len(new_ids)
+        out["conformal"] = conformal
+        out["pending"] = [
+            {**row, "point": take(row["point"], None), "upper": take(row["upper"], None)}
+            for row in state.get("pending", [])
+        ]
+        out["recent"] = [{**row, "estimate": take(row["estimate"], None)} for row in state.get("recent", [])]
+        out["backoff_until"] = take(state["backoff_until"], 0)  # 0: no back-off at any tick
+        return out
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return None
+
+
+def _keep_absent_vms(current, current_ids, saved, saved_ids, absent_ids):
+    """
+    (vm_ids, state) to save: the state after this report, plus the calibration
+    of VMs that skipped it, so one missed reading does not wipe their history.
+    """
+    if not absent_ids:
+        return current_ids, current
+    ids = list(current_ids) + list(absent_ids)
+    merged = remap_strategy_state(current, list(current_ids), ids)
+    previous = remap_strategy_state(saved, saved_ids, ids)
+    if merged is None or previous is None:
+        return current_ids, current
+    try:
+        ratio = 1.0
+        new_alpha = float(merged["conformal"].get("alpha") or 0.0)
+        old_alpha = float(previous["conformal"].get("alpha") or 0.0)
+        if new_alpha > 0 and old_alpha > 0:
+            ratio = new_alpha / old_alpha  # the policy's risk budget changed since they last reported
+        for j in range(len(current_ids), len(ids)):
+            for key in _CONFORMAL_PER_VM:
+                merged["conformal"][key][j] = previous["conformal"][key][j]
+            alpha_t = merged["conformal"]["alpha_t"][j]
+            if alpha_t is not None:
+                merged["conformal"]["alpha_t"][j] = float(alpha_t) * ratio
+            merged["backoff_until"][j] = previous["backoff_until"][j]
+    except (KeyError, TypeError, ValueError, IndexError):
+        return current_ids, current
+    return ids, merged
+
+
+def _make_room(host, existing, rows, tick):
+    """
+    Check that this report fits under MAX_VMS_PER_HOST. VMs that stopped
+    reporting longest ago are deleted to make room for new ones; a report that
+    still does not fit is rejected.
+    """
+    reported = {row["vm_id"] for row in rows}
+    new_count = sum(1 for vm_id in reported if vm_id not in existing)
+    overflow = len(existing) + new_count - MAX_VMS_PER_HOST
+    if overflow <= 0:
+        return existing
+    stopped = sorted(
+        (
+            vm
+            for vm in existing.values()
+            if vm.vm_id not in reported and (vm.last_seen_tick is None or vm.last_seen_tick < tick - STALE_VM_TICKS)
+        ),
+        key=lambda vm: (vm.last_seen_tick if vm.last_seen_tick is not None else -1, vm.pk),
+    )
+    if len(stopped) < overflow:
+        raise TwinError(
+            f"This host already has {len(existing)} microVMs on record and the report adds {new_count} new ones; "
+            f"at most {MAX_VMS_PER_HOST} are kept. VMs that stop reporting for {STALE_VM_TICKS} intervals "
+            "make room for new ones."
+        )
+    evicted = stopped[:overflow]
+    MicroVM.objects.filter(pk__in=[vm.pk for vm in evicted]).delete()
+    gone = {vm.vm_id for vm in evicted}
+    return {vm_id: vm for vm_id, vm in existing.items() if vm_id not in gone}
+
+
 def controller_step_from_ingest(host, payload):
     """One live controller step for a real host: store telemetry, decide, return balloon targets."""
     host_part, rows = validate_ingest_payload(payload)
@@ -381,6 +563,7 @@ def controller_step_from_ingest(host, payload):
         host = Host.objects.select_for_update().get(pk=host.pk)
         tick = int(host.sim_tick)
         existing = {vm.vm_id: vm for vm in host.vms.all()}
+        existing = _make_room(host, existing, rows, tick)
         next_index = max([vm.sim_index for vm in existing.values()], default=-1) + 1
         vms = []
         for row in rows:
@@ -394,6 +577,7 @@ def controller_step_from_ingest(host, payload):
                     min_mib=min(256, row["allocated_mib"]),
                     current_limit_mib=max(min(256, row["allocated_mib"]), row["limit_mib"]) or row["allocated_mib"],
                     sim_index=next_index,
+                    last_seen_tick=tick,
                 )
                 next_index += 1
                 vm.save()
@@ -410,6 +594,9 @@ def controller_step_from_ingest(host, payload):
                 if changed:
                     vm.save(update_fields=changed)
             vms.append(vm)
+        MicroVM.objects.filter(pk__in=[vm.pk for vm in vms]).update(last_seen_tick=tick)
+        for vm in vms:
+            vm.last_seen_tick = tick
 
         n = len(vms)
         specs = [_spec(vm) for vm in vms]
@@ -439,7 +626,7 @@ def controller_step_from_ingest(host, payload):
         targets = []
         decision_rows = []
         forecast = [None] * n
-        if policy is None or not policy.adaptive_enabled:
+        if policy is None:
             for vm in vms:
                 targets.append(
                     {
@@ -456,9 +643,12 @@ def controller_step_from_ingest(host, payload):
             strategy = build_strategy("memoryos", forecaster=_get_forecaster(), **policy.to_engine_params())
             saved = host.controller_state or {}
             vm_ids = [vm.vm_id for vm in vms]
+            saved_ids = saved.get("vm_ids") if isinstance(saved.get("vm_ids"), list) else []
+            same_controller = saved.get("strategy") == "memoryos" and saved.get("policy_id") == policy.pk
             state = None
-            if saved.get("strategy") == "memoryos" and saved.get("policy_id") == policy.pk and saved.get("vm_ids") == vm_ids:
-                state = saved.get("state") or None
+            if same_controller:
+                # Keyed by vm_id: a VM that skipped a report or a new order of VMs keeps everyone's calibration.
+                state = remap_strategy_state(saved.get("state"), saved_ids, vm_ids)
             prepare_strategy(strategy, specs, host_cfg, state)
             obs = Observation(
                 tick=tick,
@@ -506,12 +696,27 @@ def controller_step_from_ingest(host, payload):
                             reason=reason,
                         )
                     )
+            saved_state_ids, saved_state = vm_ids, strategy.get_state()
+            if same_controller:
+                # VMs still on record and still counted as reporting, that skipped this report.
+                reported = set(vm_ids)
+                absent = [
+                    vm_id
+                    for vm_id in saved_ids
+                    if vm_id not in reported
+                    and vm_id in existing
+                    and existing[vm_id].last_seen_tick is not None
+                    and existing[vm_id].last_seen_tick >= tick - STALE_VM_TICKS
+                ]
+                saved_state_ids, saved_state = _keep_absent_vms(
+                    saved_state, vm_ids, saved.get("state"), saved_ids, absent
+                )
             state_to_save = {
                 "strategy": "memoryos",
                 "policy_id": policy.pk,
-                "n": n,
-                "vm_ids": vm_ids,
-                "state": strategy.get_state(),
+                "n": len(saved_state_ids),
+                "vm_ids": saved_state_ids,
+                "state": saved_state,
             }
 
         now = timezone.now()
@@ -549,6 +754,7 @@ def controller_step_from_ingest(host, payload):
         host.last_seen_at = now
         host.controller_state = state_to_save
         host.save(update_fields=["sim_tick", "last_seen_at", "controller_state"])
+        if host.sim_tick % PRUNE_EVERY_TICKS == 0:
+            prune_old_samples(host, host.sim_tick)
 
     return {"tick": tick, "targets": targets}
-

@@ -2,12 +2,11 @@
 
 import logging
 
-from django.conf import settings
 from django.contrib import messages
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db.models import Count, OuterRef, Q, Subquery
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -16,7 +15,7 @@ from django.views.generic import DetailView, ListView
 
 from accounts.workspace import WorkspaceMixin, get_current_workspace, get_membership, require_editor
 from common.api_auth import api_login_required, json_error
-from common.ratelimit import hit
+from common.ratelimit import ai_allowed, simulation_allowed
 from fleet.models import Host
 from intelligence import explainer
 from intelligence.policy_compiler import compile_policy, policy_kwargs
@@ -31,7 +30,7 @@ from .certification import (
 )
 from .forms import CertifyForm, CompileForm, PolicyFilterForm, PolicyForm, SaveCompiledForm
 from .models import Certification, Policy
-from .services import ActivationError, activate_policy, active_policy_for, fresh_passing_certification
+from .services import ActivationError, activate_policy, active_policies_by_host, active_policy_for
 
 logger = logging.getLogger(__name__)
 
@@ -42,19 +41,6 @@ COMPILE_MAX_AGE = 3600
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _ai_allowed(request):
-    """Apply the per-minute and daily AI limits. Returns (allowed, retry_after_seconds)."""
-    pk = request.user.pk
-    for key, limits in (
-        (f"ai:user:{pk}", settings.MEMORYOS_AI_RATE_LIMIT),
-        (f"ai:daily:user:{pk}", settings.MEMORYOS_AI_DAILY_LIMIT),
-    ):
-        allowed, retry_after = hit(key, *limits)
-        if not allowed:
-            return False, retry_after
-    return True, 0
 
 
 def _scoped_policy(request, pk):
@@ -326,7 +312,7 @@ def policy_compile(request):
     context["form"] = form
     if not form.is_valid():
         return render(request, "policies/policy_compile.html", context)
-    allowed, retry_after = _ai_allowed(request)
+    allowed, retry_after = ai_allowed(request, workspace)
     if not allowed:
         messages.error(request, f"You have reached the AI request limit. Try again in {retry_after} seconds.")
         return redirect("policies:compile")
@@ -372,10 +358,16 @@ class PolicyDetailView(WorkspaceMixin, DetailView):
             cert.gates_passed = sum(1 for g in cert.gates if g["passed"])
 
         hosts = [policy.host] if policy.host_id else list(Host.objects.filter(workspace=self.workspace).order_by("name"))
+        in_force = active_policies_by_host(self.workspace, hosts)
+        # Newest run per host since the last edit; it must have passed for activation.
+        newest_fresh = {}
+        for cert in policy.certifications.filter(created_at__gt=policy.updated_at).order_by("-created_at", "-pk"):
+            newest_fresh.setdefault(cert.host_id, cert)
         host_rows = []
         for host in hosts:
-            fresh = fresh_passing_certification(policy, host)
-            current = active_policy_for(host)
+            fresh_cert = newest_fresh.get(host.pk)
+            fresh = fresh_cert if fresh_cert is not None and fresh_cert.passed else None
+            current = in_force.get(host.pk)
             latest = next((c for c in certifications if c.host_id == host.pk), None)
             host_rows.append(
                 {
@@ -436,6 +428,10 @@ def policy_certify(request, pk):
         messages.error(request, "Choose a host in this workspace to certify on.")
         return redirect(policy)
     host = form.cleaned_data["host"]
+    allowed, retry_after = simulation_allowed(request, policy.workspace)
+    if not allowed:
+        messages.error(request, f"Too many simulations right now. Try again in {retry_after} seconds.")
+        return redirect(policy)
     try:
         cert = certify_policy(policy, host, user=request.user)
     except CertificationError as exc:
@@ -445,16 +441,27 @@ def policy_certify(request, pk):
         logger.exception("Certification failed for policy %s on host %s", policy.pk, host.pk)
         messages.error(request, f"Certification could not run in the digital twin: {exc}")
         return redirect(policy)
+    wide_and_active = policy.status == Policy.Status.ACTIVE and policy.host_id is None
+    in_force = active_policy_for(host)
     if cert.passed:
+        if wide_and_active and in_force is not None and in_force.pk == policy.pk:
+            next_step = "It is active across the workspace, so it is now in force there."
+        else:
+            next_step = "You can activate it there now."
         messages.success(
             request,
             f"{policy.name} passed policy CI on {host.name} (simulated replay of {cert.replay_ticks} intervals). "
-            "You can activate it there now.",
+            + next_step,
         )
     else:
+        if wide_and_active:
+            fallback = in_force.name if in_force is not None else "static allocation"
+            outcome = f"it no longer runs there, and {host.name} uses {fallback}."
+        else:
+            outcome = "it cannot be activated there."
         messages.warning(
             request,
-            f"{policy.name} failed policy CI on {host.name}. See the reasons below; it cannot be activated there.",
+            f"{policy.name} failed policy CI on {host.name}. See the reasons below; {outcome}",
         )
     return HttpResponseRedirect(cert.get_absolute_url())
 
@@ -463,13 +470,31 @@ def policy_certify(request, pk):
 def policy_activate(request, pk):
     policy = _scoped_policy(request, pk)
     require_editor(request)
-    host = get_object_or_404(Host, pk=request.POST.get("host_id") or 0, workspace=policy.workspace)
+    try:
+        host_id = int(request.POST.get("host_id", ""))
+    except (TypeError, ValueError):
+        raise Http404("No such host.")
+    host = get_object_or_404(Host, pk=host_id, workspace=policy.workspace)
     try:
         activate_policy(policy, host, user=request.user)
     except ActivationError as exc:
         messages.error(request, str(exc))
         return redirect(policy)
-    messages.success(request, f"{policy.name} is now active on {host.name}.")
+    in_force = active_policy_for(host)
+    if in_force is not None and in_force.pk != policy.pk:
+        messages.warning(
+            request,
+            f"{policy.name} is now active across the workspace, but {host.name} keeps its own policy "
+            f"{in_force.name}, which takes precedence there.",
+        )
+    elif policy.host_id is None:
+        messages.success(
+            request,
+            f"{policy.name} is now active on {host.name}. It runs on other hosts only where it has passed "
+            "policy CI since its last edit.",
+        )
+    else:
+        messages.success(request, f"{policy.name} is now active on {host.name}.")
     return redirect(policy)
 
 
@@ -480,7 +505,7 @@ def certification_explain(request, pk):
         Certification.objects.select_related("policy", "host"), pk=pk, policy__workspace=workspace
     )
     require_editor(request)
-    allowed, retry_after = _ai_allowed(request)
+    allowed, retry_after = ai_allowed(request, workspace)
     if not allowed:
         messages.error(request, f"You have reached the AI request limit. Try again in {retry_after} seconds.")
         return HttpResponseRedirect(cert.get_absolute_url())

@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
+from django.urls import reverse
 
 from accounts.models import Membership
 from accounts.workspace import SESSION_KEY, ensure_personal_workspace
@@ -92,9 +93,8 @@ def make_viewer(client, owner_workspace, username="viewer"):
     user = User.objects.create_user(username=username, password="test-pass-123")
     Membership.objects.create(user=user, workspace=owner_workspace, role=Membership.Role.VIEWER)
     client.force_login(user)
-    session = client.session
-    session[SESSION_KEY] = owner_workspace.pk
-    session.save()
+    response = client.post(reverse("accounts:switch_workspace"), {"workspace_id": owner_workspace.pk})
+    assert response.status_code == 302 and client.session[SESSION_KEY] == owner_workspace.pk
     return user
 
 

@@ -181,11 +181,45 @@ MEMORYOS_MODEL_DIR = BASE_DIR / "var" / "models"
 MEMORYOS_LLM_MODEL = os.environ.get("MEMORYOS_LLM_MODEL", "claude-opus-5-5")
 MEMORYOS_LLM_TIMEOUT_SECONDS = float(os.environ.get("MEMORYOS_LLM_TIMEOUT_SECONDS", "25"))
 
+def env_int(name, default):
+    """Read a whole number from the environment, or the default when unset or not a number."""
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
 # Requests per window, per user (AI) or per agent key (ingest).
 MEMORYOS_AI_RATE_LIMIT = (20, 60)          # 20 requests per 60 seconds
 MEMORYOS_AI_DAILY_LIMIT = (200, 86400)     # 200 requests per day
 MEMORYOS_INGEST_RATE_LIMIT = (120, 60)     # an agent posts every 10 s; leave slack
 MEMORYOS_PUBLIC_API_RATE_LIMIT = (30, 60)  # per client IP
+
+# Paid language-model calls in the last 24 hours, counted from the AI audit table
+# (so the caps hold across processes). Once a cap is reached, AI requests wait.
+MEMORYOS_AI_WORKSPACE_DAILY_MODEL_CALLS = env_int("MEMORYOS_AI_WORKSPACE_DAILY_MODEL_CALLS", 400)
+MEMORYOS_AI_GLOBAL_DAILY_MODEL_CALLS = env_int("MEMORYOS_AI_GLOBAL_DAILY_MODEL_CALLS", 2000)
+
+# Sign-in and sign-up throttles, per client IP (and per username for failed sign-ins).
+MEMORYOS_LOGIN_RATE_LIMIT = (30, 300)          # sign-in attempts per IP per 5 minutes
+MEMORYOS_LOGIN_FAILURE_LIMIT = (10, 900)       # failed sign-ins per username per 15 minutes
+MEMORYOS_SIGNUP_RATE_LIMIT = (5, 3600)         # new accounts per IP per hour
+
+# Requests that run the digital twin inside the web request (benchmarks, advances,
+# policy CI, new twins, demo fleets) share one budget per user and per workspace.
+MEMORYOS_SIMULATION_RATE_LIMITS = {
+    "user": [(12, 60), (400, 86400)],
+    "workspace": [(24, 60), (800, 86400)],
+}
+MEMORYOS_MAX_HOSTS_PER_WORKSPACE = env_int("MEMORYOS_MAX_HOSTS_PER_WORKSPACE", 50)
+
+# Telemetry older than this many ticks behind a host's current tick is deleted
+# (4320 ticks is 12 hours, the longest window any chart or replay reads).
+MEMORYOS_SAMPLE_RETENTION_TICKS = 4320
+
+# Number of reverse proxies in front of the app that append the client address to
+# X-Forwarded-For (1 on Render or PythonAnywhere). 0 means use REMOTE_ADDR only.
+MEMORYOS_TRUSTED_PROXY_COUNT = env_int("MEMORYOS_TRUSTED_PROXY_COUNT", 0)
 
 # Upper bounds that keep synchronous simulations inside a web request budget.
 MEMORYOS_MAX_BENCHMARK_VMS = 80

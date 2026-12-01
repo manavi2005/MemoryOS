@@ -25,10 +25,10 @@
       </nav>
       {% endwith %}
       <div class="topbar-right">
-        <a class="workspace-chip" href="{% url 'accounts:workspace' %}" title="Workspace settings">{{ current_workspace.name }} · {{ current_membership.get_role_display }}</a>
+        <a class="workspace-chip" href="{% url 'accounts:workspace' %}#switch" title="Workspace settings and switching: {{ current_workspace.name }} · {{ current_membership.get_role_display }}">{{ current_workspace.name }} · {{ current_membership.get_role_display }}</a>
         <form method="post" action="{% url 'accounts:logout' %}">
           {% csrf_token %}
-          <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
+          <button class="btn btn-ghost btn-sm btn-nowrap" type="submit">Sign out</button>
         </form>
       </div>
     {% endif %}

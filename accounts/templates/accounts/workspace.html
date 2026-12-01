@@ -50,4 +50,35 @@
     {% endif %}
   </div>
 </div>
+
+<section class="section card" id="switch">
+  <div class="card-head"><h2>Your workspaces</h2><span class="badge">{{ my_memberships|length }}</span></div>
+  <p class="card-sub">Switch to a team workspace you were added to. The choice lasts until you sign out or switch again.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Workspace</th><th>Your role</th><th class="right"></th></tr></thead>
+      <tbody>
+        {% for m in my_memberships %}
+          <tr>
+            <td>{{ m.workspace.name }}</td>
+            <td><span class="badge {% if m.role == 'owner' %}badge-accent{% elif m.role == 'operator' %}badge-info{% endif %}">{{ m.get_role_display }}</span></td>
+            <td class="right">
+              {% if m.workspace_id == current_workspace.pk %}
+                <span class="badge badge-ok">Current</span>
+              {% else %}
+                <form method="post" action="{% url 'accounts:switch_workspace' %}" class="inline-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="workspace_id" value="{{ m.workspace_id }}">
+                  <button class="btn btn-sm btn-primary" type="submit">Switch</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" class="muted">You are not a member of any workspace yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

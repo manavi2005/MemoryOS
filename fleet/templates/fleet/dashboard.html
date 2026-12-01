@@ -56,7 +56,7 @@
     <div class="card kpi {% if kpi.squeezed_recent %}kpi-bad{% else %}kpi-good{% endif %}">
       <div class="kpi-label">Squeezed intervals, last hour</div>
       <div class="kpi-value">{{ kpi.squeezed_recent }}<small>of {{ kpi.vm_intervals_recent }}</small></div>
-      <div class="kpi-note">{{ kpi.squeeze_rate_pct }}% of VM intervals ran short &middot; {{ kpi.oom_recent }} OOM alert{{ kpi.oom_recent|pluralize }}</div>
+      <div class="kpi-note">{{ kpi.squeeze_rate_pct }}% of VM intervals ran short &middot; {{ kpi.oom_recent }} OOM or near-OOM alert{{ kpi.oom_recent|pluralize }}</div>
     </div>
     <div class="card kpi">
       <div class="kpi-label">Active policy</div>
@@ -95,7 +95,7 @@
             <dt>Limits now</dt><dd>{{ host.limit_gib }} GiB</dd>
             <dt>Reclaimed</dt><dd class="text-ok">{{ host.reclaimed_gib }} GiB ({{ host.reclaimed_pct }}%)</dd>
           </dl>
-          <progress class="meter mt-1" value="{{ host.limit_mib }}" max="{{ host.allocated_mib|default:1 }}">{{ host.reclaimed_pct }}%</progress>
+          <progress class="meter mt-1" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="Share of allocation reclaimed">{{ host.reclaimed_pct }}%</progress>
           <div class="flex mt-1">
             <span class="{{ host.pressure_class }}">{{ host.pressure_label }}</span>
             {% if host.policy %}<span class="badge badge-ok">{{ host.policy.name|truncatechars:22 }}</span>{% else %}<span class="badge">Static</span>{% endif %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load policy_tags %}
 {% block title %}{{ host.name }}{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="{% url 'fleet:host_list' %}">Hosts</a> / {{ host.name }}</div>
@@ -55,7 +56,7 @@
     <dl class="stat-list">
       <dt>Active policy</dt>
       <dd>{% if policy %}<a href="{{ policy.get_absolute_url }}">{{ policy.name }}</a>{% else %}None. <a href="{% url 'policies:list' %}">Activate a policy</a> to start reclaiming.{% endif %}</dd>
-      <dt>Risk budget</dt><dd>{% if policy %}{{ policy.risk_budget|floatformat:"-3" }} of intervals may run short{% else %}n/a{% endif %}</dd>
+      <dt>Risk budget</dt><dd>{% if policy %}{{ policy.risk_budget|as_pct:2 }}% of intervals may run short{% else %}n/a{% endif %}</dd>
       <dt>Forecaster</dt><dd>{{ controller_label }}</dd>
       <dt>Next tick</dt><dd>{{ host.sim_tick }}</dd>
     </dl>
@@ -99,6 +100,7 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
 
 <section class="section card">
   <div class="card-head"><h2>MicroVMs</h2><span class="small muted">{{ vms|length }} VMs</span></div>
+  {% if stopped_vms %}<p class="card-sub">{{ stopped_vms }} more microVM{{ stopped_vms|pluralize }} stopped reporting over {{ stale_vm_minutes }} minutes ago. They are left out of this table, the totals above, policy CI and the risk dial until they report again.</p>{% endif %}
   <div class="table-wrap">
     <table class="table table-compact">
       <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">Reclaimed</th><th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>

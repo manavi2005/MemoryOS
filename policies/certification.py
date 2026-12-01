@@ -8,7 +8,7 @@ from engine import replay
 from engine.strategies import build_strategy
 from engine.types import HostConfig, VMSpec
 from engine.workloads import demand_matrix
-from fleet.models import Host, VMSample
+from fleet.models import Host, VMSample, reporting_vm_q
 from intelligence.forecasting_service import get_forecaster
 
 from .models import Certification, Policy
@@ -19,6 +19,8 @@ DEFAULT_REPLAY_TICKS = 720
 
 GATE_LABELS = {
     "no_oom_kills": "No OOM kills",
+    "no_emergency_deflates": "Emergency deflates",
+    "no_host_overflow": "No host overflow",
     "latency_budget": "Latency budget",
     "squeeze_rate": "Squeeze rate",
     "forecast_calibration": "Forecast calibration",
@@ -54,7 +56,12 @@ def to_plain(value):
 
 
 def host_vms(host):
-    return list(host.vms.order_by("sim_index", "pk"))
+    """
+    The VMs a replay covers, in demand-matrix order: every VM of a digital
+    twin, and the VMs of an agent host that are still reporting. A VM that
+    stopped reporting would otherwise leave no complete interval to replay.
+    """
+    return list(host.vms.filter(reporting_vm_q()).order_by("sim_index", "pk"))
 
 
 def specs_for(vms):

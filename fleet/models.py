@@ -11,6 +11,24 @@ from django.utils import timezone
 
 from engine.catalog import SCENARIOS, WORKLOAD_FAMILIES, choices
 
+# An agent VM missing from this many consecutive reports counts as stopped: it is
+# left out of host totals, policy CI and the risk dial until it reports again.
+STALE_VM_TICKS = 30
+
+
+def reporting_vm_q(prefix=""):
+    """
+    Q for VMs that count as present. `prefix` is the path from the queried model
+    to MicroVM ("" on MicroVM itself, "vms__" on Host).
+
+    Digital-twin VMs (no last_seen_tick) always count. An agent VM counts while
+    it reported within STALE_VM_TICKS ticks of its host's latest report.
+    """
+    host_tick = F("sim_tick") if prefix == "vms__" else F(f"{prefix}host__sim_tick")
+    return Q(**{f"{prefix}last_seen_tick__isnull": True}) | Q(
+        **{f"{prefix}last_seen_tick__gte": host_tick - (STALE_VM_TICKS + 1)}
+    )
+
 
 class Host(models.Model):
     """
@@ -81,6 +99,9 @@ class MicroVM(models.Model):
     )
     sim_index = models.PositiveIntegerField(
         default=0, help_text="Column of this VM in the digital twin's demand matrix."
+    )
+    last_seen_tick = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Last tick a host agent reported this VM. Empty for digital-twin VMs."
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -262,7 +283,8 @@ class Alert(models.Model):
 
     class Kind(models.TextChoices):
         SQUEEZE = "squeeze", "VM squeezed below its working set"
-        OOM = "oom", "Guest out-of-memory kill"
+        OOM = "oom", "Out-of-memory kill"
+        EMERGENCY_DEFLATE = "emergency_deflate", "Guest pulled memory back to avoid an OOM kill"
         HOST_PRESSURE = "host_pressure", "Host memory pressure"
         FORECAST_MISS = "forecast_miss", "Forecast miss rate above budget"
         AGENT_STALE = "agent_stale", "Agent stopped reporting"
