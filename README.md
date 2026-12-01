@@ -68,8 +68,18 @@ written before Run D says, the MemoryOS groups used 24.9% less host memory with 
 guest OOM kill or killed workload step, a success under that rule. But the managed
 guests did much less work (about 29% of the static guests' workload steps, stalled
 for minutes after their balloons moved), two of them were squeezed to 3 and 0 MiB
-available, and at equal work the saving is an estimated 7 to 19%. Full write-up:
-[docs/validation/firecracker-results.md](docs/validation/firecracker-results.md#runs-c-and-d-combined).
+available, and at equal work the saving is an estimated 7 to 19%. Run E then tested a
+guest free-memory floor and a squeeze guard read from each guest's MemAvailable, on
+8 microVMs in interleaved pairs with 30 minutes live. It was INVALID under the rule
+written before it: before go-live, with every balloon at 0, the MemoryOS group
+already used 0.79 times the static group's host memory (the rule needs 0.90 to 1.10),
+so the groups were not matched. Its Phase 2 numbers are not a result: 31.2% less host
+memory, but the managed guests made only 0.34 times the static guests' schedule
+progress (and 0.47 before any balloon moved). Safety did improve: no managed guest
+fell below 122 MiB available (3 and 0 MiB in Runs C and D), no guest had extra major
+page faults in Phase 2, and no guest had an OOM kill or a killed step. Full write-up:
+[docs/validation/firecracker-results.md](docs/validation/firecracker-results.md#runs-c-and-d-combined)
+and [Run E](docs/validation/firecracker-results.md#run-e-results).
 
 **Real programs on a real Linux kernel (cgroup lab).** On five working-set traces
 recorded from real programs, the calibrated bounds stayed within the 2%, 5% and 10%
@@ -145,6 +155,15 @@ reboots. Runs C and D tested them. On real Firecracker, MemoryOS cut host memory
 about 25% under the rule written before Run D, but on this nested-virtualization
 host much of that came from slowing the managed guests to about 30% of the static
 guests' work and squeezing two of them to the edge; at equal work the saving is an
-estimated 7 to 19%, and the controller needs a working squeeze guard before
-production
+estimated 7 to 19%, and the squeeze guard of that time could not fire on real
+Firecracker
 ([docs/validation/firecracker-results.md](docs/validation/firecracker-results.md#runs-c-and-d-combined)).
+The squeeze guard now reads each guest's MemAvailable, and a guest free-memory floor
+gives memory back at once below 128 MiB available. Run E tested both: no managed
+guest fell below 122 MiB available and none had extra major page faults. But Run E
+was INVALID under the rule written before it, because the groups were not matched
+before go-live, so it cannot say whether MemoryOS saves memory at equal work (its
+31.2% lower host memory came with 0.34 times the static guests' work and is not a
+result). Next: find out why identical microVMs run at different speeds on this host,
+or rerun on a host without nested virtualization
+([Run E](docs/validation/firecracker-results.md#run-e-results)).

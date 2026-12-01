@@ -1,6 +1,6 @@
 # Firecracker lab: MemoryOS against real microVMs on this Mac
 
-> **Status: Runs A, B, C and D done on 1 December 2026.** Runs A and B
+> **Status: Runs A, B, C, D and E done on 1 December 2026.** Runs A and B
 > were one pair of 15-minute runs, static then MemoryOS, on four microVMs with
 > Firecracker 1.18 in this lab's Lima VM. The agent worked end to end against real
 > Firecracker and no guest was OOM-killed, but the MemoryOS run did not lower mean host
@@ -15,10 +15,20 @@
 > guests finished only about 29% of the static guests' workload steps, two of them
 > were squeezed to 3 and 0 MiB available, and at equal work the saving is an estimated
 > 7 to 19% ([Runs C and D combined](firecracker-results.md#runs-c-and-d-combined)).
+> **Run E**, 8 microVMs in interleaved pairs with a guest free-memory floor and a
+> squeeze guard read from each guest's MemAvailable, 30 minutes live, judged alone
+> after Run F was cancelled: INVALID under the rule written before it, because the
+> groups were not matched before go-live (Phase 1 ratio 0.79, outside 0.90 to 1.10).
+> Its Phase 2 showed 31.2% less host memory, which is not a result: the managed
+> guests made 0.34 times the static guests' schedule progress. The safety changes
+> worked: no managed guest fell below 122 MiB available, no extra major page faults,
+> no OOM kills or killed steps ([Run E](firecracker-results.md#run-e-results)).
 > The agent's deflate on exit ([E8](#e8-go-live)) ran on real Firecracker at the end
-> of Runs C and D (Firecracker accepted each call; the recorder had already stopped).
+> of Runs C and D (Firecracker accepted each call; the recorder had already stopped),
+> and again at the end of Run E.
 > **Not yet run:** the sequential pair repeated in the opposite order (Runs C and D
-> use the side-by-side design instead); a run on a host without nested
+> use the side-by-side design instead); Run F, Run E with the roles swapped
+> (cancelled before Run E's go-live); a run on a host without nested
 > virtualization; and [F4](#f4-optional-an-overcommitted-host), an overcommitted host. Where this guide
 > says what you should see and the results page does not report it, that is what the
 > code and the upstream documentation lead us to expect.

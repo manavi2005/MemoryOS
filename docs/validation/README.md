@@ -10,8 +10,8 @@ how strong its evidence is, so nobody mistakes a simulation for a measurement.
 | **Proven** | Holds by mathematics or by construction, on any data | Adaptive conformal calibration keeps the long-run miss rate near the target for any sequence of forecasts (Gibbs and Candes, 2021). The database rejects out-of-range policies (26 of 26 constraint checks). The compiler never saves without human confirmation. |
 | **Simulated** | Measured in the digital twin, whose workloads and latency model are assumptions | Memory reclaimed, density, p99 inflation, emergency deflates in `docs/evaluation/`. The twin's "reclaimed" is allocation minus limits, the memory the balloons hold. On real Firecracker part of that was never host memory to begin with, so it is an upper bound on host memory saved (see [below](#real-firecracker-microvms-first-result)). |
 | **Measured on a real kernel** | Real Linux memory management, real programs, real counters | The cgroup lab below. |
-| **Measured on a real hypervisor** | Real Firecracker microVMs, real balloons, the real agent and Console, host memory read from each Firecracker process | Runs A and B, one pair of 15-minute runs on 4 microVMs: the agent, Console and Policy CI worked end to end; where a balloon landed on touched memory the host got it back (3,056 MiB over 54 drops); balloons held 1.3 GiB on average, but mean host memory was 2.9% higher than static, a failure under the rule written before the runs; 0 OOM kills; guests squeezed to 15 to 51 MiB available. [Details below](#real-firecracker-microvms-first-result). Runs C and D, 4 static and 4 managed microVMs side by side for 60 minutes live, then the same with the groups swapped between the microVM slots: each invalid on its own (Phase 1 ratios 0.668 and 1.284, so the slots set guest speed); combined under the rule written before Run D, 24.9% less host memory for the MemoryOS groups with 0 OOM kills and 0 killed steps, a success under that rule, but the managed guests finished about 29% of the static guests' workload steps, two of them fell to 3 and 0 MiB available, and at equal work the saving is an estimated 7 to 19%. [Details below](#real-firecracker-microvms-runs-c-and-d). |
-| **Not tested yet** | Needs hardware, time or setup this project has not run | A host without nested virtualization (bare-metal KVM), where faulting memory back in should be far cheaper, so the throughput cost seen in Runs C and D may be smaller; a squeeze guard that works on real Firecracker (the current one cannot fire there; fix not done yet); a rule with throughput (steps finished, MiB filled) as a co-primary measure. Also multi-host fleets, real tenant traffic, a comparison with free page reporting; an overcommitted real host (more allocated than RAM, lab step F4), which is what the overcommit-sizing claim rests on; the memory coming back after the agent's exit deflate (the deflate itself ran on real Firecracker in Runs C and D, after the recorder had stopped). |
+| **Measured on a real hypervisor** | Real Firecracker microVMs, real balloons, the real agent and Console, host memory read from each Firecracker process | Runs A and B, one pair of 15-minute runs on 4 microVMs: the agent, Console and Policy CI worked end to end; where a balloon landed on touched memory the host got it back (3,056 MiB over 54 drops); balloons held 1.3 GiB on average, but mean host memory was 2.9% higher than static, a failure under the rule written before the runs; 0 OOM kills; guests squeezed to 15 to 51 MiB available. [Details below](#real-firecracker-microvms-first-result). Runs C and D, 4 static and 4 managed microVMs side by side for 60 minutes live, then the same with the groups swapped between the microVM slots: each invalid on its own (Phase 1 ratios 0.668 and 1.284, so the slots set guest speed); combined under the rule written before Run D, 24.9% less host memory for the MemoryOS groups with 0 OOM kills and 0 killed steps, a success under that rule, but the managed guests finished about 29% of the static guests' workload steps, two of them fell to 3 and 0 MiB available, and at equal work the saving is an estimated 7 to 19%. [Details below](#real-firecracker-microvms-runs-c-and-d). Run E, 8 microVMs in interleaved pairs with a guest free-memory floor and a squeeze guard read from each guest's MemAvailable, 30 minutes live: INVALID under the rule written before it (Phase 1 ratio 0.79, outside 0.90 to 1.10, so the groups were not matched before go-live). Not a result: its Phase 2 showed 31.2% less host memory, with the managed guests at 0.34 times the static guests' schedule progress (0.47 before any balloon moved). The safety changes worked: lowest managed MemAvailable 122 MiB, no extra major page faults, 0 OOM kills and 0 killed steps. [Details below](#real-firecracker-microvms-run-e). |
+| **Not tested yet** | Needs hardware, time or setup this project has not run | A host without nested virtualization (bare-metal KVM), where faulting memory back in should be far cheaper, so the throughput cost seen in Runs C and D may be smaller; why identical microVMs run at different speeds on this host (launch order is a suspect, not a proven cause), which left the groups in Runs C, D and E unmatched before go-live; whether MemoryOS saves host memory at equal work (Run E could not say). Also multi-host fleets, real tenant traffic, a comparison with free page reporting; an overcommitted real host (more allocated than RAM, lab step F4), which is what the overcommit-sizing claim rests on; the memory coming back after the agent's exit deflate (the deflate itself ran on real Firecracker in Runs C, D and E). |
 
 ## Why the simulation alone is not enough
 
@@ -36,7 +36,10 @@ controller did return touched memory a static host keeps paying for (24.9% less 
 memory in Runs C and D combined, a success under the rule written before Run D); and
 that on a nested-virtualization host much of that came from slowing the guests it
 squeezed, two of them to 3 and 0 MiB available, which the twin does not model
-([below](#real-firecracker-microvms-runs-c-and-d)).
+([below](#real-firecracker-microvms-runs-c-and-d)). In Run E a guest free-memory floor
+and a squeeze guard kept every managed guest at 122 MiB available or more, but that
+run could not judge memory saved, because its groups were not matched before go-live
+([below](#real-firecracker-microvms-run-e)).
 
 ## Real-kernel lab results
 
@@ -185,6 +188,10 @@ reason the test had to be repeated with a better design. That repeat is Runs C a
   Firecracker RSS, which the agent now reports), with hysteresis that is slow to take
   memory and quick to give it back; and reset a VM's history when its guest reboots.
   Runs C and D tested them ([below](#real-firecracker-microvms-runs-c-and-d)).
+- After Runs C and D: a squeeze guard judged from the guest's MemAvailable reported by
+  the agent, a guest free-memory floor (memory back at once below 128 MiB available,
+  reclaim only while 192 MiB stays free) and a 128 MiB step. Run E tested them
+  ([below](#real-firecracker-microvms-run-e)).
 
 Full write-up, with the protocol written before the runs and every number:
 [firecracker-results.md](firecracker-results.md). Raw data:
@@ -262,6 +269,53 @@ Write-up: [Run D results](firecracker-results.md#run-d-results) and
 [Runs C and D combined](firecracker-results.md#runs-c-and-d-combined). Data:
 [firecracker/run-c/](firecracker/run-c/), [firecracker/run-d/](firecracker/run-d/),
 [firecracker/crossover/](firecracker/crossover/).
+
+## Real Firecracker microVMs: Run E
+
+**Design.** On 1 December 2026, 8 Firecracker microVMs ran in interleaved pairs:
+vm-0001 and vm-0002 ran identical workloads, as did vm-0003 and vm-0004, and so on.
+Static allocation ran on vm-0001, 0003, 0005 and 0007, and MemoryOS on vm-0002, 0004,
+0006 and 0008. The controller had three changes since Runs C and D: a guest
+free-memory floor (memory back at once below 128 MiB available, reclaim only while
+192 MiB stays free), a squeeze guard judged from the guest's MemAvailable reported by
+the agent, and a 128 MiB step. The rule, written before Run E, counts work (schedule
+progress) as well as memory and safety. Before go-live, because of a hard deadline,
+it was amended: Phase 2 cut to 30 minutes, Run F (the same run with the roles
+swapped) cancelled, and Run E judged alone by the same rule, with the Phase 2 length
+check set to 25 minutes. First sample 13:35:18 UTC, go-live 13:55:18 UTC.
+
+**Verdict: INVALID.** In Phase 1, with every balloon at 0, the MemoryOS group's mean
+host memory (summed Firecracker RSS) was 0.7925 times the static group's (1,025
+against 1,294 MiB), outside the 0.90 to 1.10 the rule requires. Interleaving did not
+match the groups. Run E's own Run C style check is INVALID for the same reason.
+
+**Reported anyway, not a result.** In Phase 2 the MemoryOS group's mean summed RSS was
+1,760 MiB against 2,560 MiB static, 31.2% lower; divided by the Phase 1 ratio (post
+hoc, not the rule) that leaves about 13%. But the managed guests made 0.34 times the
+static guests' schedule progress in Phase 2, and were already at 0.47 in Phase 1,
+before any balloon moved: 35 steps finished against 81 in Phase 2 (10 against 30 in
+Phase 1), 2,861 against 10,564 MiB filled, and 1,800 against 0 seconds stalled (929
+against 308 in Phase 1). Even if the run were valid, a work ratio of 0.34 is below
+the 0.75 the rule needs for even a partial result.
+
+**Safety: the clear improvement.** The four managed guests' lowest MemAvailable in
+Phase 2 was 122, 179, 139 and 498 MiB (Runs C and D: 3 and 0 MiB). No guest in
+either group had an OOM kill or a killed step, and no guest had extra major page
+faults in Phase 2 (Runs C and D: 13 to 120 extra on the managed guests). Balloons held 627 MiB in total on average (about 157 MiB per managed VM). The agent's exit deflate ran again (all 4 targets set to
+0). Six agent reports (three per agent) hit a transient SQLite "database is locked"
+error and each succeeded on the next tick.
+
+**In one line.** The guest floor and squeeze guard did what they were built to do on
+real Firecracker (no guest below 122 MiB available, no extra page faults), but Run E
+cannot say whether MemoryOS saves memory at equal work: the groups were not matched
+before go-live, and the managed guests were already slower before any balloon moved.
+Next: find out why identical microVMs run at different speeds on this host (launch order is a suspect: later-launched guests boot more slowly, so each even
+microVM started its workload 10 to 31 s after its twin and then stayed slower, which
+a short offset alone does not explain), or rerun on a host without nested virtualization.
+
+Write-up: [Run E results](firecracker-results.md#run-e-results). Verdict:
+[firecracker/run-e-verdict/summary.md](firecracker/run-e-verdict/summary.md). Data:
+[firecracker/run-e/](firecracker/run-e/).
 
 ## Does it apply to full VMs?
 

@@ -140,12 +140,22 @@ token counts, latency, and verification result.
   when nothing backed was unused, returned touched memory when demand fell, and
   reversed direction 3 to 6 times less often per active minute than in Run B
   (`docs/validation/firecracker-results.md`, section "Runs C and D combined").
-- The squeeze guard does not work on real Firecracker. The Console marks a VM as
-  squeezed, and backs off, when demand > limit + 1 MiB, but a Firecracker guest's
-  MemTotal is about 41 MiB below its allocation, so on a real host demand never
-  exceeds the limit and the back-off never triggered in Runs C and D. Fix, not done
-  yet: judge a squeeze from the guest's MemAvailable reported by the agent, and do
-  not squeeze guests when the host has memory to spare.
+- The old squeeze guard (demand > limit + 1 MiB) could not fire on real Firecracker,
+  because a guest's MemTotal is about 41 MiB below its allocation, so the back-off
+  never triggered in Runs C and D. The Console now judges a squeeze from the guest's
+  MemAvailable reported by the agent, and a guest free-memory floor gives memory back
+  at once below 128 MiB available and reclaims only while 192 MiB stays free. Run E
+  tested both on real Firecracker: the lowest managed MemAvailable was 122 MiB, no
+  guest had extra major page faults, and there were no OOM kills or killed steps. Not built
+  yet: taking memory from guests only when the host is short of it.
+- Run E could not say whether MemoryOS saves host memory at equal work. It was
+  INVALID under the rule written before it: before go-live the MemoryOS group already
+  used 0.79 times the static group's host memory, outside the 0.90 to 1.10 the rule
+  allows, even with the groups interleaved. Its Phase 2 showed 31.2% less host memory,
+  which is not a result: the managed guests made 0.34 times the static guests'
+  schedule progress, and were already at 0.47 before any balloon moved. Identical
+  microVMs run at different speeds on this nested-virtualization host (launch order is a suspect, not a proven cause), and that is not yet understood
+  (`docs/validation/firecracker-results.md`, section "Run E results").
 - The risk budget holds on average over long runs. In short windows (40 minutes)
   a single VM's miss rate was measured as high as 5.8% (web_mix) to 7.9%
   (drifting) at a 2% budget.
