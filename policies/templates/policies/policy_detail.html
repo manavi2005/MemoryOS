@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% load policy_tags %}
+{% block title %}{{ policy.name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'policies:list' %}">Policies</a> / {{ policy.name }}</div>
+<div class="page-header">
+  <div>
+    <h1>{{ policy.name }} <span class="badge {{ policy.status|status_badge }}">{{ policy.get_status_display }}</span></h1>
+    <p>This page shows the policy's settings, where it may run, and every policy CI run. Policy CI replays a host's recorded telemetry in the digital twin, so every number below is a simulation result.</p>
+  </div>
+  {% if can_edit %}
+  <div class="page-actions">
+    <a class="btn" href="{% url 'policies:edit' policy.pk %}">Edit</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid grid-4 section">
+  <div class="card kpi kpi-accent">
+    <div class="kpi-label">Risk budget</div>
+    <div class="kpi-value">{{ risk_pct|floatformat:"-2" }}<small>%</small></div>
+    <div class="kpi-note">of 10-second intervals</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Scope</div>
+    <div class="kpi-value">{% if policy.host %}{{ policy.host.name }}{% else %}All hosts{% endif %}</div>
+    <div class="kpi-note">{{ host_rows|length }} host{{ host_rows|length|pluralize }} covered</div>
+  </div>
+  <div class="card kpi {% if active_hosts %}kpi-good{% endif %}">
+    <div class="kpi-label">Active on</div>
+    <div class="kpi-value">{{ active_hosts }}<small>of {{ host_rows|length }}</small></div>
+    <div class="kpi-note">{{ ready_hosts }} with a current passing run</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Policy CI runs</div>
+    <div class="kpi-value">{{ certifications|length }}</div>
+    <div class="kpi-note">Latest 20 shown below</div>
+  </div>
+</div>
+
+<div class="split section">
+  <div class="card">
+    <div class="card-head">
+      <h2>Settings</h2>
+      <span class="badge {{ policy.compiled_by|compiled_badge }}">Written by {{ policy.compiled_by|compiled_label }}</span>
+    </div>
+    <p class="callout callout-info">In at most {{ risk_pct|floatformat:"-2" }}% of 10-second intervals may a VM's demand exceed its forecast bound.</p>
+    <dl class="stat-list mt-2">
+      <dt>Headroom</dt><dd>{{ policy.headroom_pct|floatformat:"-1" }}% above the forecast bound</dd>
+      <dt>Minimum VM memory</dt><dd>{{ policy.min_vm_mib }} MiB</dd>
+      <dt>Largest reclaim step</dt><dd>{{ policy.max_step_mib }} MiB per interval</dd>
+      <dt>Latency budget</dt><dd>p99 may rise {{ policy.latency_budget_pct|floatformat:"-1" }}% over static allocation</dd>
+      <dt>Latency-critical VMs</dt><dd>{% if policy.protect_latency_critical %}<span class="badge badge-ok">Protected</span>{% else %}<span class="badge badge-warn">May be reclaimed</span>{% endif %}</dd>
+      <dt>Adaptive calibration</dt><dd>{% if policy.adaptive_enabled %}<span class="badge badge-ok">On</span>{% else %}<span class="badge">Off</span>{% endif %}</dd>
+      <dt>Last edited</dt><dd>{{ policy.updated_at|date:"M j, Y H:i" }}{% if policy.created_by %} <span class="muted">created by {{ policy.created_by.username }}</span>{% endif %}</dd>
+    </dl>
+    {% if policy.source_text %}
+      <h3 class="mt-2">Original request</h3>
+      <blockquote class="callout">“{{ policy.source_text }}”</blockquote>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="mt-0">Run policy CI</h2>
+    <p class="muted small">Replays up to 2 hours of the host's recorded telemetry, then a synchronized burst and a demand drift, in the digital twin. Gates: no OOM kills, p99 within the latency budget, squeeze rate within the risk budget, and a calibrated forecast.</p>
+    {% if can_edit %}
+      {% if certify_form.fields.host.queryset.exists %}
+      <form method="post" action="{% url 'policies:certify' policy.pk %}">
+        {% csrf_token %}
+        <div class="field">
+          <label for="{{ certify_form.host.id_for_label }}">{{ certify_form.host.label }}</label>
+          {{ certify_form.host }}
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Certify</button>
+        </div>
+      </form>
+      {% else %}
+        <div class="callout callout-warn">There are no hosts in this workspace to certify on yet. <a href="{% url 'fleet:host_list' %}">Add or simulate a host first.</a></div>
+      {% endif %}
+    {% else %}
+      <p class="badge">Viewers cannot run policy CI</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card section">
+  <div class="section-head">
+    <h2>Where this policy can run</h2>
+    <p>Activation needs a passing run on that host made after the last edit.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Host</th><th>Policy in force now</th><th>Latest run</th><th class="right">Action</th></tr></thead>
+      <tbody>
+        {% for row in host_rows %}
+        <tr>
+          <td><a href="{{ row.host.get_absolute_url }}">{{ row.host.name }}</a></td>
+          <td>
+            {% if row.active_here %}<span class="badge badge-ok">This policy</span>
+            {% elif row.current %}<a href="{{ row.current.get_absolute_url }}">{{ row.current.name }}</a>
+            {% else %}<span class="muted">Static allocation</span>{% endif %}
+          </td>
+          <td>
+            {% if row.latest %}
+              <a href="#certification-{{ row.latest.pk }}">{% if row.latest.passed %}<span class="badge badge-ok">Passed</span>{% else %}<span class="badge badge-danger">Failed</span>{% endif %}</a>
+              <span class="small muted">{{ row.latest.created_at|date:"M j, H:i" }}{% if not row.latest.is_fresh %}, before the last edit{% endif %}</span>
+            {% else %}<span class="muted small">Not certified on this host</span>{% endif %}
+          </td>
+          <td class="right">
+            {% if row.active_here %}
+              <span class="badge badge-ok">Active</span>
+            {% elif can_edit %}
+              <form method="post" action="{% url 'policies:activate' policy.pk %}" class="inline-form">
+                {% csrf_token %}
+                <input type="hidden" name="host_id" value="{{ row.host.pk }}">
+                <button class="btn btn-sm {% if row.fresh %}btn-primary{% endif %}" type="submit" {% if not row.fresh %}disabled title="Needs a passing policy CI run on this host since the last edit"{% endif %}>Activate</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="muted">No hosts in this workspace yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if chart_spec %}
+<div class="card section">
+  <div class="section-head">
+    <h2>Replay in the digital twin</h2>
+    <p>Simulated memory reclaimed during the recorded-demand replay, this policy versus {{ chart_cert.report.baseline_label|default:"the current setup"|lower }}.</p>
+  </div>
+  {{ chart_spec|json_script:"policy-replay-spec" }}
+  <div class="chart" data-vega-spec="policy-replay-spec"></div>
+</div>
+{% endif %}
+
+<div class="section">
+  <div class="section-head">
+    <h2>Policy CI history</h2>
+    <p>Newest first. All results are simulated in the digital twin.</p>
+  </div>
+  <div class="stack">
+  {% for cert in certifications %}
+    <div class="card {% if not cert.passed %}card-danger{% endif %}" id="certification-{{ cert.pk }}">
+      <div class="card-head">
+        <h3>
+          {% if cert.passed %}<span class="badge badge-ok">Passed</span>{% else %}<span class="badge badge-danger">Failed</span>{% endif %}
+          on <a href="{{ cert.host.get_absolute_url }}">{{ cert.host.name }}</a>
+        </h3>
+        <div class="flex small muted">
+          <span>{{ cert.created_at|date:"M j, Y H:i" }}</span>
+          <span>{{ cert.replay_ticks }} intervals replayed</span>
+          {% if cert.report.recorded_source == "twin" %}<span class="badge">Twin-generated history</span>{% else %}<span class="badge">Recorded telemetry</span>{% endif %}
+          {% if not cert.is_fresh %}<span class="badge badge-warn">Before last edit</span>{% endif %}
+        </div>
+      </div>
+
+      <div class="grid grid-4">
+        <div class="kpi"><div class="kpi-label">Reclaimed</div><div class="kpi-value">{{ cert.reclaimed_mib|gib }}<small>GiB</small></div><div class="kpi-note">vs {{ cert.baseline_reclaimed_mib|gib }} GiB for {{ cert.report.baseline_label|default:"baseline"|lower }}</div></div>
+        <div class="kpi {% if cert.oom_kills %}kpi-bad{% endif %}"><div class="kpi-label">OOM kills</div><div class="kpi-value">{{ cert.oom_kills }}</div><div class="kpi-note">recorded demand</div></div>
+        <div class="kpi"><div class="kpi-label">Squeeze rate</div><div class="kpi-value">{{ cert.squeeze_rate|as_pct:2 }}<small>%</small></div><div class="kpi-note">of VM intervals</div></div>
+        <div class="kpi"><div class="kpi-label">Forecast misses</div><div class="kpi-value">{% if cert.miss_rate is not None %}{{ cert.miss_rate|as_pct:2 }}<small>%</small>{% else %}n/a{% endif %}</div><div class="kpi-note">budget {{ policy.risk_budget|as_pct:2 }}%</div></div>
+      </div>
+
+      {% if not cert.passed and cert.reasons %}
+        <div class="callout callout-danger mt-2">
+          <strong>Why it failed</strong>
+          <ul class="mb-0">{% for reason in cert.reasons %}<li>{{ reason }}</li>{% empty %}{% endfor %}</ul>
+        </div>
+      {% endif %}
+
+      <div class="grid grid-2 mt-2">
+        <div class="table-wrap">
+          <table class="table table-compact">
+            <thead><tr><th>Gate</th><th>Result</th><th>Detail</th></tr></thead>
+            <tbody>
+              {% for gate in cert.gates %}
+                <tr>
+                  <td class="nowrap">{{ gate.label }}</td>
+                  <td>{% if not gate.required %}<span class="badge badge-info">Info</span>{% elif gate.passed %}<span class="badge badge-ok">Pass</span>{% else %}<span class="badge badge-danger">Fail</span>{% endif %}</td>
+                  <td class="small">{{ gate.detail }}</td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="3" class="muted">No gate details recorded.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table class="table table-compact">
+            <thead><tr><th>Scenario</th><th class="num">Reclaimed GiB</th><th class="num">Squeeze %</th><th class="num">p99 +%</th><th class="num">OOM</th><th class="num">Miss %</th></tr></thead>
+            <tbody>
+              {% for row in cert.scenarios %}
+                <tr>
+                  <td class="nowrap">{{ row.label }}</td>
+                  <td class="num">{{ row.reclaimed_gib|floatformat:2 }}</td>
+                  <td class="num">{{ row.squeeze_rate_pct|floatformat:2 }}</td>
+                  <td class="num">{{ row.p99_inflation_pct|floatformat:1 }}</td>
+                  <td class="num {% if row.oom_kills %}text-danger{% endif %}">{{ row.oom_kills }}</td>
+                  <td class="num">{% if row.miss_rate_pct is not None %}{{ row.miss_rate_pct|floatformat:2 }}{% else %}n/a{% endif %}</td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="6" class="muted">No scenario results recorded.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {% if cert.ai_summary.text %}
+        <div class="card ai-panel mt-2">
+          <div class="ai-text">{{ cert.ai_summary.text }}</div>
+          <div class="ai-meta">
+            <span class="badge badge-accent">{{ cert.ai_summary.route|route_label }}</span>
+            {% if cert.ai_summary.verified %}<span class="badge badge-ok">Numbers verified</span>{% else %}<span class="badge badge-warn">Numbers not verified</span>{% endif %}
+            {% if cert.ai_summary.model %}<span>{{ cert.ai_summary.model }}</span>{% endif %}
+            <span>Explains simulated results</span>
+          </div>
+        </div>
+      {% endif %}
+
+      {% if can_edit %}
+        <form method="post" action="{% url 'policies:certification_explain' cert.pk %}" class="form-actions">
+          {% csrf_token %}
+          <button class="btn btn-sm" type="submit">{% if cert.ai_summary.text %}Explain again{% else %}Explain in plain English{% endif %}</button>
+        </form>
+      {% endif %}
+    </div>
+  {% empty %}
+    <div class="card empty-state">
+      <h2>No policy CI runs yet</h2>
+      <p>Pick a host above and run policy CI. A passing run on a host unlocks activation there.</p>
+    </div>
+  {% endfor %}
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+{% if chart_spec %}{% include "partials/vega_scripts.html" %}{% endif %}
+{% endblock %}

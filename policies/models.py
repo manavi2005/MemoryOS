@@ -123,6 +123,9 @@ class Certification(models.Model):
     miss_rate = models.FloatField(null=True, blank=True)
     report = models.JSONField(default=dict, blank=True)
     reasons = models.JSONField(default=list, blank=True)
+    ai_summary = models.JSONField(
+        default=dict, blank=True, help_text="Latest explanation: text, route, verified, model."
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

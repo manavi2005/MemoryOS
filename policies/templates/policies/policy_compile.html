@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% load policy_tags %}
+{% block title %}Describe a policy{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'policies:list' %}">Policies</a> / Describe a policy</div>
+<div class="page-header">
+  <div>
+    <h1>Describe a policy</h1>
+    <p>Write what you want in plain English. MemoryOS turns it into policy settings and shows you exactly what would change. Nothing is saved until you confirm, and a saved policy still has to pass policy CI before it runs.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-ghost" href="{% url 'policies:create' %}">Use the form instead</a>
+  </div>
+</div>
+
+<div class="split section">
+  <form method="post" class="card" action="{% url 'policies:compile' %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="compile">
+    <div class="field">
+      <label for="{{ form.text.id_for_label }}">{{ form.text.label }}</label>
+      {{ form.text }}
+      <span class="help">{{ form.text.help_text }}</span>
+      {{ form.text.errors }}
+    </div>
+    <div class="form-actions">
+      {% if can_edit %}
+        <button class="btn btn-primary" type="submit">Compile preview</button>
+      {% else %}
+        <span class="badge">Viewers can read examples but cannot compile or save policies</span>
+      {% endif %}
+    </div>
+  </form>
+
+  <aside class="card">
+    <h3 class="mt-0">Try an example</h3>
+    <ul class="stack small">
+      {% for example in examples %}
+        <li><a href="{% url 'policies:compile' %}?example={{ forloop.counter0 }}"><strong>{{ example.title }}</strong></a><br><span class="muted">{{ example.text }}</span></li>
+      {% empty %}
+        <li class="muted">No examples available.</li>
+      {% endfor %}
+    </ul>
+    <p class="faint small mb-0">Simple requests are read by a rule parser at no model cost. Claude is only called when the rule parser is unsure, and its answer is checked against the same limits as the form.</p>
+  </aside>
+</div>
+
+{% if preview %}
+<div class="card card-highlight section" id="preview">
+  <div class="card-head">
+    <h2>Preview</h2>
+    <div class="flex">
+      {% if preview.route == "llm" %}
+        <span class="badge badge-accent">Claude {{ preview.model_name }}</span>
+      {% elif preview.route == "fallback" %}
+        <span class="badge badge-warn">Fallback: model unavailable</span>
+      {% else %}
+        <span class="badge badge-info">Rule parser, no model cost</span>
+      {% endif %}
+      <span class="badge">Not saved</span>
+    </div>
+  </div>
+
+  <blockquote class="callout">“{{ preview.source_text }}”</blockquote>
+
+  {% if preview.interpretation %}
+    <p class="mt-2"><strong>How MemoryOS read it:</strong> {{ preview.interpretation }}</p>
+  {% endif %}
+
+  <div class="stack mt-2">
+    {% for error in preview.errors %}
+      <div class="callout callout-danger"><strong>Cannot save</strong>{{ error }}</div>
+    {% empty %}{% endfor %}
+    {% for warning in preview.warnings %}
+      <div class="callout callout-warn"><strong>Check this</strong>{{ warning }}</div>
+    {% empty %}{% endfor %}
+    {% for item in preview.unsupported %}
+      <div class="callout callout-info"><strong>Ignored, not a policy setting:</strong>{{ item }}</div>
+    {% empty %}{% endfor %}
+    {% for question in preview.clarifications %}
+      <div class="callout"><strong>Needs a clearer answer</strong>{{ question }}</div>
+    {% empty %}{% endfor %}
+  </div>
+
+  <div class="table-wrap mt-2">
+    <table class="table diff-table">
+      <thead><tr><th>Setting</th><th>Default</th><th>Proposed</th></tr></thead>
+      <tbody>
+        {% for row in preview.diff %}
+          <tr>
+            <td>{{ row.label }}</td>
+            <td class="muted">{{ row.old_display }}</td>
+            <td class="{% if row.changed %}changed{% endif %}">{{ row.new_display }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" class="muted">No settings were proposed.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if can_edit and save_form %}
+    {% if preview.errors %}
+      <p class="text-danger small mt-2">Fix the errors above by rewording the description, then compile again.</p>
+    {% else %}
+      <form method="post" action="{% url 'policies:compile' %}" class="mt-2">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save">
+        <input type="hidden" name="token" value="{{ token }}">
+        {% if save_form.non_field_errors %}<div class="form-errors">{% for e in save_form.non_field_errors %}{{ e }} {% endfor %}</div>{% endif %}
+        <div class="filter-bar">
+          <div class="field field-grow">
+            <label for="{{ save_form.name.id_for_label }}">{{ save_form.name.label }}</label>
+            {{ save_form.name }}
+            {{ save_form.name.errors }}
+          </div>
+          <button class="btn btn-primary" type="submit">Save as draft</button>
+        </div>
+        <p class="faint small mb-0">The settings above are signed, so they are saved exactly as shown. This preview expires in one hour.</p>
+      </form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
