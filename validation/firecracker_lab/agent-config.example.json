@@ -1,0 +1,38 @@
+{
+  "console_url": "http://127.0.0.1:8000",
+  "host_name": "fc-lab",
+  "interval_seconds": 10,
+  "vms": [
+    {
+      "vm_id": "vm-0001",
+      "api_socket": "/srv/fc-lab/run/vm-0001/api.sock",
+      "allocated_mib": 1024,
+      "workload": "web"
+    },
+    {
+      "vm_id": "vm-0002",
+      "api_socket": "/srv/fc-lab/run/vm-0002/api.sock",
+      "allocated_mib": 1024,
+      "workload": "batch"
+    },
+    {
+      "vm_id": "vm-0003",
+      "api_socket": "/srv/fc-lab/run/vm-0003/api.sock",
+      "allocated_mib": 768,
+      "workload": "agent_sandbox"
+    },
+    {
+      "vm_id": "vm-0004",
+      "api_socket": "/srv/fc-lab/run/vm-0004/api.sock",
+      "allocated_mib": 1024,
+      "workload": "ci_build"
+    }
+  ],
+  "failsafe": {
+    "enabled": true,
+    "after_seconds": 60,
+    "guest_min_available_mib": 128,
+    "step_mib": 256,
+    "host_min_available_mib": 1024
+  }
+}

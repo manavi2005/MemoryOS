@@ -1,0 +1,98 @@
+# Lima template for the MemoryOS Firecracker lab.
+#
+# An Ubuntu 24.04 arm64 Linux VM with nested virtualization turned on, so that
+# /dev/kvm exists inside it and Firecracker can start microVMs there.
+#
+# Needs: Apple M3 or later, macOS 15 or later, Lima with vmType "vz".
+# The default.yaml shipped with the installed Lima 2.2.1 says nestedVirtualization is
+# "Only supported on Apple M3 or later with `vmType: vz` or `vmType: krunkit`"; Lima's
+# current template on GitHub adds "(macOS 15 or later)". Third-party sources say that
+# is when Apple's Virtualization framework gained nested virtualization; Apple's own
+# documentation was not checked. Checked on this Mac: Apple
+# M4 Pro, macOS 27.0.1, Lima 2.2.1, and `limactl validate` accepts this file. Not yet run.
+#
+# From the repository root on the Mac:
+#   limactl create --name=fc-lab --tty=false validation/firecracker_lab/lima-firecracker.yaml
+#   limactl start fc-lab
+#   limactl shell fc-lab          # opens in the same folder, which is mounted read-only
+#   ls -l /dev/kvm                # must exist; if not, see Troubleshooting in the lab guide
+#
+# First start downloads the Ubuntu cloud image (about 588 MB, checked 2026-11-30)
+# and a few Ubuntu packages. The full guide is docs/validation/firecracker-lab.md.
+
+vmType: "vz"
+nestedVirtualization: true
+arch: "aarch64"
+
+# 4 vCPUs and 8 GiB leave 10 cores and 16 GiB of this Mac's 14 cores and 24 GiB for
+# macOS and the MemoryOS Console. The microVMs live inside these 8 GiB.
+cpus: 4
+memory: "8GiB"
+# Sparse: the file on the Mac grows only as the VM writes. The lab needs a few GB.
+disk: "40GiB"
+
+images:
+  # The current Ubuntu 24.04 (Noble) server cloud image for arm64. For a pinned,
+  # repeatable build, replace it with a dated release-YYYYMMDD image and add
+  # digest: "sha256:..." from that folder's SHA256SUMS file.
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+
+# Your home folder, read-only, at the same path inside the VM. The lab scripts and
+# the agent are read from the repository through this mount; everything the lab
+# writes goes to /srv/fc-lab on the VM's own disk. To expose less, replace "~"
+# with the repository's full path.
+mountType: "virtiofs"
+mounts:
+  - location: "~"
+    writable: false
+
+# The lab does not use containers.
+containerd:
+  system: false
+  user: false
+
+# By default Lima forwards every port the VM listens on at 127.0.0.1 to the same port
+# on the Mac (its built-in fallback rule). The lab's SSH reverse tunnel makes the VM
+# listen on 127.0.0.1:8000 to reach the Console on the Mac's 127.0.0.1:8000, so Lima
+# would try to forward that port back to the Mac, where the Console already listens
+# (or, if the Console is restarted later, take the port before it). This rule stops
+# that. It is a precaution: the clash has not been observed, because the lab has not run.
+portForwards:
+  - guestPort: 8000
+    ignore: true
+
+# Runs as root when the VM boots. Lima's documentation says provisioning scripts "might
+# be called multiple times, e.g. when the host VM is being restarted", so this one
+# skips the install when every tool is already there.
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      if command -v setfacl && command -v jq && command -v unsquashfs && command -v mkfs.ext4 \
+        && command -v curl && command -v python3; then
+        exit 0
+      fi
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      # acl: setfacl for /dev/kvm. jq: JSON in the lab scripts. squashfs-tools and
+      # e2fsprogs: turn Firecracker's CI root file system into an ext4 disk image.
+      apt-get install -y --no-install-recommends acl ca-certificates curl jq squashfs-tools e2fsprogs python3
+
+# Lima reports a failed readiness probe at the end of `limactl start`, with the hint.
+probes:
+  - mode: readiness
+    description: "/dev/kvm exists (nested virtualization is active)"
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      if ! timeout 30s bash -c "until [ -e /dev/kvm ]; do sleep 3; done"; then
+        echo >&2 "/dev/kvm is missing"
+        exit 1
+      fi
+    hint: |
+      /dev/kvm does not exist in the VM, so Firecracker cannot run.
+      Nested virtualization needs vmType "vz", an Apple M3 or later and macOS 15 or later.
+      Inside the VM, 'sudo dmesg | grep -i kvm' shows why KVM did not start.
+      See Troubleshooting in docs/validation/firecracker-lab.md.
