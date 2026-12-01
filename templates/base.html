@@ -1,0 +1,54 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Console{% endblock %} · MemoryOS</title>
+  <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{% url 'fleet:dashboard' %}"><span class="brand-mark">◆</span>MemoryOS</a>
+    {% if user.is_authenticated %}
+      {% with ns=request.resolver_match.namespace name=request.resolver_match.url_name %}
+      <nav class="nav" aria-label="Main">
+        <a href="{% url 'fleet:dashboard' %}" class="{% if ns == 'fleet' and name == 'dashboard' %}active{% endif %}">Overview</a>
+        <a href="{% url 'fleet:host_list' %}" class="{% if ns == 'fleet' and name != 'dashboard' and name != 'alert_list' %}active{% endif %}">Hosts</a>
+        <a href="{% url 'policies:list' %}" class="{% if ns == 'policies' %}active{% endif %}">Policies</a>
+        <a href="{% url 'benchmarks:list' %}" class="{% if ns == 'benchmarks' %}active{% endif %}">Benchmarks</a>
+        <a href="{% url 'fleet:alert_list' %}" class="{% if name == 'alert_list' %}active{% endif %}">Alerts</a>
+      </nav>
+      {% endwith %}
+      <div class="topbar-right">
+        <a class="workspace-chip" href="{% url 'accounts:workspace' %}" title="Workspace settings">{{ current_workspace.name }} · {{ current_membership.get_role_display }}</a>
+        <form method="post" action="{% url 'accounts:logout' %}">
+          {% csrf_token %}
+          <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
+        </form>
+      </div>
+    {% endif %}
+  </header>
+
+  <main class="container">
+    {% if messages %}
+      <div class="messages" role="status">
+        {% for message in messages %}
+          <div class="message message-{{ message.tags }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    MemoryOS · memory overcommit with a risk budget ·
+    <a href="{% url 'healthz' %}">system status</a>
+  </footer>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load socialaccount %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<div class="auth-shell">
+  {% include "accounts/_pitch.html" %}
+  <div class="card auth-card">
+    <h2>Sign in</h2>
+    <p class="muted small">Welcome back. Your fleet is where you left it.</p>
+    {% if google_login_enabled %}
+      <form method="post" action="{% provider_login_url 'google' %}">
+        {% csrf_token %}
+        <button class="btn btn-block" type="submit">Continue with Google</button>
+      </form>
+      <div class="divider">or</div>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+      <div class="field">
+        <label for="{{ form.username.id_for_label }}">Username</label>
+        {{ form.username }}
+        {{ form.username.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.password.id_for_label }}">Password</label>
+        {{ form.password }}
+        {{ form.password.errors }}
+      </div>
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+    </form>
+    <p class="auth-alt">New here? <a href="{% url 'accounts:signup' %}">Create an account</a></p>
+  </div>
+</div>
+{% endblock %}

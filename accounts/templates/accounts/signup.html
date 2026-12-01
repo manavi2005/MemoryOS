@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% load socialaccount %}
+{% block title %}Create account{% endblock %}
+{% block content %}
+<div class="auth-shell">
+  {% include "accounts/_pitch.html" %}
+  <div class="card auth-card">
+    <h2>Create your account</h2>
+    <p class="muted small">You get a private workspace. One click then spins up a demo fleet.</p>
+    {% if google_login_enabled %}
+      <form method="post" action="{% provider_login_url 'google' %}">
+        {% csrf_token %}
+        <button class="btn btn-block" type="submit">Sign up with Google</button>
+      </form>
+      <div class="divider">or</div>
+    {% endif %}
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+      {% for field in form %}
+        <div class="field">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% if field.help_text and field.name != "password1" %}<span class="help">{{ field.help_text|safe }}</span>{% endif %}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+      <button class="btn btn-primary btn-block" type="submit">Create account</button>
+    </form>
+    <p class="auth-alt">Already have an account? <a href="{% url 'accounts:login' %}">Sign in</a></p>
+  </div>
+</div>
+{% endblock %}

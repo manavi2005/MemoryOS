@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Workspace{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ current_workspace.name }}</h1>
+    <p>Everyone in a workspace sees the same hosts, policies, and benchmarks. Owners and operators can change things; viewers can only look.</p>
+  </div>
+</div>
+
+<div class="split">
+  <div class="card">
+    <div class="card-head"><h2>Members</h2><span class="badge">{{ members|length }}</span></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>User</th><th>Role</th><th>Joined</th></tr></thead>
+        <tbody>
+          {% for member in members %}
+            <tr>
+              <td>{{ member.user.username }}{% if member.user == user %} <span class="faint">(you)</span>{% endif %}</td>
+              <td><span class="badge {% if member.role == 'owner' %}badge-accent{% elif member.role == 'operator' %}badge-info{% endif %}">{{ member.get_role_display }}</span></td>
+              <td class="muted">{{ member.joined_at|date:"M j, Y" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="3" class="muted">No members yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Add a teammate</h2>
+    {% if is_owner %}
+      <p class="muted small">They need an account first. Operators can change policies; viewers are read-only.</p>
+      <form method="post">
+        {% csrf_token %}
+        <div class="field">
+          <label for="{{ form.username.id_for_label }}">Username</label>
+          {{ form.username }}{{ form.username.errors }}
+        </div>
+        <div class="field mt-1">
+          <label for="{{ form.role.id_for_label }}">Role</label>
+          {{ form.role }}{{ form.role.errors }}
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Add member</button></div>
+      </form>
+    {% else %}
+      <p class="muted">Only the workspace owner can add members.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

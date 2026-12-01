@@ -1,0 +1,22 @@
+# Web framework
+Django==5.2.19
+whitenoise==6.12.0
+gunicorn==27.0.1
+python-dotenv==1.2.4
+
+# Google sign-in. The socialaccount extras are pinned explicitly so a fresh
+# install works without resolving them at deploy time.
+django-allauth==65.23.0
+requests==2.34.2
+PyJWT==2.15.1
+cryptography==50.0.2
+oauthlib==4.0.1
+
+# Forecasting and the digital twin
+numpy==2.4.6
+scipy==1.17.1
+scikit-learn==1.9.1
+joblib==1.6.0
+
+# Language features (policy compiler, explanations)
+anthropic==2.15.0

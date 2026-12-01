@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Model artifacts and weights (rebuilt by `python manage.py train_forecaster`)
+var/
+*.joblib
+*.pkl
+*.bin
+*.pt
+*.safetensors
+*.onnx
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
