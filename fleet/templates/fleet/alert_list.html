@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Alerts{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Alerts</h1>
+    <p>Safety events across your hosts: VMs that ran short of memory, out-of-memory kills, and host pressure. Resolve an alert once you have looked at it. Digital-twin alerts come from simulation.</p>
+  </div>
+</div>
+
+<div class="grid grid-3">
+  <div class="card kpi"><div class="kpi-label">Open alerts</div><div class="kpi-value">{{ counts.open }}</div></div>
+  <div class="card kpi {% if counts.critical %}kpi-bad{% endif %}"><div class="kpi-label">Critical</div><div class="kpi-value">{{ counts.critical }}</div></div>
+  <div class="card kpi"><div class="kpi-label">Warnings</div><div class="kpi-value">{{ counts.warning }}</div></div>
+</div>
+
+<section class="section card">
+  <form method="get" class="filter-bar">
+    <div class="field field-grow"><label for="{{ form.q.id_for_label }}">Search</label>{{ form.q }}</div>
+    <div class="field"><label for="{{ form.severity.id_for_label }}">Severity</label>{{ form.severity }}</div>
+    <div class="field"><label for="{{ form.kind.id_for_label }}">Kind</label>{{ form.kind }}</div>
+    <div class="field"><label for="{{ form.host.id_for_label }}">Host</label>{{ form.host }}</div>
+    <div class="field checkbox-field"><label>{{ form.include_resolved }} Include resolved</label></div>
+    <button class="btn" type="submit">Filter</button>
+    <a class="btn btn-ghost" href="{% url 'fleet:alert_list' %}">Clear</a>
+  </form>
+  {% if form.errors %}<div class="form-errors">Some filters were not valid and were ignored.</div>{% endif %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Severity</th><th>Message</th><th>Where</th><th class="num">Tick</th><th>When</th><th></th></tr></thead>
+      <tbody>{% include "fleet/partials/alert_rows.html" %}</tbody>
+    </table>
+  </div>
+  {% if page_obj.paginator.num_pages > 1 %}
+    <nav class="pagination" aria-label="Pages">
+      {% if page_obj.has_previous %}<a class="btn btn-sm" href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+      <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} &middot; {{ page_obj.paginator.count }} alerts</span>
+      {% if page_obj.has_next %}<a class="btn btn-sm" href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Add host{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="{% url 'fleet:host_list' %}">Hosts</a> / Add host</div>
+<div class="page-header">
+  <div>
+    <h1>Add a host</h1>
+    <p>Create a digital twin to simulate a workload mix, or register a real Firecracker host and get a key for its agent.</p>
+  </div>
+</div>
+
+<div class="split">
+  <form method="post" class="card" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="form-grid">
+      {% for field in form %}
+        <div class="field{% if field.name == 'kind' %} field-wide{% endif %}">
+          {{ field.label_tag }}
+          {{ field }}
+          {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+    </div>
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{% url 'fleet:host_list' %}">Cancel</a>
+      <button class="btn btn-primary" type="submit">Create host</button>
+    </div>
+  </form>
+  <aside class="card">
+    <h3 class="mt-0">Which one?</h3>
+    <p class="small"><strong>Digital twin.</strong> MemoryOS generates seeded workloads for the scenario you pick and simulates the host in 10 second steps. Nothing real is touched. Use it to try policies and see reclaim in action.</p>
+    <p class="small"><strong>Real host.</strong> You run a small Python agent next to Firecracker. It reports balloon statistics and applies the limits MemoryOS sends back, through a local safety clamp. You get an agent key once, right after creating the host.</p>
+    <p class="small muted mb-0">Memory left blank for a twin is sized so every VM fits at full allocation, plus 10% and a 2 GiB host reserve.</p>
+  </aside>
+</div>
+{% endblock %}

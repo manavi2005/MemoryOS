@@ -1,0 +1,25 @@
+{% for alert in alerts %}
+  <tr>
+    <td>
+      {% if alert.severity == "critical" %}<span class="badge badge-danger">Critical</span>
+      {% elif alert.severity == "warning" %}<span class="badge badge-warn">Warning</span>
+      {% else %}<span class="badge badge-info">Info</span>{% endif %}
+      {% if alert.resolved %}<span class="badge badge-ok">Resolved</span>{% endif %}
+    </td>
+    <td>{{ alert.message }}<div class="small muted">{{ alert.get_kind_display }}</div></td>
+    <td class="nowrap"><a href="{{ alert.host.get_absolute_url }}">{{ alert.host.name }}</a>{% if alert.vm %} / <a href="{{ alert.vm.get_absolute_url }}">{{ alert.vm.vm_id }}</a>{% endif %}</td>
+    <td class="num nowrap">{% if alert.tick is not None %}{{ alert.tick }}{% else %}<span class="faint">n/a</span>{% endif %}</td>
+    <td class="nowrap muted small">{{ alert.created_at|timesince }} ago</td>
+    <td class="right">
+      {% if can_edit and not alert.resolved %}
+        <form method="post" action="{% url 'fleet:alert_resolve' alert.pk %}" class="inline-form">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn btn-sm btn-ghost" type="submit">Resolve</button>
+        </form>
+      {% endif %}
+    </td>
+  </tr>
+{% empty %}
+  <tr><td colspan="6" class="muted">No open alerts. Squeezes, OOM kills, and host pressure events show up here.</td></tr>
+{% endfor %}
