@@ -33,7 +33,7 @@
             <td class="num">{{ host.allocated_gib }} GiB</td>
             <td class="num">{{ host.limit_gib }} GiB</td>
             <td class="num text-ok">{{ host.reclaimed_gib }} GiB</td>
-            <td><progress class="meter" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}"></progress> <span class="small muted">{{ host.reclaimed_pct }}%</span></td>
+            <td><progress class="meter" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="Share of allocation reclaimed">{{ host.reclaimed_pct }}%</progress> <span class="small muted">{{ host.reclaimed_pct }}%</span></td>
             <td class="small muted nowrap">{% if host.last_seen_at %}{{ host.last_seen_at|timesince }} ago{% else %}Never{% endif %}</td>
           </tr>
         {% empty %}

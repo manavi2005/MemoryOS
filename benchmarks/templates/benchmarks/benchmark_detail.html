@@ -186,12 +186,12 @@
     <div class="card">
       <h3 class="mt-0">Reproduce this run</h3>
       <dl class="stat-list">
-        <dt>Scenario</dt><dd>{{ run.scenario }}</dd>
+        <dt>Scenario</dt><dd>{{ scenario_label }} <span class="small muted mono">{{ run.scenario }}</span></dd>
         <dt>VMs</dt><dd>{{ run.vm_count }}</dd>
         <dt>Host memory</dt><dd>{{ run.host_memory_gib }} GiB</dd>
         <dt>Duration</dt><dd>{{ run.duration_ticks }} ticks of 10 s</dd>
         <dt>Seed</dt><dd>{{ run.seed }}</dd>
-        <dt>Risk budget</dt><dd>{{ run.risk_budget }}</dd>
+        <dt>Risk budget</dt><dd>{{ risk_budget_pct|floatformat:"-2" }}%</dd>
         <dt>Headroom</dt><dd>{{ run.headroom_pct }}%</dd>
         <dt>Forecaster</dt><dd>{{ forecaster_label }}</dd>
       </dl>

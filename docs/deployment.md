@@ -10,7 +10,7 @@ This guide covers PythonAnywhere (primary) and Render (alternative).
 | Python | 3.11 |
 | Settings | `DJANGO_SETTINGS_MODULE=config.settings.production` |
 | Required secrets | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` |
-| Optional | `ANTHROPIC_API_KEY`, `MEMORYOS_LLM_MODEL`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `DEMO_PASSWORD` |
+| Optional | `ANTHROPIC_API_KEY`, `MEMORYOS_LLM_MODEL`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `DEMO_PASSWORD`, `MEMORYOS_TRUSTED_PROXY_COUNT` (set to `1` behind the PythonAnywhere or Render proxy so per-IP limits see the real client), `MEMORYOS_AI_WORKSPACE_DAILY_MODEL_CALLS`, `MEMORYOS_AI_GLOBAL_DAILY_MODEL_CALLS`, `MEMORYOS_MAX_HOSTS_PER_WORKSPACE` |
 | One-time commands | `migrate`, `collectstatic`, `train_forecaster`, `seed_demo_data` |
 | Health check | `GET /healthz/` returns `{"status": "ok", "checks": {...}}` with no secrets |
 

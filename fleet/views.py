@@ -6,7 +6,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import Count, F, Max, Q, Sum, Value
+from django.db.models import Count, F, IntegerField, Max, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -17,12 +17,23 @@ from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView
 
 from accounts.workspace import WorkspaceMixin, get_current_workspace, require_editor
-from common.ratelimit import hit
+from common.ratelimit import ai_allowed, simulation_allowed
 from engine.catalog import SCENARIOS, WORKLOAD_FAMILIES
+from engine.forecasting import HORIZON
 
 from .demo import DEMO_HOST_NAMES, HOST_RESERVED_MIB, create_demo_fleet
 from .forms import ADVANCE_CHOICES, AlertFilterForm, HostCreateForm
-from .models import AgentKey, Alert, ControllerDecision, Host, HostSample, MicroVM, VMSample
+from .models import (
+    STALE_VM_TICKS,
+    AgentKey,
+    Alert,
+    ControllerDecision,
+    Host,
+    HostSample,
+    MicroVM,
+    VMSample,
+    reporting_vm_q,
+)
 from .twin_service import TwinError, active_policy_for, advance_host
 
 logger = logging.getLogger(__name__)
@@ -48,11 +59,38 @@ def pressure_badge(psi):
 
 
 def _with_totals(queryset):
+    """Host totals over the VMs that count as present (agent VMs that stopped reporting are left out)."""
+    live = reporting_vm_q("vms__")
     return queryset.annotate(
-        vm_count=Count("vms", distinct=True),
-        allocated_mib=Coalesce(Sum("vms__allocated_mib"), Value(0)),
-        limit_mib=Coalesce(Sum("vms__current_limit_mib"), Value(0)),
+        vm_count=Count("vms", filter=live, distinct=True),
+        allocated_mib=Coalesce(Sum("vms__allocated_mib", filter=live), Value(0)),
+        limit_mib=Coalesce(Sum("vms__current_limit_mib", filter=live), Value(0)),
     ).annotate(reclaimed_mib=F("allocated_mib") - F("limit_mib"))
+
+
+# Alerts the overview counts as out-of-memory trouble: kills, and guests that stalled to avoid one.
+OOM_ALERT_KINDS = (Alert.Kind.OOM, Alert.Kind.EMERGENCY_DEFLATE)
+
+
+def _with_recent_activity(queryset):
+    """Annotate last-hour squeezes, sample count, OOM alerts and the latest pressure, one query for every host."""
+    recent = HostSample.objects.filter(host=OuterRef("pk"), tick__gte=OuterRef("sim_tick") - LAST_HOUR_TICKS)
+    squeezed = recent.order_by().values("host").annotate(total=Sum("squeezed_vms")).values("total")[:1]
+    samples = recent.order_by().values("host").annotate(total=Count("id")).values("total")[:1]
+    ooms = (
+        Alert.objects.filter(host=OuterRef("pk"), kind__in=OOM_ALERT_KINDS, tick__gte=OuterRef("sim_tick") - LAST_HOUR_TICKS)
+        .order_by()
+        .values("host")
+        .annotate(total=Count("id"))
+        .values("total")[:1]
+    )
+    latest_psi = HostSample.objects.filter(host=OuterRef("pk")).order_by("-tick").values("psi_some_avg10")[:1]
+    return queryset.annotate(
+        squeezed_recent=Coalesce(Subquery(squeezed, output_field=IntegerField()), Value(0)),
+        samples_recent=Coalesce(Subquery(samples, output_field=IntegerField()), Value(0)),
+        oom_recent=Coalesce(Subquery(ooms, output_field=IntegerField()), Value(0)),
+        latest_psi=Subquery(latest_psi),
+    )
 
 
 def _decorate_host(host):
@@ -93,15 +131,17 @@ def _line_spec(url, *, y_field, y_title, color_title, height=260, property_name=
 
 def dashboard(request):
     workspace = get_current_workspace(request)
-    hosts = list(_with_totals(Host.objects.filter(workspace=workspace)).order_by("name"))
+    hosts = list(_with_recent_activity(_with_totals(Host.objects.filter(workspace=workspace))).order_by("name"))
     if not hosts:
         return render(request, "fleet/dashboard.html", {"hosts": [], "empty": True})
 
     from policies.models import Policy
+    from policies.services import active_policies_by_host
 
     active_policies = list(
         Policy.objects.filter(workspace=workspace, status=Policy.Status.ACTIVE).select_related("host")
     )
+    in_force = active_policies_by_host(workspace, hosts)
     total_alloc = sum(h.allocated_mib for h in hosts)
     total_reclaimed = sum(h.reclaimed_mib for h in hosts)
     vm_total = sum(h.vm_count for h in hosts)
@@ -110,17 +150,12 @@ def dashboard(request):
     oom_recent = 0
     for host in hosts:
         _decorate_host(host)
-        since = max(0, host.sim_tick - LAST_HOUR_TICKS)
-        agg = HostSample.objects.filter(host=host, tick__gte=since).aggregate(
-            squeezed=Coalesce(Sum("squeezed_vms"), Value(0)), samples=Count("id")
-        )
-        squeezed_recent += agg["squeezed"]
-        vm_intervals_recent += agg["samples"] * host.vm_count
-        oom_recent += Alert.objects.filter(host=host, kind=Alert.Kind.OOM, tick__gte=since).count()
-        latest = HostSample.objects.filter(host=host).order_by("-tick").first()
-        host.pressure = latest.psi_some_avg10 if latest else None
+        squeezed_recent += host.squeezed_recent
+        vm_intervals_recent += host.samples_recent * host.vm_count
+        oom_recent += host.oom_recent
+        host.pressure = host.latest_psi
         host.pressure_class, host.pressure_label = pressure_badge(host.pressure)
-        host.policy = active_policy_for(host)
+        host.policy = in_force.get(host.pk)
 
     summary_url = reverse("fleet_api:fleet_summary")
     reclaim_spec = {
@@ -162,6 +197,12 @@ def dashboard(request):
     return render(request, "fleet/dashboard.html", context)
 
 
+def _host_room(workspace):
+    """How many more hosts this workspace may create."""
+    cap = int(getattr(settings, "MEMORYOS_MAX_HOSTS_PER_WORKSPACE", 50))
+    return cap - Host.objects.filter(workspace=workspace).count()
+
+
 @require_POST
 def demo_fleet(request):
     require_editor(request)
@@ -172,6 +213,13 @@ def demo_fleet(request):
             request,
             f"This workspace already has demo hosts ({', '.join(sorted(existing))}). Rename or remove them first.",
         )
+        return redirect("fleet:dashboard")
+    if _host_room(workspace) < len(DEMO_HOST_NAMES):
+        messages.error(request, "This workspace has reached its host limit, so the demo fleet cannot be added.")
+        return redirect("fleet:dashboard")
+    allowed, retry_after = simulation_allowed(request, workspace)
+    if not allowed:
+        messages.error(request, f"Too many simulations right now. Try again in {retry_after} seconds.")
         return redirect("fleet:dashboard")
     try:
         hosts = create_demo_fleet(workspace, request.user)
@@ -223,6 +271,10 @@ def host_create(request):
             if data["kind"] == HostCreateForm.KIND_TWIN:
                 from .demo import create_twin_host
 
+                allowed, retry_after = simulation_allowed(request, workspace)
+                if not allowed:
+                    messages.error(request, f"Too many simulations right now. Try again in {retry_after} seconds.")
+                    return render(request, "fleet/host_form.html", {"form": form}, status=429)
                 try:
                     host = create_twin_host(
                         workspace, data["name"], data["scenario"], data["vm_count"], data["seed"],
@@ -272,10 +324,11 @@ class HostDetailView(WorkspaceMixin, DetailView):
         host.pressure = latest.psi_some_avg10 if latest else None
         pressure_class, pressure_label = pressure_badge(host.pressure)
         vms = list(
-            host.vms.annotate(
-                last_squeeze=Max("samples__tick", filter=Q(samples__squeezed=True))
-            ).order_by("sim_index", "vm_id")
+            host.vms.filter(reporting_vm_q())
+            .annotate(last_squeeze=Max("samples__tick", filter=Q(samples__squeezed=True)))
+            .order_by("sim_index", "vm_id")
         )
+        stopped_vms = host.vms.count() - len(vms)
         for vm in vms:
             vm.reclaimed = vm.allocated_mib - vm.current_limit_mib
             vm.limit_pct = round(100.0 * vm.current_limit_mib / vm.allocated_mib, 1) if vm.allocated_mib else 100.0
@@ -310,7 +363,9 @@ class HostDetailView(WorkspaceMixin, DetailView):
                 "capacity_gib": gib(host.usable_memory_mib),
                 "vms": vms,
                 "policy": policy,
-                "controller_label": forecaster_label() if policy and policy.adaptive_enabled else "Static allocation",
+                "controller_label": _controller_label(policy, forecaster_label),
+                "stopped_vms": stopped_vms,
+                "stale_vm_minutes": round(STALE_VM_TICKS * TICK_MINUTES),
                 "memory_spec": memory_spec,
                 "squeeze_spec": squeeze_spec,
                 "decisions": ControllerDecision.objects.filter(vm__host=host).select_related("vm")[:12],
@@ -326,6 +381,14 @@ class HostDetailView(WorkspaceMixin, DetailView):
         return context
 
 
+def _controller_label(policy, forecaster_label):
+    if policy is None:
+        return "Static allocation"
+    if policy.adaptive_enabled:
+        return forecaster_label()
+    return f"{forecaster_label()}, split conformal calibration (not adaptive)"
+
+
 @require_POST
 def host_advance(request, pk):
     require_editor(request)
@@ -337,6 +400,10 @@ def host_advance(request, pk):
         ticks = None
     if ticks not in ADVANCE_CHOICES:
         messages.error(request, "Choose one of the advance buttons: 10 minutes, 1 hour, or 2 hours.")
+        return redirect(host.get_absolute_url())
+    allowed, retry_after = simulation_allowed(request, workspace)
+    if not allowed:
+        messages.error(request, f"Too many simulations right now. Try again in {retry_after} seconds.")
         return redirect(host.get_absolute_url())
     try:
         summary = advance_host(host, ticks, user=request.user)
@@ -352,7 +419,8 @@ def host_advance(request, pk):
         request,
         f"Simulated {ADVANCE_CHOICES[ticks].lstrip('+')} under {controller}: {summary['reclaimed_gib_now']} GiB "
         f"reclaimed now, {summary['squeezed_intervals']} squeezed VM intervals, {summary['oom_kills']} OOM kills, "
-        f"{summary['decisions']} controller decisions.",
+        f"{summary.get('emergency_deflates', 0)} emergency deflates (guests that pulled memory back to avoid an "
+        f"OOM kill), {summary['decisions']} controller decisions.",
     )
     return redirect(host.get_absolute_url())
 
@@ -416,25 +484,42 @@ def _vm_for_request(request, pk):
     return get_object_or_404(MicroVM.objects.select_related("host"), pk=pk, host__workspace=workspace)
 
 
+def forecast_misses(samples, horizon=HORIZON):
+    """
+    (misses, checks) for bounds stored on (tick, demand_mib, forecast_upper_mib) rows.
+
+    The bound saved on the row for tick t was issued at t and covers ticks
+    t+1 .. t+horizon, the way the controller scores it: a miss is the peak
+    working set over that window going above the bound. A bound is checked
+    only when every tick of its window was recorded.
+    """
+    demand = {tick: value for tick, value, _upper in samples}
+    misses = checks = 0
+    for tick, _value, upper in samples:
+        if upper is None:
+            continue
+        window = [demand.get(tick + step) for step in range(1, horizon + 1)]
+        if any(value is None for value in window):
+            continue
+        checks += 1
+        if max(window) > upper:
+            misses += 1
+    return misses, checks
+
+
 def _vm_stats(vm):
     host = vm.host
     since = max(0, host.sim_tick - RECENT_VM_TICKS)
     recent = VMSample.objects.filter(vm=vm, tick__gte=since)
-    agg = recent.aggregate(
-        total=Count("id"),
-        squeezed=Count("id", filter=Q(squeezed=True)),
-        forecast_checks=Count("id", filter=Q(forecast_upper_mib__isnull=False)),
-        forecast_misses=Count("id", filter=Q(forecast_upper_mib__isnull=False, demand_mib__gt=F("forecast_upper_mib"))),
-    )
+    agg = recent.aggregate(total=Count("id"), squeezed=Count("id", filter=Q(squeezed=True)))
+    misses, checks = forecast_misses(list(recent.values_list("tick", "demand_mib", "forecast_upper_mib")))
     latest_decision = vm.decisions.filter(risk_level__isnull=False).order_by("-tick", "-id").first()
     return {
         "window_ticks": agg["total"],
         "squeezed": agg["squeezed"],
         "squeeze_rate_pct": round(100.0 * agg["squeezed"] / agg["total"], 2) if agg["total"] else 0.0,
-        "forecast_checks": agg["forecast_checks"],
-        "miss_rate_pct": (
-            round(100.0 * agg["forecast_misses"] / agg["forecast_checks"], 2) if agg["forecast_checks"] else None
-        ),
+        "forecast_checks": checks,
+        "miss_rate_pct": round(100.0 * misses / checks, 2) if checks else None,
         "risk_level_pct": round(100.0 * latest_decision.risk_level, 2) if latest_decision else None,
         "latest_decision": latest_decision,
     }
@@ -496,8 +581,10 @@ class VMDetailView(WorkspaceMixin, DetailView):
                             "field": "series", "type": "nominal", "title": "Series",
                             "scale": {"domain": ["Working set", "Limit", "Forecast bound"]},
                         },
+                        # Same field and title as color, so Vega-Lite merges them into one legend
+                        # that shows both the color and the dash of each series.
                         "strokeDash": {
-                            "field": "series", "type": "nominal", "legend": None,
+                            "field": "series", "type": "nominal", "title": "Series",
                             "scale": {"domain": ["Working set", "Limit", "Forecast bound"],
                                       "range": [[1, 0], [1, 0], [4, 3]]},
                         },
@@ -538,19 +625,12 @@ class VMDetailView(WorkspaceMixin, DetailView):
         return context
 
 
-def _ai_allowed(request):
-    allowed, _ = hit(f"ai:user:{request.user.pk}", *settings.MEMORYOS_AI_RATE_LIMIT)
-    if not allowed:
-        return False
-    allowed, _ = hit(f"ai:user-daily:{request.user.pk}", *settings.MEMORYOS_AI_DAILY_LIMIT)
-    return allowed
-
-
 @require_POST
 def vm_explain(request, pk):
     # Any member may ask for an explanation: it reads data and changes nothing in the workspace.
     vm = _vm_for_request(request, pk)
-    if not _ai_allowed(request):
+    allowed, _retry_after = ai_allowed(request, vm.host.workspace)
+    if not allowed:
         messages.error(request, "You have asked for many explanations recently. Please wait a minute and try again.")
         return redirect(vm.get_absolute_url())
     from intelligence.explainer import explain
@@ -604,11 +684,13 @@ def alert_list(request):
     page = paginator.get_page(request.GET.get("page"))
     params = request.GET.copy()
     params.pop("page", None)
+    filter_keys = ("q", "severity", "kind", "host", "include_resolved")
     return render(
         request,
         "fleet/alert_list.html",
         {"form": form, "page_obj": page, "alerts": page.object_list, "counts": counts,
-         "querystring": params.urlencode()},
+         "querystring": params.urlencode(),
+         "filtered": any(request.GET.get(key) for key in filter_keys)},
     )
 
 

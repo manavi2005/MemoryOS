@@ -1,12 +1,15 @@
 {% load risk_dial_tags %}
 {% risk_dial_charts host as dial %}
+{% risk_dial_window host as window %}
 <section class="section" id="risk-dial">
   <div class="card">
     <div class="card-head">
       <h2>Risk dial</h2>
-      <span class="badge badge-accent">Replays this host's own traffic</span>
+      {% if window.source == "twin" %}<span class="badge badge-info">Replays generated demand</span>{% else %}<span class="badge badge-accent">Replays this host's own traffic</span>{% endif %}
     </div>
-    <p class="card-sub">What each risk budget would have bought on {{ host.name }} over its last two recorded hours: memory reclaimed against the latency cost, next to the reactive balloon and free page reporting (dashed lines). Pick the risk level from evidence, then certify a policy at that level.</p>
+    <p class="card-sub">What each risk budget would have bought on {{ host.name }}
+      {% if window.source == "twin" %}on {{ window.minutes }} minutes of demand generated for its scenario, because the twin has recorded less than {{ window.min_minutes }} minutes of traffic so far{% elif window.minutes %}over its last {{ window.minutes }} recorded minutes{% else %}over up to its last two recorded hours{% endif %}:
+      memory reclaimed against the latency cost, next to the reactive balloon and free page reporting (dashed lines). Pick the risk level from evidence, then certify a policy at that level.</p>
     <div class="grid grid-2">
       <div>
         <h3>Memory reclaimed</h3>

@@ -16,6 +16,7 @@
     {% endif %}
     <form method="post">
       {% csrf_token %}
+      {% if throttle_message %}<div class="form-errors" role="alert">{{ throttle_message }}</div>{% endif %}
       {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
       <div class="field">
         <label for="{{ form.username.id_for_label }}">Username</label>

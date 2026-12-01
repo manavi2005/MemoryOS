@@ -29,7 +29,7 @@ role means nothing without both.
 | Model | What it represents | Why it exists |
 |---|---|---|
 | **Host** | A Linux/KVM server, either a digital twin or a real host with an agent | The unit of capacity, of certification, and of policy scope. Stores the controller's resumable state as JSON. |
-| **MicroVM** | One Firecracker VM: allocation, floor, current limit | The thing being reclaimed from. `current_limit_mib` is allocation minus balloon. |
+| **MicroVM** | One Firecracker VM: allocation, floor, current limit, last reported tick | The thing being reclaimed from. `current_limit_mib` is allocation minus balloon. `last_seen_tick` (agent hosts only) lets VMs that stopped reporting drop out of totals and replays. |
 | **AgentKey** | A credential for a host agent | Only a SHA-256 hash is stored; the raw key is shown once. |
 | **HostSample** | Host telemetry for one 10-second tick | Fleet and host charts, pressure history. |
 | **VMSample** | VM telemetry for one tick: demand, limit, forecast bound, squeeze, latency | The recorded history that certification replays. |

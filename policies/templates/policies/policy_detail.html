@@ -62,7 +62,7 @@
 
   <div class="card">
     <h2 class="mt-0">Run policy CI</h2>
-    <p class="muted small">Replays up to 2 hours of the host's recorded telemetry, then a synchronized burst and a demand drift, in the digital twin. Gates: no OOM kills, p99 within the latency budget, squeeze rate within the risk budget, and a calibrated forecast.</p>
+    <p class="muted small">Replays up to 2 hours of the host's recorded telemetry, then a synchronized burst and a demand drift, in the digital twin. Gates: no OOM kills, no host overflow, p99 within the latency budget, squeeze rate within the risk budget, and a calibrated forecast. Emergency deflates are reported but do not fail a run.</p>
     {% if can_edit %}
       {% if certify_form.fields.host.queryset.exists %}
       <form method="post" action="{% url 'policies:certify' policy.pk %}">
@@ -87,7 +87,7 @@
 <div class="card section">
   <div class="section-head">
     <h2>Where this policy can run</h2>
-    <p>Activation needs a passing run on that host made after the last edit.</p>
+    <p>Activation needs a passing run on that host made after the last edit. {% if not policy.host %}Once active, this workspace-wide policy is in force only on hosts where its latest run since the last edit passed.{% endif %}</p>
   </div>
   <div class="table-wrap">
     <table class="table">

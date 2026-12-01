@@ -32,7 +32,7 @@
             <label for="{{ field.id_for_label }}">{{ field.label }}</label>
             {{ field }}
           {% endif %}
-          {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+          {% if field.help_text %}<span class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</span>{% endif %}
           {{ field.errors }}
         </div>
       {% endfor %}

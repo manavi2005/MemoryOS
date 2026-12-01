@@ -8,7 +8,7 @@
   --border-strong: #cfd4dc;
   --text: #0e1217;
   --muted: #5a6472;
-  --faint: #8a93a0;
+  --faint: #666f7c;
   --accent: #4f46e5;
   --accent-strong: #4338ca;
   --accent-soft: #eef0ff;
@@ -43,7 +43,7 @@
     --border-strong: #343a47;
     --text: #e7eaf0;
     --muted: #9aa3b2;
-    --faint: #6b7483;
+    --faint: #7f8897;
     --accent: #818cf8;
     --accent-strong: #a5b4fc;
     --accent-soft: #1d2040;
@@ -110,7 +110,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .nav a:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
 .nav a.active { color: var(--text); background: var(--surface-2); }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.topbar-right form { margin: 0; }
+.topbar-right form { margin: 0; flex-shrink: 0; }
+.btn-nowrap { white-space: nowrap; }
 .workspace-chip {
   color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 11px; font-size: 12.5px;
 }
@@ -136,9 +137,17 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .stack > * + * { margin-top: 14px; }
 @media (max-width: 900px) {
   .grid-2, .grid-3, .grid-4, .split { grid-template-columns: minmax(0, 1fr); }
-  .topbar { gap: 12px; padding: 0 14px; }
-  .nav { overflow-x: auto; flex-wrap: nowrap; }
+  /* The bar wraps: brand and account on the first row, the full-width nav on its own row. */
+  .topbar { flex-wrap: wrap; height: auto; min-height: 56px; gap: 6px 12px; padding: 8px 14px; }
+  .brand { flex-shrink: 0; }
+  .topbar-right { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+  .workspace-chip { display: block; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav { order: 3; flex-basis: 100%; width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .nav a { white-space: nowrap; }
   .container { padding: 20px 16px 48px; }
+}
+@media (max-width: 480px) {
+  .nav a { padding: 6px 7px; font-size: 13px; }
 }
 
 /* ---------- Cards and KPIs ---------- */

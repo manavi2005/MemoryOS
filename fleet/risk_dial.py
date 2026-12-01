@@ -213,6 +213,23 @@ def risk_dial_api(request, pk):
     return JsonResponse(payload)
 
 
+def replay_window(host):
+    """
+    What the dial will replay, for the page copy, without running it:
+    {"source": "telemetry" | "twin", "minutes": int or None}.
+
+    A digital twin records every VM at every tick, so its window is exact. An
+    agent host's window depends on which intervals every VM reported, so it is
+    given as "up to" two hours (minutes None).
+    """
+    if host.source == Host.Source.SIMULATED:
+        recorded = min(int(host.sim_tick), REPLAY_TICKS)
+        if recorded >= MIN_TICKS:
+            return {"source": "telemetry", "minutes": recorded * 10 // 60}
+        return {"source": "twin", "minutes": REPLAY_TICKS * 10 // 60}
+    return {"source": "telemetry", "minutes": None}
+
+
 def latency_budget_for(host):
     """The latency budget the dial draws as a red line: the active policy's, else 5%."""
     return _policy_settings(host)[2]

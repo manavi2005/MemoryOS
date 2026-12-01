@@ -1,4 +1,5 @@
 from django import forms
+from django.conf import settings
 
 from engine.catalog import SCENARIOS, choices
 from engine.workloads import make_fleet
@@ -46,6 +47,10 @@ class HostCreateForm(forms.Form):
 
     def clean(self):
         data = super().clean()
+        if self.workspace is not None:
+            cap = int(getattr(settings, "MEMORYOS_MAX_HOSTS_PER_WORKSPACE", 50))
+            if Host.objects.filter(workspace=self.workspace).count() >= cap:
+                raise forms.ValidationError(f"This workspace already has the maximum of {cap} hosts.")
         kind = data.get("kind")
         total_gib = data.get("total_memory_gib")
         if kind == self.KIND_TWIN:
