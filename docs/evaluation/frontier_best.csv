@@ -1,9 +1,9 @@
 scenario,family,knob,settings_tried,settings_within_budget,best_setting,max_reclaimed_gib_within_budget,p99_inflation_pct_at_best,squeeze_rate_pct_at_best,oom_kills_at_best,host_overflow_ticks_at_best,points_dominated_by_memoryos
-ai_sandboxes,reactive_balloon,headroom,6,1,headroom 0.8,50.716475,4.733998,0.583767,0,0,3
-ai_sandboxes,pressure_feedback,step_mib,5,1,step 32 MiB,49.199407,4.861897,3.823785,0,0,5
+ai_sandboxes,reactive_balloon,headroom,6,1,headroom 0.8,50.716475,4.733998,0.583767,0,0,0
+ai_sandboxes,pressure_feedback,step_mib,5,1,step 32 MiB,49.199407,4.861897,3.823785,0,0,0
 ai_sandboxes,free_page_reporting,report_delay_ticks,4,4,delay 1 ticks,30.572042,0,0,0,0,0
-ai_sandboxes,memoryos,risk_budget x headroom_pct,18,17,"risk 5%, headroom 0%",53.708911,4.537805,0.567491,0,0,n/a
+ai_sandboxes,memoryos,risk_budget x headroom_pct,18,18,"risk 10%, headroom 0%",46.935023,3.585997,0.486111,0,0,n/a
 web_mix,reactive_balloon,headroom,6,6,headroom 0.05,52.722783,3.52912,4.539931,0,0,3
-web_mix,pressure_feedback,step_mib,5,5,step 64 MiB,50.271131,2.241357,4.423828,0,0,5
+web_mix,pressure_feedback,step_mib,5,5,step 64 MiB,50.271131,2.241357,4.423828,0,0,1
 web_mix,free_page_reporting,report_delay_ticks,4,4,delay 1 ticks,28.081539,0,0,0,0,0
-web_mix,memoryos,risk_budget x headroom_pct,18,18,"risk 10%, headroom 0%",50.810445,1.376584,0.530599,0,0,n/a
+web_mix,memoryos,risk_budget x headroom_pct,18,18,"risk 10%, headroom 0%",46.272637,0.742073,0.184462,0,0,n/a

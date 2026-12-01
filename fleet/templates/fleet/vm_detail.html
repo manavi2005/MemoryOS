@@ -43,7 +43,14 @@
   </div>
 </div>
 
-<div class="grid {% if backed_mib is not None %}grid-3{% else %}grid-2{% endif %} section">
+<div class="grid {% if backed_mib is not None and available_mib is not None %}grid-4{% elif backed_mib is not None or available_mib is not None %}grid-3{% else %}grid-2{% endif %} section">
+  {% if available_mib is not None %}
+  <div class="card kpi {% if available_low %}kpi-bad{% else %}kpi-good{% endif %}">
+    <div class="kpi-label">Guest free memory</div>
+    <div class="kpi-value">{{ available_mib }}<small>MiB</small></div>
+    <div class="kpi-note">MemAvailable the guest reported at tick {{ available_tick }}. Below {{ guest_free_floor_mib }} MiB the controller counts the VM as squeezed and gives memory back, unless the VM already has its whole allocation.</div>
+  </div>
+  {% endif %}
   {% if backed_mib is not None %}
   <div class="card kpi">
     <div class="kpi-label">Backed by host</div>

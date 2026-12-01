@@ -1,0 +1,744 @@
+2026-12-01T07:35:14.075703617 [vm-0002:main] Running Firecracker v1.18.0
+2026-12-01T07:35:14.075840742 [vm-0002:main] Listening on API socket ("/srv/fc-lab/run/vm-0002/api.sock").
+2026-12-01T07:35:14.076169284 [vm-0002:fc_api] API server started.
+2026-12-01T07:35:14.193602892 [vm-0002:fc_api] The API server received a Put request on "/logger" with body "{\"log_path\":\"/srv/fc-lab/run/vm-0002/firecracker.log\",\"level\":\"Info\",\"show_level\":true,\"show_log_origin\":false}".
+[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x610f0000]
+[    0.000000] Linux version 6.18.62+ (root@b2f9eb543f53) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #1 SMP Wed Nov 25 03:16:59 UTC 2026
+[    0.000000] random: crng init done
+[    0.000000] Machine model: linux,dummy-virt
+[    0.000000] printk: debug: skip boot console de-registration.
+[    0.000000] PCI: Unknown option `off'
+[    0.000000] earlycon: uart0 at MMIO 0x0000000040002000 (options '')
+[    0.000000] printk: legacy bootconsole [uart0] enabled
+[    0.000000] efi: UEFI not found.
+[    0.000000] OF: reserved mem: Reserved memory: No reserved-memory node in the DT
+[    0.000000] NUMA: Faking a node at [mem 0x0000000080200000-0x00000000bfffffff]
+[    0.000000] NODE_DATA(0) allocated [mem 0xbfdd5680-0xbfdfffff]
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000080200000-0x00000000bfffffff]
+[    0.000000]   DMA32    empty
+[    0.000000]   Normal   empty
+[    0.000000]   Device   empty
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000080200000-0x00000000bfffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000080200000-0x00000000bfffffff]
+[    0.000000] On node 0, zone DMA: 512 pages in unavailable ranges
+[    0.000000] psci: probing for conduit method from DT.
+[    0.000000] psci: PSCIv1.1 detected in firmware.
+[    0.000000] psci: Using standard PSCI v0.2 function IDs
+[    0.000000] psci: Trusted OS migration not required
+[    0.000000] psci: SMC Calling Convention v1.1
+[    0.000000] smccc: KVM: hypervisor services detected (0x00000000 0x00000000 0x00000000 0x00000003)
+[    0.000000] percpu: Embedded 22 pages/cpu s51224 r8192 d30696 u90112
+[    0.000000] Detected PIPT I-cache on CPU0
+[    0.000000] CPU features: detected: GICv3 CPU interface
+[    0.000000] CPU features: detected: Spectre-v4
+[    0.000000] CPU features: detected: Spectre-BHB
+[    0.000000] alternatives: applying boot alternatives
+[    0.000000] Kernel command line: keep_bootcon console=ttyS0 reboot=k panic=1 memoryos.vm=vm-0002 memoryos.profile=web memoryos.seed=11 pci=off root=/dev/vda rw earlycon=uart,mmio,0x40002000
+[    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.000000] Dentry cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.000000] software IO TLB: SWIOTLB bounce buffer size adjusted to 0MB
+[    0.000000] software IO TLB: area num 1.
+[    0.000000] software IO TLB: mapped [mem 0x00000000beb00000-0x00000000bec00000] (1MB)
+[    0.000000] Fallback order for Node 0: 0 
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 261632
+[    0.000000] Policy zone: DMA
+[    0.000000] mem auto-init: stack:off, heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
+[    0.000000] rcu: Hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=1.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 10 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=1
+[    0.000000] RCU Tasks Trace: Setting shift to 0 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=1.
+[    0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0
+[    0.000000] GICv3: 96 SPIs implemented
+[    0.000000] GICv3: 0 Extended SPIs implemented
+[    0.000000] Root IRQ handler: gic_handle_irq
+[    0.000000] GICv3: GICv3 features: 16 PPIs, DirectLPI
+[    0.000000] GICv3: GICD_CTLR.DS=1, SCR_EL3.FIQ=0
+[    0.000000] GICv3: CPU0: found redistributor 0 region 0:0x000000003ffd0000
+[    0.000000] ITS [mem 0x3ffb0000-0x3ffcffff]
+[    0.000000] ITS@0x000000003ffb0000: allocated 8192 Devices @81840000 (indirect, esz 8, psz 64K, shr 1)
+[    0.000000] ITS@0x000000003ffb0000: allocated 8192 Interrupt Collections @81850000 (flat, esz 8, psz 64K, shr 1)
+[    0.000000] GICv3: using LPI property table @0x0000000081860000
+[    0.000000] GICv3: CPU0: using allocated LPI pending table @0x0000000081870000
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
+[    0.000000] arch_timer: cp15 timer running at 24.00MHz (virt).
+[    0.000000] clocksource: arch_sys_counter: mask: 0xffffffffffffff max_cycles: 0x588fe9dc0, max_idle_ns: 440795202592 ns
+[    0.000000] sched_clock: 56 bits at 24MHz, resolution 41ns, wraps every 4398046511097ns
+[    0.016649] arm-pv: using stolen time PV
+[    0.031627] Console: colour dummy device 80x25
+[    0.041917] Calibrating delay loop (skipped), value calculated using timer frequency.. 48.00 BogoMIPS (lpj=240000)
+[    0.059334] pid_max: default: 32768 minimum: 301
+[    0.067532] LSM: initializing lsm=capability,landlock,selinux
+[    0.082973] landlock: Up and running.
+[    0.090615] SELinux:  Initializing.
+[    0.121182] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.136917] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.219039] rcu: Hierarchical SRCU implementation.
+[    0.231760] rcu: 	Max phase no-delay instances is 1000.
+[    0.253426] EFI services will not be available.
+[    0.262370] smp: Bringing up secondary CPUs ...
+[    0.270623] smp: Brought up 1 node, 1 CPU
+[    0.277795] SMP: Total of 1 processors activated.
+[    0.286515] CPU: All CPU(s) started at EL1
+[    0.295786] CPU features: detected: Branch Target Identification
+[    0.310327] CPU features: detected: ARMv8.4 Translation Table Level
+[    0.321389] CPU features: detected: Data cache clean to the PoU not required for I/D coherence
+[    0.336891] CPU features: detected: Common not Private translations
+[    0.351028] CPU features: detected: CRC32 instructions
+[    0.370235] CPU features: detected: Data cache clean to Point of Deep Persistence
+[    0.384658] CPU features: detected: Data cache clean to Point of Persistence
+[    0.399274] CPU features: detected: Data independent timing control (DIT)
+[    0.409623] CPU features: detected: E0PD
+[    0.416438] CPU features: detected: Enhanced Privileged Access Never
+[    0.432513] CPU features: detected: RCpc load-acquire (LDAPR)
+[    0.445037] CPU features: detected: LSE atomic instructions
+[    0.469833] CPU features: detected: Privileged Access Never
+[    0.485849] CPU features: detected: RAS Extension Support
+[    0.501402] CPU features: detected: Speculation barrier (SB)
+[    0.514260] CPU features: detected: TLB range maintenance instructions
+[    0.533634] alternatives: applying system-wide alternatives
+[    0.675914] Memory: 1001144K/1046528K available (12224K kernel code, 1026K rwdata, 2544K rodata, 2368K init, 1099K bss, 41692K reserved, 0K cma-reserved)
+[    0.752237] devtmpfs: initialized
+[    0.813306] posixtimers hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    0.830380] futex hash table entries: 256 (16384 bytes on 1 NUMA nodes, total 16 KiB, linear).
+[    0.848519] 27680 pages in range for non-PLT usage
+[    0.848665] 519200 pages in range for PLT usage
+[    0.866399] DMI not present or invalid.
+[    0.901692] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.929273] DMA: preallocated 128 KiB GFP_KERNEL pool for atomic allocations
+[    0.949309] DMA: preallocated 128 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
+[    0.975429] DMA: preallocated 128 KiB GFP_KERNEL|GFP_DMA32 pool for atomic allocations
+[    0.995459] audit: initializing netlink subsys (disabled)
+[    1.019637] thermal_sys: Registered thermal governor 'fair_share'
+[    1.019723] thermal_sys: Registered thermal governor 'step_wise'
+[    1.035456] thermal_sys: Registered thermal governor 'user_space'
+[    1.049152] audit: type=2000 audit(0.580:1): state=initialized audit_enabled=0 res=1
+[    1.079493] cpuidle: using governor menu
+[    1.094285] hw-breakpoint: found 6 breakpoint and 4 watchpoint registers.
+[    1.121059] ASID allocator initialised with 65536 entries
+[    1.207393] loading FIPS 140 Kernel Cryptographic Module
+[    1.221967] FIPS 140: run_initcalls starting
+[    1.280691] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+[    1.298733] HugeTLB: 0 KiB vmemmap can be freed for a 1.00 GiB page
+[    1.318979] HugeTLB: registered 32.0 MiB page size, pre-allocated 0 pages
+[    1.335730] HugeTLB: 0 KiB vmemmap can be freed for a 32.0 MiB page
+[    1.347617] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    1.363348] HugeTLB: 0 KiB vmemmap can be freed for a 2.00 MiB page
+[    1.379099] HugeTLB: registered 64.0 KiB page size, pre-allocated 0 pages
+[    1.400385] HugeTLB: 0 KiB vmemmap can be freed for a 64.0 KiB page
+[    1.464852] ACPI: Interpreter disabled.
+[    1.476838] iommu: Default domain type: Translated
+[    1.486943] iommu: DMA domain TLB invalidation policy: strict mode
+[    1.520110] SCSI subsystem initialized
+[    1.529817] pps_core: LinuxPPS API ver. 1 registered
+[    1.539630] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    1.562955] PTP clock support registered
+[    1.621054] NetLabel: Initializing
+[    1.632133] NetLabel:  domain hash size = 128
+[    1.644742] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    1.660210] NetLabel:  unlabeled traffic allowed by default
+[    1.687719] vgaarb: loaded
+[    1.703689] clocksource: Switched to clocksource arch_sys_counter
+[    1.753343] VFS: Disk quotas dquot_6.6.0
+[    1.766509] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+[    1.801082] pnp: PnP ACPI: disabled
+[    1.840279] NET: Registered PF_INET protocol family
+[    1.861072] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    1.959172] tcp_listen_portaddr_hash hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    1.985624] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    2.004068] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    2.026346] TCP bind hash table entries: 8192 (order: 6, 262144 bytes, linear)
+[    2.049772] TCP: Hash tables configured (established 8192 bind 8192)
+[    2.079124] MPTCP token hash table entries: 1024 (order: 3, 24576 bytes, linear)
+[    2.109757] UDP hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    2.128460] UDP-Lite hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    2.151282] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    2.191458] RPC: Registered named UNIX socket transport module.
+[    2.210015] RPC: Registered udp transport module.
+[    2.222271] RPC: Registered tcp transport module.
+[    2.234814] RPC: Registered tcp-with-tls transport module.
+[    2.249316] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    2.265492] NET: Registered PF_XDP protocol family
+[    2.280765] PCI: CLS 0 bytes, default 64
+[    2.293531] Initialise system trusted keyrings
+[    2.355274] Key type asymmetric registered
+[    2.374477] Asymmetric key parser 'x509' registered
+[    2.413652] workingset: timestamp_bits=36 max_order=18 bucket_order=0
+[    2.470854] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+[    2.527088] NFS: Registering the id_resolver key type
+[    2.546185] Key type id_resolver registered
+[    2.563822] Key type id_legacy registered
+[    2.575233] nfs4filelayout_init: NFSv4 File Layout Driver Registering...
+[    2.594141] nfs4flexfilelayout_init: NFSv4 Flexfile Layout Driver Registering...
+[    2.639527] fuse: init (API version 7.45)
+[    2.661697] SGI XFS with ACLs, security attributes, quota, no debug enabled
+[    2.737709] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 246)
+[    2.768629] io scheduler mq-deadline registered
+[    2.785491] io scheduler kyber registered
+[    2.799932] io scheduler bfq registered
+[    2.875639] Serial: 8250/16550 driver, 1 ports, IRQ sharing disabled
+[    2.946719] printk: legacy console [ttyS0] disabled
+[    2.971052] 40002000.uart: ttyS0 at MMIO 0x40002000 (irq = 14, base_baud = 1500000) is a 16550A
+[    3.005011] printk: legacy console [ttyS0] enabled
+[    3.005011] printk: legacy console [ttyS0] enabled
+[    3.110528] loop: module loaded
+[    3.110528] loop: module loaded
+[    3.137221] virtio_blk virtio1: 1/0/0 default/read/poll queues
+[    3.137221] virtio_blk virtio1: 1/0/0 default/read/poll queues
+[    3.207388] virtio_blk virtio1: [vda] 2097152 512-byte logical blocks (1.07 GB/1.00 GiB)
+[    3.207388] virtio_blk virtio1: [vda] 2097152 512-byte logical blocks (1.07 GB/1.00 GiB)
+[    3.347428] Loading iSCSI transport class v2.0-870.
+[    3.347428] Loading iSCSI transport class v2.0-870.
+[    3.402964] iscsi: registered transport (tcp)
+[    3.402964] iscsi: registered transport (tcp)
+[    3.443080] tun: Universal TUN/TAP device driver, 1.6
+[    3.443080] tun: Universal TUN/TAP device driver, 1.6
+[    3.522094] rtc-pl031 40001000.rtc: registered as rtc0
+[    3.522094] rtc-pl031 40001000.rtc: registered as rtc0
+[    3.571619] rtc-pl031 40001000.rtc: setting system clock to 2026-12-01T13:35:18 UTC (1796132118)
+[    3.571619] rtc-pl031 40001000.rtc: setting system clock to 2026-12-01T13:35:18 UTC (1796132118)
+[    3.699310] vmclock 801fe000.ptp: vmclock0: registered miscdev
+[    3.699310] vmclock 801fe000.ptp: vmclock0: registered miscdev
+[    3.861669] Initializing XFRM netlink socket
+[    3.861669] Initializing XFRM netlink socket
+[    3.900326] NET: Registered PF_INET6 protocol family
+[    3.900326] NET: Registered PF_INET6 protocol family
+[    3.985637] watchdog: NMI not fully supported
+[    3.985637] watchdog: NMI not fully supported
+[    4.038893] watchdog: Hard watchdog permanently disabled
+[    4.038893] watchdog: Hard watchdog permanently disabled
+[    4.170764] Segment Routing with IPv6
+[    4.170764] Segment Routing with IPv6
+[    4.216177] In-situ OAM (IOAM) with IPv6
+[    4.216177] In-situ OAM (IOAM) with IPv6
+[    4.279765] NET: Registered PF_PACKET protocol family
+[    4.279765] NET: Registered PF_PACKET protocol family
+[    4.361101] Bridge firewalling registered
+[    4.361101] Bridge firewalling registered
+[    4.429814] Key type dns_resolver registered
+[    4.429814] Key type dns_resolver registered
+[    4.479653] NET: Registered PF_VSOCK protocol family
+[    4.479653] NET: Registered PF_VSOCK protocol family
+[    4.545106] Loading compiled-in X.509 certificates
+[    4.545106] Loading compiled-in X.509 certificates
+[    4.710115] FIPS 140: run_initcalls finished
+[    4.710115] FIPS 140: run_initcalls finished
+[    4.793961] registered taskstats version 1
+[    4.793961] registered taskstats version 1
+[    4.917151] Demotion targets for Node 0: null
+[    4.917151] Demotion targets for Node 0: null
+[    4.984821] Key type .fscrypt registered
+[    4.984821] Key type .fscrypt registered
+[    5.042773] Key type fscrypt-provisioning registered
+[    5.042773] Key type fscrypt-provisioning registered
+[    5.110754] Key type encrypted registered
+[    5.110754] Key type encrypted registered
+[    5.172479] clk: Disabling unused clocks
+[    5.172479] clk: Disabling unused clocks
+[    5.257391] check access for rdinit=/init failed: -2, ignoring
+[    5.257391] check access for rdinit=/init failed: -2, ignoring
+[    5.476362] EXT4-fs (vda): mounted filesystem b94cbfcc-afc0-4e45-90b6-e4abdc79bce5 r/w with ordered data mode. Quota mode: none.
+[    5.476362] EXT4-fs (vda): mounted filesystem b94cbfcc-afc0-4e45-90b6-e4abdc79bce5 r/w with ordered data mode. Quota mode: none.
+[    5.570220] VFS: Mounted root (ext4 filesystem) on device 254:0.
+[    5.570220] VFS: Mounted root (ext4 filesystem) on device 254:0.
+[    5.629843] devtmpfs: mounted
+[    5.629843] devtmpfs: mounted
+[    5.672671] Freeing unused kernel memory: 2368K
+[    5.672671] Freeing unused kernel memory: 2368K
+[    5.706276] Run /sbin/init as init process
+[    5.706276] Run /sbin/init as init process
+SELinux:  Could not open policy file <= /etc/selinux/targeted/policy/policy.35:  No such file or directory
+[    8.284021] systemd[1]: systemd 255.4-1ubuntu8.19 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +IPTC +KMOD +LIBCRYPTSETUP +LIBFDISK +PCRE2 -PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD -BPF_FRAMEWORK -XKBCOMMON +UTMP +SYSVINIT default-hierarchy=unified)
+[    8.284021] systemd[1]: systemd 255.4-1ubuntu8.19 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +IPTC +KMOD +LIBCRYPTSETUP +LIBFDISK +PCRE2 -PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD -BPF_FRAMEWORK -XKBCOMMON +UTMP +SYSVINIT default-hierarchy=unified)
+[    8.622786] systemd[1]: Detected architecture arm64.
+[    8.622786] systemd[1]: Detected architecture arm64.
+
+Welcome to [1mUbuntu 24.04.5 LTS[0m!
+
+[    8.838046] systemd[1]: Hostname set to <ubuntu-fc-uvm>.
+[    8.838046] systemd[1]: Hostname set to <ubuntu-fc-uvm>.
+[   14.209683] systemd[1]: Queued start job for default target graphical.target.
+[   14.209683] systemd[1]: Queued start job for default target graphical.target.
+[   14.711416] systemd[1]: Created slice system-getty.slice - Slice /system/getty.
+[   14.711416] systemd[1]: Created slice system-getty.slice - Slice /system/getty.
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-getty.slice[0m - Slice /system/getty.
+[   14.915666] systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
+[   14.915666] systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-modprobe.slice[0m - Slice /system/modprobe.
+[   15.079387] systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+[   15.079387] systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-serial\x2dget…slice[0m - Slice /system/serial-getty.
+[   15.251818] systemd[1]: Created slice user.slice - User and Session Slice.
+[   15.251818] systemd[1]: Created slice user.slice - User and Session Slice.
+[[0;32m  OK  [0m] Created slice [0;1;39muser.slice[0m - User and Session Slice.
+[   15.436304] systemd[1]: Started systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch.
+[   15.436304] systemd[1]: Started systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-ask-password-conso…[0mequests to Console Directory Watch.
+[   15.651597] systemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+[   15.651597] systemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-ask-password-wall.…[0md Requests to Wall Directory Watch.
+[   15.962680] systemd[1]: Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
+[   15.962680] systemd[1]: Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
+[[0;32m  OK  [0m] Set up automount [0;1;39mproc-sys-fs-binfm…[0mormats File System Automount Point.
+[   16.216429] systemd[1]: Expecting device dev-ttyS0.device - /dev/ttyS0...
+[   16.216429] systemd[1]: Expecting device dev-ttyS0.device - /dev/ttyS0...
+         Expecting device [0;1;39mdev-ttyS0.device[0m - /dev/ttyS0...
+[   16.349006] systemd[1]: Reached target cryptsetup.target - Local Encrypted Volumes.
+[   16.349006] systemd[1]: Reached target cryptsetup.target - Local Encrypted Volumes.
+[[0;32m  OK  [0m] Reached target [0;1;39mcryptsetup.target[0m - Local Encrypted Volumes.
+[   16.588272] systemd[1]: Reached target integritysetup.target - Local Integrity Protected Volumes.
+[   16.588272] systemd[1]: Reached target integritysetup.target - Local Integrity Protected Volumes.
+[[0;32m  OK  [0m] Reached target [0;1;39mintegritysetup.targ…[0m Local Integrity Protected Volumes.
+[   16.788859] systemd[1]: Reached target paths.target - Path Units.
+[   16.788859] systemd[1]: Reached target paths.target - Path Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mpaths.target[0m - Path Units.
+[   16.947505] systemd[1]: Reached target remote-fs.target - Remote File Systems.
+[   16.947505] systemd[1]: Reached target remote-fs.target - Remote File Systems.
+[[0;32m  OK  [0m] Reached target [0;1;39mremote-fs.target[0m - Remote File Systems.
+[   17.111277] systemd[1]: Reached target slices.target - Slice Units.
+[   17.111277] systemd[1]: Reached target slices.target - Slice Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mslices.target[0m - Slice Units.
+[   17.281114] systemd[1]: Reached target swap.target - Swaps.
+[   17.281114] systemd[1]: Reached target swap.target - Swaps.
+[[0;32m  OK  [0m] Reached target [0;1;39mswap.target[0m - Swaps.
+[   17.416449] systemd[1]: Reached target veritysetup.target - Local Verity Protected Volumes.
+[   17.416449] systemd[1]: Reached target veritysetup.target - Local Verity Protected Volumes.
+[[0;32m  OK  [0m] Reached target [0;1;39mveritysetup.target[0m - Local Verity Protected Volumes.
+[   17.735242] systemd[1]: Listening on systemd-initctl.socket - initctl Compatibility Named Pipe.
+[   17.735242] systemd[1]: Listening on systemd-initctl.socket - initctl Compatibility Named Pipe.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-initctl.socke…[0m- initctl Compatibility Named Pipe.
+[   18.068452] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[   18.068452] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-journald-dev-…socket[0m - Journal Socket (/dev/log).
+[   18.243811] systemd[1]: Listening on systemd-journald.socket - Journal Socket.
+[   18.243811] systemd[1]: Listening on systemd-journald.socket - Journal Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-journald.socket[0m - Journal Socket.
+[   18.373018] systemd[1]: systemd-pcrextend.socket - TPM2 PCR Extension (Varlink) was skipped because of an unmet condition check (ConditionSecurity=measured-uki).
+[   18.373018] systemd[1]: systemd-pcrextend.socket - TPM2 PCR Extension (Varlink) was skipped because of an unmet condition check (ConditionSecurity=measured-uki).
+[   18.580732] systemd[1]: Listening on systemd-udevd-control.socket - udev Control Socket.
+[   18.580732] systemd[1]: Listening on systemd-udevd-control.socket - udev Control Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-udevd-control.socket[0m - udev Control Socket.
+[   18.726697] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[   18.726697] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-udevd-kernel.socket[0m - udev Kernel Socket.
+[   19.239559] systemd[1]: Mounting dev-hugepages.mount - Huge Pages File System...
+[   19.239559] systemd[1]: Mounting dev-hugepages.mount - Huge Pages File System...
+         Mounting [0;1;39mdev-hugepages.mount[0m - Huge Pages File System...
+[   19.747138] systemd[1]: Mounting dev-mqueue.mount - POSIX Message Queue File System...
+[   19.747138] systemd[1]: Mounting dev-mqueue.mount - POSIX Message Queue File System...
+         Mounting [0;1;39mdev-mqueue.mount[0m - POSIX Message Queue File System...
+[   20.520131] systemd[1]: Mounting sys-kernel-debug.mount - Kernel Debug File System...
+[   20.520131] systemd[1]: Mounting sys-kernel-debug.mount - Kernel Debug File System...
+         Mounting [0;1;39msys-kernel-debug.mount[0m - Kernel Debug File System...
+[   21.148814] systemd[1]: sys-kernel-tracing.mount - Kernel Trace File System was skipped because of an unmet condition check (ConditionPathExists=/sys/kernel/tracing).
+[   21.148814] systemd[1]: sys-kernel-tracing.mount - Kernel Trace File System was skipped because of an unmet condition check (ConditionPathExists=/sys/kernel/tracing).
+[   21.425751] systemd[1]: Mounting tmp.mount - Temporary Directory /tmp...
+[   21.425751] systemd[1]: Mounting tmp.mount - Temporary Directory /tmp...
+         Mounting [0;1;39mtmp.mount[0m - Temporary Directory /tmp...
+[   21.628089] systemd[1]: Mounting var-lib-systemd.mount - /var/lib/systemd...
+[   21.628089] systemd[1]: Mounting var-lib-systemd.mount - /var/lib/systemd...
+         Mounting [0;1;39mvar-lib-systemd.mount[0m - /var/lib/systemd...
+[   21.984276] systemd[1]: Starting systemd-journald.service - Journal Service...
+[   21.984276] systemd[1]: Starting systemd-journald.service - Journal Service...
+         Starting [0;1;39msystemd-journald.service[0m - Journal Service...
+[   22.212090] systemd[1]: kmod-static-nodes.service - Create List of Static Device Nodes was skipped because of an unmet condition check (ConditionFileNotEmpty=/lib/modules/6.18.62+/modules.devname).
+[   22.212090] systemd[1]: kmod-static-nodes.service - Create List of Static Device Nodes was skipped because of an unmet condition check (ConditionFileNotEmpty=/lib/modules/6.18.62+/modules.devname).
+[   22.698392] systemd[1]: Starting modprobe@configfs.service - Load Kernel Module configfs...
+[   22.698392] systemd[1]: Starting modprobe@configfs.service - Load Kernel Module configfs...
+[   23.104647] systemd-journald[125]: Collecting audit messages is disabled.
+[   23.104647] systemd-journald[125]: Collecting audit messages is disabled.
+         Starting [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs...
+[   23.660870] systemd[1]: Starting modprobe@dm_mod.service - Load Kernel Module dm_mod...
+[   23.660870] systemd[1]: Starting modprobe@dm_mod.service - Load Kernel Module dm_mod...
+         Starting [0;1;39mmodprobe@dm_mod.service[0m - Load Kernel Module dm_mod...
+[   24.929165] systemd[1]: Starting modprobe@drm.service - Load Kernel Module drm...
+[   24.929165] systemd[1]: Starting modprobe@drm.service - Load Kernel Module drm...
+         Starting [0;1;39mmodprobe@drm.service[0m - Load Kernel Module drm...
+[   25.452872] systemd[1]: Starting modprobe@efi_pstore.service - Load Kernel Module efi_pstore...
+[   25.452872] systemd[1]: Starting modprobe@efi_pstore.service - Load Kernel Module efi_pstore...
+         Starting [0;1;39mmodprobe@efi_pstore.servi…[0m - Load Kernel Module efi_pstore...
+[   25.670091] systemd[1]: Starting modprobe@fuse.service - Load Kernel Module fuse...
+[   25.670091] systemd[1]: Starting modprobe@fuse.service - Load Kernel Module fuse...
+         Starting [0;1;39mmodprobe@fuse.service[0m - Load Kernel Module fuse...
+[   25.845004] systemd[1]: Starting modprobe@loop.service - Load Kernel Module loop...
+[   25.845004] systemd[1]: Starting modprobe@loop.service - Load Kernel Module loop...
+         Starting [0;1;39mmodprobe@loop.service[0m - Load Kernel Module loop...
+[   26.038797] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+[   26.038797] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+         Starting [0;1;39msystemd-modules-load.service[0m - Load Kernel Modules...
+[   26.278294] systemd[1]: systemd-pcrmachine.service - TPM2 PCR Machine ID Measurement was skipped because of an unmet condition check (ConditionSecurity=measured-uki).
+[   26.278294] systemd[1]: systemd-pcrmachine.service - TPM2 PCR Machine ID Measurement was skipped because of an unmet condition check (ConditionSecurity=measured-uki).
+[   26.485317] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+[   26.485317] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+         Starting [0;1;39msystemd-remount-fs.servic…[0munt Root and Kernel File Systems...
+[   26.766754] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[   26.766754] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+         Starting [0;1;39msystemd-tmpfiles-setup-de…[0m Device Nodes in /dev gracefully...
+[   26.991706] systemd[1]: systemd-tpm2-setup-early.service - TPM2 SRK Setup (Early) was skipped because of an unmet condition check (ConditionSecurity=measured-uki).
+[   26.991706] systemd[1]: systemd-tpm2-setup-early.service - TPM2 SRK Setup (Early) was skipped because of an unmet condition check (ConditionSecurity=measured-uki).
+[   27.537690] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+[   27.537690] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+         Starting [0;1;39msystemd-udev-trigger.service[0m - Coldplug All udev Devices...
+[   28.751351] systemd[1]: Started systemd-journald.service - Journal Service.
+[   28.751351] systemd[1]: Started systemd-journald.service - Journal Service.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-journald.service[0m - Journal Service.
+[[0;32m  OK  [0m] Mounted [0;1;39mdev-hugepages.mount[0m - Huge Pages File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mdev-mqueue.mount[0m - POSIX Message Queue File System.
+[[0;32m  OK  [0m] Mounted [0;1;39msys-kernel-debug.mount[0m - Kernel Debug File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mtmp.mount[0m - Temporary Directory /tmp.
+[[0;32m  OK  [0m] Mounted [0;1;39mvar-lib-systemd.mount[0m - /var/lib/systemd.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@dm_mod.service[0m - Load Kernel Module dm_mod.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@drm.service[0m - Load Kernel Module drm.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@efi_pstore.service[0m - Load Kernel Module efi_pstore.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@fuse.service[0m - Load Kernel Module fuse.
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@loop.service[0m - Load Kernel Module loop.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-modules-load.service[0m - Load Kernel Modules.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-remount-fs.servic…[0mmount Root and Kernel File Systems.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup-de…[0mic Device Nodes in /dev gracefully.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-udev-trigger.service[0m - Coldplug All udev Devices.
+         Mounting [0;1;39msys-fs-fuse-connections.mount[0m - FUSE Control File System...
+         Starting [0;1;39msystemd-journal-flush.ser…[0msh Journal to Persistent Storage...
+         Starting [0;1;39msystemd-random-seed.service[0m - Load/Save OS Random Seed...
+[   33.283630] systemd-journald[125]: Received client request to flush runtime journal.
+[   33.283630] systemd-journald[125]: Received client request to flush runtime journal.
+         Starting [0;1;39msystemd-sysctl.service[0m - Apply Kernel Variables...
+         Starting [0;1;39msystemd-sysusers.service[0m - Create System Users...
+[[0;32m  OK  [0m] Mounted [0;1;39msys-fs-fuse-connections.mount[0m - FUSE Control File System.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-journal-flush.ser…[0mlush Journal to Persistent Storage.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-random-seed.service[0m - Load/Save OS Random Seed.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-sysctl.service[0m - Apply Kernel Variables.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-sysusers.service[0m - Create System Users.
+         Starting [0;1;39msystemd-tmpfiles-setup-de…[0meate Static Device Nodes in /dev...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup-de…[0mCreate Static Device Nodes in /dev.
+[[0;32m  OK  [0m] Reached target [0;1;39mlocal-fs-pre.target[0m…Preparation for Local File Systems.
+[[0;32m  OK  [0m] Reached target [0;1;39mlocal-fs.target[0m - Local File Systems.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-sysext.socket[0m…tension Image Management (Varlink).
+         Starting [0;1;39mldconfig.service[0m - Rebuild Dynamic Linker Cache...
+         Starting [0;1;39msystemd-binfmt.service[0m - Set Up Additional Binary Formats...
+         Starting [0;1;39msystemd-tmpfiles-setup.se…[0me Volatile Files and Directories...
+         Starting [0;1;39msystemd-udevd.service[0m - R…ager for Device Events and Files...
+[[0m[0;31m*     [0m] (1 of 5) Job systemd-binfmt.service/start running (24s / 1min 51s)
+M[K[[0;1;31m*[0m[0;31m*    [0m] (1 of 5) Job systemd-binfmt.service/start running (25s / 1min 51s)
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] (1 of 5) Job systemd-binfmt.service/start running (26s / 1min 51s)
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] (2 of 5) Job dev-ttyS0.device/start running (26s / 1min 32s)
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] (2 of 5) Job dev-ttyS0.device/start running (27s / 1min 32s)
+M[K[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup.se…[0mate Volatile Files and Directories.
+[K         Mounting [0;1;39mproc-sys-fs-binfmt_misc.m…[0mcutable File Formats File System...
+         Starting [0;1;39msystemd-journal-catalog-u…ervice[0m - Rebuild Journal Catalog...
+         Starting [0;1;39msystemd-update-utmp.servi…[0mord System Boot/Shutdown in UTMP...
+[[0;32m  OK  [0m] Started [0;1;39msystemd-udevd.service[0m - Ru…anager for Device Events and Files.
+[[0;32m  OK  [0m] Finished [0;1;39mldconfig.service[0m - Rebuild Dynamic Linker Cache.
+[[0;32m  OK  [0m] Mounted [0;1;39mproc-sys-fs-binfmt_misc.mo…[0mxecutable File Formats File System.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-binfmt.service[0m - Set Up Additional Binary Formats.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-journal-catalog-u….service[0m - Rebuild Journal Catalog.
+         Starting [0;1;39msystemd-update-done.service[0m - Update is Completed...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-update-utmp.servi…[0mecord System Boot/Shutdown in UTMP.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-update-done.service[0m - Update is Completed.
+[[0;32m  OK  [0m] Reached target [0;1;39msysinit.target[0m - System Initialization.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-tmpfiles-clean.tim…[0my Cleanup of Temporary Directories.
+[[0;32m  OK  [0m] Reached target [0;1;39mtimers.target[0m - Timer Units.
+[[0;32m  OK  [0m] Listening on [0;1;39mssh.socket[0m - OpenBSD Secure Shell server socket.
+[[0;32m  OK  [0m] Reached target [0;1;39msockets.target[0m - Socket Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mbasic.target[0m - Basic System.
+         Starting [0;1;39mfcnet.service[0m...
+         Starting [0;1;39mgetty-static.service[0m - ge…bus and logind are not available...
+[[0;32m  OK  [0m] Started [0;1;39mmemoryos-workload.service[0m …emory use on a repeatable schedule.
+         Starting [0;1;39msystemd-user-sessions.service[0m - Permit User Sessions...
+[[0;32m  OK  [0m] Found device [0;1;39mdev-ttyS0.device[0m - /dev/ttyS0.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-user-sessions.service[0m - Permit User Sessions.
+[[0;32m  OK  [0m] Started [0;1;39mgetty@tty1.service[0m - Getty on tty1.
+[[0;32m  OK  [0m] Started [0;1;39mgetty@tty2.service[0m - Getty on tty2.
+[[0;32m  OK  [0m] Started [0;1;39mserial-getty@ttyS0.service[0m - Serial Getty on ttyS0.
+
+Ubuntu 24.04.5 LTS ubuntu-fc-uvm ttyS0
+
+ubuntu-fc-uvm login: root (automatic login)
+
+[   78.418096] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=78 profile=web start seed=11 total_mib=983 plan=0 start_uptime_s=77.96
+[   79.302511] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=79 profile=web step=base mib=412 result=started
+[   80.726645] memoryos-workload[255]: memoryos-meminfo vm=vm-0002 t=78 total_mib=983 available_mib=896 free_mib=905
+Welcome to Ubuntu 24.04.5 LTS (GNU/Linux 6.18.62+ aarch64)
+
+ * Documentation:  https://help.ubuntu.com
+ * Management:     https://landscape.canonical.com
+ * Support:        https://ubuntu.com/pro
+
+This system has been minimized by removing packages and content that are
+not required on a system that users do not log into.
+
+To restore this content, you can run the 'unminimize' command.
+
+The programs included with the Ubuntu system are free software;
+the exact distribution terms for each program are described in the
+individual files in /usr/share/doc/*/copyright.
+
+Ubuntu comes with ABSOLUTELY NO WARRANTY, to the extent permitted by
+applicable law.
+
+[   95.700609] memoryos-workload[290]: memoryos-meminfo vm=vm-0002 t=94 total_mib=983 available_mib=890 free_mib=897
+root@ubuntu-fc-uvm:~# [  110.008798] memoryos-workload[302]: memoryos-meminfo vm=vm-0002 t=107 total_mib=983 available_mib=890 free_mib=895
+[  125.625680] memoryos-workload[310]: memoryos-meminfo vm=vm-0002 t=122 total_mib=983 available_mib=889 free_mib=894
+[  145.147808] memoryos-workload[316]: memoryos-meminfo vm=vm-0002 t=140 total_mib=983 available_mib=885 free_mib=890
+[  167.552287] memoryos-workload[324]: memoryos-meminfo vm=vm-0002 t=159 total_mib=983 available_mib=883 free_mib=888
+[  179.593505] memoryos-workload[357]: memoryos-meminfo vm=vm-0002 t=177 total_mib=983 available_mib=862 free_mib=867
+[  198.089437] memoryos-workload[364]: memoryos-meminfo vm=vm-0002 t=197 total_mib=983 available_mib=850 free_mib=855
+[  209.715992] memoryos-workload[367]: memoryos-meminfo vm=vm-0002 t=208 total_mib=983 available_mib=834 free_mib=839
+[  219.755427] memoryos-workload[369]: memoryos-meminfo vm=vm-0002 t=219 total_mib=983 available_mib=818 free_mib=823
+[  229.842743] memoryos-workload[371]: memoryos-meminfo vm=vm-0002 t=229 total_mib=983 available_mib=806 free_mib=811
+[  239.863829] memoryos-workload[373]: memoryos-meminfo vm=vm-0002 t=239 total_mib=983 available_mib=778 free_mib=783
+[  249.885505] memoryos-workload[375]: memoryos-meminfo vm=vm-0002 t=249 total_mib=983 available_mib=758 free_mib=763
+[  260.190906] memoryos-workload[377]: memoryos-meminfo vm=vm-0002 t=260 total_mib=983 available_mib=742 free_mib=747
+[  270.662556] memoryos-workload[379]: memoryos-meminfo vm=vm-0002 t=270 total_mib=983 available_mib=726 free_mib=731
+[  281.096331] memoryos-workload[381]: memoryos-meminfo vm=vm-0002 t=281 total_mib=983 available_mib=710 free_mib=715
+[  291.519122] memoryos-workload[383]: memoryos-meminfo vm=vm-0002 t=291 total_mib=983 available_mib=698 free_mib=703
+[  301.956120] memoryos-workload[385]: memoryos-meminfo vm=vm-0002 t=301 total_mib=983 available_mib=686 free_mib=691
+[  312.399528] memoryos-workload[387]: memoryos-meminfo vm=vm-0002 t=312 total_mib=983 available_mib=678 free_mib=683
+[  322.855975] memoryos-workload[389]: memoryos-meminfo vm=vm-0002 t=322 total_mib=983 available_mib=666 free_mib=671
+[  333.546679] memoryos-workload[391]: memoryos-meminfo vm=vm-0002 t=333 total_mib=983 available_mib=658 free_mib=663
+[  344.067195] memoryos-workload[393]: memoryos-meminfo vm=vm-0002 t=344 total_mib=983 available_mib=650 free_mib=655
+[  354.673645] memoryos-workload[395]: memoryos-meminfo vm=vm-0002 t=354 total_mib=983 available_mib=638 free_mib=643
+[  364.969276] memoryos-workload[397]: memoryos-meminfo vm=vm-0002 t=364 total_mib=983 available_mib=626 free_mib=631
+[  375.303687] memoryos-workload[399]: memoryos-meminfo vm=vm-0002 t=375 total_mib=983 available_mib=618 free_mib=623
+[  385.916457] memoryos-workload[401]: memoryos-meminfo vm=vm-0002 t=385 total_mib=983 available_mib=610 free_mib=615
+[  399.687663] memoryos-workload[403]: memoryos-meminfo vm=vm-0002 t=396 total_mib=983 available_mib=606 free_mib=611
+[  408.497119] memoryos-workload[405]: memoryos-meminfo vm=vm-0002 t=406 total_mib=983 available_mib=602 free_mib=607
+[  418.431632] memoryos-workload[407]: memoryos-meminfo vm=vm-0002 t=416 total_mib=983 available_mib=598 free_mib=603
+[  428.002571] memoryos-workload[409]: memoryos-meminfo vm=vm-0002 t=426 total_mib=983 available_mib=590 free_mib=595
+[  438.306199] memoryos-workload[411]: memoryos-meminfo vm=vm-0002 t=436 total_mib=983 available_mib=586 free_mib=591
+[  448.786910] memoryos-workload[413]: memoryos-meminfo vm=vm-0002 t=446 total_mib=983 available_mib=582 free_mib=587
+[  458.138782] memoryos-workload[415]: memoryos-meminfo vm=vm-0002 t=456 total_mib=983 available_mib=574 free_mib=579
+[  469.220192] memoryos-workload[417]: memoryos-meminfo vm=vm-0002 t=466 total_mib=983 available_mib=570 free_mib=575
+[  478.546838] memoryos-workload[419]: memoryos-meminfo vm=vm-0002 t=476 total_mib=983 available_mib=570 free_mib=575
+[  487.982870] memoryos-workload[421]: memoryos-meminfo vm=vm-0002 t=486 total_mib=983 available_mib=562 free_mib=567
+[  498.522664] memoryos-workload[423]: memoryos-meminfo vm=vm-0002 t=497 total_mib=983 available_mib=562 free_mib=567
+[  507.910608] memoryos-workload[425]: memoryos-meminfo vm=vm-0002 t=507 total_mib=983 available_mib=558 free_mib=563
+[  518.073127] memoryos-workload[427]: memoryos-meminfo vm=vm-0002 t=517 total_mib=983 available_mib=554 free_mib=559
+[  528.744043] memoryos-workload[429]: memoryos-meminfo vm=vm-0002 t=527 total_mib=983 available_mib=550 free_mib=555
+[  538.803770] memoryos-workload[431]: memoryos-meminfo vm=vm-0002 t=537 total_mib=983 available_mib=542 free_mib=547
+[  548.625029] memoryos-workload[433]: memoryos-meminfo vm=vm-0002 t=547 total_mib=983 available_mib=538 free_mib=543
+[  558.509191] memoryos-workload[435]: memoryos-meminfo vm=vm-0002 t=557 total_mib=983 available_mib=534 free_mib=539
+[  568.615181] memoryos-workload[437]: memoryos-meminfo vm=vm-0002 t=567 total_mib=983 available_mib=526 free_mib=531
+[  578.061724] memoryos-workload[439]: memoryos-meminfo vm=vm-0002 t=577 total_mib=983 available_mib=522 free_mib=527
+[  588.565862] memoryos-workload[441]: memoryos-meminfo vm=vm-0002 t=587 total_mib=983 available_mib=518 free_mib=523
+[  598.522842] memoryos-workload[443]: memoryos-meminfo vm=vm-0002 t=597 total_mib=983 available_mib=514 free_mib=519
+[  608.491520] memoryos-workload[445]: memoryos-meminfo vm=vm-0002 t=607 total_mib=983 available_mib=506 free_mib=511
+[  618.394462] memoryos-workload[447]: memoryos-meminfo vm=vm-0002 t=617 total_mib=983 available_mib=502 free_mib=507
+[  628.327611] memoryos-workload[449]: memoryos-meminfo vm=vm-0002 t=628 total_mib=983 available_mib=498 free_mib=503
+[  638.306154] memoryos-workload[451]: memoryos-meminfo vm=vm-0002 t=638 total_mib=983 available_mib=494 free_mib=499
+[  648.241057] memoryos-workload[453]: memoryos-meminfo vm=vm-0002 t=648 total_mib=983 available_mib=490 free_mib=495
+[  658.974636] memoryos-workload[455]: memoryos-meminfo vm=vm-0002 t=658 total_mib=983 available_mib=482 free_mib=487
+[  672.119664] memoryos-workload[457]: memoryos-meminfo vm=vm-0002 t=669 total_mib=983 available_mib=482 free_mib=487
+[  681.623267] memoryos-workload[459]: memoryos-meminfo vm=vm-0002 t=679 total_mib=983 available_mib=478 free_mib=483
+[  692.147102] memoryos-workload[461]: memoryos-meminfo vm=vm-0002 t=690 total_mib=983 available_mib=470 free_mib=475
+[  701.558081] memoryos-workload[463]: memoryos-meminfo vm=vm-0002 t=700 total_mib=983 available_mib=466 free_mib=471
+[  712.127033] memoryos-workload[465]: memoryos-meminfo vm=vm-0002 t=710 total_mib=983 available_mib=462 free_mib=467
+[  722.116333] memoryos-workload[467]: memoryos-meminfo vm=vm-0002 t=720 total_mib=983 available_mib=458 free_mib=463
+[  732.919145] memoryos-workload[469]: memoryos-meminfo vm=vm-0002 t=730 total_mib=983 available_mib=454 free_mib=459
+[  742.005518] memoryos-workload[471]: memoryos-meminfo vm=vm-0002 t=740 total_mib=983 available_mib=454 free_mib=459
+[  752.283291] memoryos-workload[473]: memoryos-meminfo vm=vm-0002 t=750 total_mib=983 available_mib=450 free_mib=455
+[  762.756185] memoryos-workload[475]: memoryos-meminfo vm=vm-0002 t=760 total_mib=983 available_mib=446 free_mib=451
+[  772.957002] memoryos-workload[477]: memoryos-meminfo vm=vm-0002 t=770 total_mib=983 available_mib=442 free_mib=447
+[  782.523660] memoryos-workload[479]: memoryos-meminfo vm=vm-0002 t=781 total_mib=983 available_mib=438 free_mib=443
+[  799.571302] memoryos-workload[481]: memoryos-meminfo vm=vm-0002 t=795 total_mib=983 available_mib=438 free_mib=443
+[  817.511270] memoryos-workload[483]: memoryos-meminfo vm=vm-0002 t=812 total_mib=983 available_mib=632 free_mib=637
+[  817.894150] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=816 profile=web step=spike mib=216 secs=40 base_mib=412 result=ok planned_start=0 fill_s=706.90 late_s=1.79
+[  829.251992] memoryos-workload[491]: memoryos-meminfo vm=vm-0002 t=827 total_mib=983 available_mib=600 free_mib=605
+[  839.511807] memoryos-workload[493]: memoryos-meminfo vm=vm-0002 t=837 total_mib=983 available_mib=564 free_mib=569
+[  850.346372] memoryos-workload[495]: memoryos-meminfo vm=vm-0002 t=847 total_mib=983 available_mib=544 free_mib=549
+[  859.716084] memoryos-workload[497]: memoryos-meminfo vm=vm-0002 t=857 total_mib=983 available_mib=532 free_mib=537
+[  869.470570] memoryos-workload[499]: memoryos-meminfo vm=vm-0002 t=867 total_mib=983 available_mib=520 free_mib=525
+[  879.075950] memoryos-workload[501]: memoryos-meminfo vm=vm-0002 t=877 total_mib=983 available_mib=508 free_mib=513
+[  889.384036] memoryos-workload[503]: memoryos-meminfo vm=vm-0002 t=888 total_mib=983 available_mib=500 free_mib=505
+[  889.387508] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=889 profile=web step=noise mib=58 secs=55 base_mib=412 result=ok planned_start=40 fill_s=71.74 late_s=698.93
+[  895.247449] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=894 profile=web step=noise mib=39 secs=48 base_mib=412 result=ok planned_start=95 fill_s=4.86 late_s=716.35
+[  900.479219] memoryos-workload[515]: memoryos-meminfo vm=vm-0002 t=898 total_mib=983 available_mib=500 free_mib=504
+[  908.682060] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=907 profile=web step=noise mib=49 secs=55 base_mib=412 result=ok planned_start=143 fill_s=9.12 late_s=673.34
+[  911.897647] memoryos-workload[522]: memoryos-meminfo vm=vm-0002 t=909 total_mib=983 available_mib=531 free_mib=535
+[  922.620823] memoryos-workload[525]: memoryos-meminfo vm=vm-0002 t=921 total_mib=983 available_mib=526 free_mib=530
+[  933.338956] memoryos-workload[528]: memoryos-meminfo vm=vm-0002 t=932 total_mib=983 available_mib=509 free_mib=513
+[  944.944882] memoryos-workload[531]: memoryos-meminfo vm=vm-0002 t=943 total_mib=983 available_mib=493 free_mib=497
+[  955.659173] memoryos-workload[533]: memoryos-meminfo vm=vm-0002 t=954 total_mib=983 available_mib=457 free_mib=461
+[  966.185049] memoryos-workload[535]: memoryos-meminfo vm=vm-0002 t=965 total_mib=983 available_mib=437 free_mib=441
+[  976.237884] memoryos-workload[537]: memoryos-meminfo vm=vm-0002 t=975 total_mib=983 available_mib=429 free_mib=433
+[  985.965249] memoryos-workload[539]: memoryos-meminfo vm=vm-0002 t=985 total_mib=983 available_mib=425 free_mib=429
+[  995.805213] memoryos-workload[541]: memoryos-meminfo vm=vm-0002 t=995 total_mib=983 available_mib=420 free_mib=424
+[ 1000.943158] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1000 profile=web step=noise mib=58 secs=49 base_mib=412 result=ok planned_start=198 fill_s=92.00 late_s=631.39
+[ 1002.427099] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1000 profile=web step=noise mib=0 secs=53 base_mib=412 result=ok planned_start=247 fill_s=0.00 late_s=675.91
+[ 1005.705763] memoryos-workload[549]: memoryos-meminfo vm=vm-0002 t=1005 total_mib=983 available_mib=458 free_mib=463
+[ 1009.036205] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1009 profile=web step=noise mib=39 secs=58 base_mib=412 result=ok planned_start=300 fill_s=8.09 late_s=622.98
+[ 1010.631571] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1010 profile=web step=noise mib=19 secs=45 base_mib=412 result=ok planned_start=358 fill_s=0.03 late_s=574.45
+[ 1015.512003] memoryos-workload[561]: memoryos-meminfo vm=vm-0002 t=1015 total_mib=983 available_mib=421 free_mib=425
+[ 1025.586964] memoryos-workload[563]: memoryos-meminfo vm=vm-0002 t=1025 total_mib=983 available_mib=409 free_mib=413
+[ 1035.594794] memoryos-workload[565]: memoryos-meminfo vm=vm-0002 t=1035 total_mib=983 available_mib=405 free_mib=409
+[ 1046.091730] memoryos-workload[567]: memoryos-meminfo vm=vm-0002 t=1046 total_mib=983 available_mib=393 free_mib=397
+[ 1056.544703] memoryos-workload[569]: memoryos-meminfo vm=vm-0002 t=1056 total_mib=983 available_mib=385 free_mib=389
+[ 1067.239677] memoryos-workload[571]: memoryos-meminfo vm=vm-0002 t=1067 total_mib=983 available_mib=377 free_mib=381
+[ 1078.159881] memoryos-workload[573]: memoryos-meminfo vm=vm-0002 t=1078 total_mib=983 available_mib=373 free_mib=377
+[ 1089.278307] memoryos-workload[575]: memoryos-meminfo vm=vm-0002 t=1089 total_mib=983 available_mib=365 free_mib=369
+[ 1100.379845] memoryos-workload[577]: memoryos-meminfo vm=vm-0002 t=1100 total_mib=983 available_mib=361 free_mib=365
+[ 1111.697608] memoryos-workload[579]: memoryos-meminfo vm=vm-0002 t=1111 total_mib=983 available_mib=357 free_mib=361
+[ 1122.707719] memoryos-workload[581]: memoryos-meminfo vm=vm-0002 t=1122 total_mib=983 available_mib=353 free_mib=357
+[ 1133.796215] memoryos-workload[583]: memoryos-meminfo vm=vm-0002 t=1133 total_mib=983 available_mib=349 free_mib=353
+[ 1144.309478] memoryos-workload[585]: memoryos-meminfo vm=vm-0002 t=1144 total_mib=983 available_mib=341 free_mib=345
+[ 1155.143693] memoryos-workload[587]: memoryos-meminfo vm=vm-0002 t=1155 total_mib=983 available_mib=337 free_mib=341
+[ 1166.324547] memoryos-workload[590]: memoryos-meminfo vm=vm-0002 t=1166 total_mib=983 available_mib=333 free_mib=337
+[ 1177.328188] memoryos-workload[592]: memoryos-meminfo vm=vm-0002 t=1177 total_mib=983 available_mib=329 free_mib=333
+[ 1188.333331] memoryos-workload[594]: memoryos-meminfo vm=vm-0002 t=1188 total_mib=983 available_mib=325 free_mib=329
+[ 1199.218415] memoryos-workload[596]: memoryos-meminfo vm=vm-0002 t=1199 total_mib=983 available_mib=321 free_mib=325
+[ 1210.662150] memoryos-workload[598]: memoryos-meminfo vm=vm-0002 t=1210 total_mib=983 available_mib=317 free_mib=321
+[ 1222.214420] memoryos-workload[600]: memoryos-meminfo vm=vm-0002 t=1222 total_mib=983 available_mib=313 free_mib=317
+[ 1233.256664] memoryos-workload[602]: memoryos-meminfo vm=vm-0002 t=1233 total_mib=983 available_mib=309 free_mib=313
+[ 1244.728990] memoryos-workload[604]: memoryos-meminfo vm=vm-0002 t=1244 total_mib=983 available_mib=305 free_mib=309
+[ 1256.524123] memoryos-workload[606]: memoryos-meminfo vm=vm-0002 t=1256 total_mib=983 available_mib=305 free_mib=309
+[ 1267.564538] memoryos-workload[608]: memoryos-meminfo vm=vm-0002 t=1267 total_mib=983 available_mib=301 free_mib=305
+[ 1279.161561] memoryos-workload[610]: memoryos-meminfo vm=vm-0002 t=1279 total_mib=983 available_mib=297 free_mib=301
+[ 1290.446799] memoryos-workload[612]: memoryos-meminfo vm=vm-0002 t=1290 total_mib=983 available_mib=293 free_mib=297
+[ 1311.911107] memoryos-workload[614]: memoryos-meminfo vm=vm-0002 t=1308 total_mib=983 available_mib=289 free_mib=293
+[ 1320.952535] memoryos-workload[616]: memoryos-meminfo vm=vm-0002 t=1318 total_mib=983 available_mib=285 free_mib=289
+[ 1332.341567] memoryos-workload[618]: memoryos-meminfo vm=vm-0002 t=1329 total_mib=983 available_mib=285 free_mib=289
+[ 1341.127259] memoryos-workload[620]: memoryos-meminfo vm=vm-0002 t=1339 total_mib=983 available_mib=281 free_mib=285
+[ 1351.836771] memoryos-workload[622]: memoryos-meminfo vm=vm-0002 t=1349 total_mib=983 available_mib=277 free_mib=281
+[ 1360.826529] memoryos-workload[624]: memoryos-meminfo vm=vm-0002 t=1359 total_mib=983 available_mib=273 free_mib=277
+[ 1372.617701] memoryos-workload[626]: memoryos-meminfo vm=vm-0002 t=1369 total_mib=983 available_mib=273 free_mib=277
+[ 1381.118247] memoryos-workload[628]: memoryos-meminfo vm=vm-0002 t=1379 total_mib=983 available_mib=269 free_mib=273
+[ 1382.374877] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1382 profile=web step=spike mib=206 secs=20 base_mib=412 result=ok planned_start=403 fill_s=370.68 late_s=529.52
+[ 1384.901987] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1384 profile=web step=noise mib=39 secs=50 base_mib=412 result=ok planned_start=423 fill_s=0.13 late_s=883.71
+[ 1387.166299] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1387 profile=web step=spike mib=167 secs=39 base_mib=412 result=ok planned_start=473 fill_s=2.29 late_s=833.87
+[ 1388.921286] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1387 profile=web step=noise mib=0 secs=39 base_mib=412 result=ok planned_start=512 fill_s=0.00 late_s=797.20
+[ 1390.618522] memoryos-workload[644]: memoryos-meminfo vm=vm-0002 t=1390 total_mib=983 available_mib=446 free_mib=451
+[ 1392.067169] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1392 profile=web step=noise mib=78 secs=47 base_mib=412 result=ok planned_start=551 fill_s=3.42 late_s=758.20
+[ 1393.188566] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1393 profile=web step=noise mib=29 secs=54 base_mib=412 result=ok planned_start=598 fill_s=1.13 late_s=716.06
+[ 1395.102623] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1395 profile=web step=noise mib=39 secs=45 base_mib=412 result=ok planned_start=652 fill_s=1.82 late_s=663.21
+[ 1397.455714] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1397 profile=web step=noise mib=19 secs=53 base_mib=412 result=ok planned_start=697 fill_s=2.34 late_s=620.07
+[ 1401.122132] memoryos-workload[668]: memoryos-meminfo vm=vm-0002 t=1400 total_mib=983 available_mib=389 free_mib=393
+[ 1402.407991] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1400 profile=web step=spike mib=167 secs=35 base_mib=412 result=ok planned_start=750 fill_s=3.49 late_s=569.45
+[ 1415.235191] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1401 profile=web step=noise mib=58 secs=33 base_mib=412 result=ok planned_start=785 fill_s=0.13 late_s=537.98
+[ 1499.703474] memoryos-workload[681]: memoryos-meminfo vm=vm-0002 t=1424 total_mib=983 available_mib=375 free_mib=379
+[ 1555.608233] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=1534 profile=web step=noise mib=49 secs=51 base_mib=412 result=ok planned_start=818 fill_s=1.33 late_s=505.11
+[ 1646.560963] memoryos-workload[686]: memoryos-meminfo vm=vm-0002 t=1602 total_mib=983 available_mib=268 free_mib=272
+[ 1659.403132] memoryos-workload[690]: memoryos-meminfo vm=vm-0002 t=1658 total_mib=983 available_mib=266 free_mib=270
+[ 1671.184484] memoryos-workload[692]: memoryos-meminfo vm=vm-0002 t=1670 total_mib=983 available_mib=262 free_mib=266
+[ 1683.826435] memoryos-workload[694]: memoryos-meminfo vm=vm-0002 t=1683 total_mib=983 available_mib=254 free_mib=258
+[ 1694.341398] memoryos-workload[696]: memoryos-meminfo vm=vm-0002 t=1694 total_mib=983 available_mib=254 free_mib=258
+[ 1704.425163] memoryos-workload[698]: memoryos-meminfo vm=vm-0002 t=1704 total_mib=983 available_mib=250 free_mib=254
+[ 1715.088256] memoryos-workload[700]: memoryos-meminfo vm=vm-0002 t=1715 total_mib=983 available_mib=246 free_mib=250
+[ 1725.909783] memoryos-workload[702]: memoryos-meminfo vm=vm-0002 t=1725 total_mib=983 available_mib=242 free_mib=246
+[ 1736.525327] memoryos-workload[704]: memoryos-meminfo vm=vm-0002 t=1736 total_mib=983 available_mib=238 free_mib=242
+[ 1746.904115] memoryos-workload[706]: memoryos-meminfo vm=vm-0002 t=1746 total_mib=983 available_mib=238 free_mib=242
+[ 1757.362555] memoryos-workload[708]: memoryos-meminfo vm=vm-0002 t=1757 total_mib=983 available_mib=234 free_mib=238
+[ 1768.047217] memoryos-workload[710]: memoryos-meminfo vm=vm-0002 t=1768 total_mib=983 available_mib=230 free_mib=234
+[ 1778.822179] memoryos-workload[712]: memoryos-meminfo vm=vm-0002 t=1778 total_mib=983 available_mib=226 free_mib=230
+[ 1789.755312] memoryos-workload[714]: memoryos-meminfo vm=vm-0002 t=1789 total_mib=983 available_mib=226 free_mib=230
+[ 1801.282534] memoryos-workload[716]: memoryos-meminfo vm=vm-0002 t=1801 total_mib=983 available_mib=222 free_mib=226
+[ 1813.712306] memoryos-workload[718]: memoryos-meminfo vm=vm-0002 t=1813 total_mib=983 available_mib=218 free_mib=222
+[ 1826.003658] memoryos-workload[720]: memoryos-meminfo vm=vm-0002 t=1826 total_mib=983 available_mib=214 free_mib=218
+[ 1838.838658] memoryos-workload[722]: memoryos-meminfo vm=vm-0002 t=1838 total_mib=983 available_mib=210 free_mib=214
+[ 1848.969995] memoryos-workload[724]: memoryos-meminfo vm=vm-0002 t=1848 total_mib=983 available_mib=210 free_mib=214
+[ 1861.732674] memoryos-workload[726]: memoryos-meminfo vm=vm-0002 t=1861 total_mib=983 available_mib=206 free_mib=210
+[ 1873.879888] memoryos-workload[728]: memoryos-meminfo vm=vm-0002 t=1873 total_mib=983 available_mib=202 free_mib=206
+[ 1886.150981] memoryos-workload[731]: memoryos-meminfo vm=vm-0002 t=1886 total_mib=983 available_mib=202 free_mib=206
+[ 1897.510288] memoryos-workload[733]: memoryos-meminfo vm=vm-0002 t=1897 total_mib=983 available_mib=198 free_mib=202
+[ 1907.540472] memoryos-workload[735]: memoryos-meminfo vm=vm-0002 t=1907 total_mib=983 available_mib=194 free_mib=198
+[ 1918.819940] memoryos-workload[737]: memoryos-meminfo vm=vm-0002 t=1918 total_mib=983 available_mib=194 free_mib=198
+[ 1931.624675] memoryos-workload[739]: memoryos-meminfo vm=vm-0002 t=1931 total_mib=983 available_mib=190 free_mib=194
+[ 1944.461736] memoryos-workload[741]: memoryos-meminfo vm=vm-0002 t=1944 total_mib=983 available_mib=186 free_mib=190
+[ 1957.351090] memoryos-workload[743]: memoryos-meminfo vm=vm-0002 t=1957 total_mib=983 available_mib=186 free_mib=190
+[ 1969.982005] memoryos-workload[745]: memoryos-meminfo vm=vm-0002 t=1969 total_mib=983 available_mib=182 free_mib=186
+[ 1982.200487] memoryos-workload[747]: memoryos-meminfo vm=vm-0002 t=1982 total_mib=983 available_mib=178 free_mib=182
+[ 1994.711246] memoryos-workload[749]: memoryos-meminfo vm=vm-0002 t=1994 total_mib=983 available_mib=174 free_mib=178
+[ 2007.412986] memoryos-workload[751]: memoryos-meminfo vm=vm-0002 t=2007 total_mib=983 available_mib=174 free_mib=178
+[ 2031.094721] memoryos-workload[753]: memoryos-meminfo vm=vm-0002 t=2023 total_mib=983 available_mib=170 free_mib=174
+[ 2037.679359] memoryos-workload[755]: memoryos-meminfo vm=vm-0002 t=2034 total_mib=983 available_mib=170 free_mib=174
+[ 2047.335429] memoryos-workload[757]: memoryos-meminfo vm=vm-0002 t=2044 total_mib=983 available_mib=166 free_mib=170
+[ 2057.200325] memoryos-workload[759]: memoryos-meminfo vm=vm-0002 t=2054 total_mib=983 available_mib=166 free_mib=170
+[ 2068.379285] memoryos-workload[761]: memoryos-meminfo vm=vm-0002 t=2064 total_mib=983 available_mib=162 free_mib=166
+[ 2079.565079] memoryos-workload[763]: memoryos-meminfo vm=vm-0002 t=2074 total_mib=983 available_mib=162 free_mib=166
+[ 2087.687452] memoryos-workload[765]: memoryos-meminfo vm=vm-0002 t=2085 total_mib=983 available_mib=158 free_mib=162
+[ 2097.485456] memoryos-workload[767]: memoryos-meminfo vm=vm-0002 t=2095 total_mib=983 available_mib=158 free_mib=162
+[ 2107.775864] memoryos-workload[769]: memoryos-meminfo vm=vm-0002 t=2105 total_mib=983 available_mib=154 free_mib=158
+[ 2118.081982] memoryos-workload[771]: memoryos-meminfo vm=vm-0002 t=2115 total_mib=983 available_mib=154 free_mib=158
+[ 2128.753901] memoryos-workload[773]: memoryos-meminfo vm=vm-0002 t=2126 total_mib=983 available_mib=154 free_mib=158
+[ 2137.453232] memoryos-workload[775]: memoryos-meminfo vm=vm-0002 t=2136 total_mib=983 available_mib=150 free_mib=154
+[ 2148.637761] memoryos-workload[777]: memoryos-meminfo vm=vm-0002 t=2146 total_mib=983 available_mib=150 free_mib=154
+[ 2158.514963] memoryos-workload[779]: memoryos-meminfo vm=vm-0002 t=2156 total_mib=983 available_mib=146 free_mib=150
+[ 2168.496062] memoryos-workload[781]: memoryos-meminfo vm=vm-0002 t=2166 total_mib=983 available_mib=146 free_mib=150
+[ 2178.911654] memoryos-workload[783]: memoryos-meminfo vm=vm-0002 t=2176 total_mib=983 available_mib=146 free_mib=150
+[ 2189.772265] memoryos-workload[785]: memoryos-meminfo vm=vm-0002 t=2186 total_mib=983 available_mib=142 free_mib=146
+[ 2198.782713] memoryos-workload[787]: memoryos-meminfo vm=vm-0002 t=2196 total_mib=983 available_mib=138 free_mib=142
+[ 2209.843612] memoryos-workload[789]: memoryos-meminfo vm=vm-0002 t=2207 total_mib=983 available_mib=138 free_mib=142
+[ 2219.547063] memoryos-workload[791]: memoryos-meminfo vm=vm-0002 t=2217 total_mib=983 available_mib=134 free_mib=138
+[ 2228.935014] memoryos-workload[793]: memoryos-meminfo vm=vm-0002 t=2227 total_mib=983 available_mib=134 free_mib=138
+[ 2240.380947] memoryos-workload[795]: memoryos-meminfo vm=vm-0002 t=2237 total_mib=983 available_mib=130 free_mib=134
+[ 2249.588385] memoryos-workload[797]: memoryos-meminfo vm=vm-0002 t=2247 total_mib=983 available_mib=130 free_mib=134
+[ 2259.278910] memoryos-workload[799]: memoryos-meminfo vm=vm-0002 t=2258 total_mib=983 available_mib=126 free_mib=130
+[ 2271.435899] memoryos-workload[802]: memoryos-meminfo vm=vm-0002 t=2268 total_mib=983 available_mib=126 free_mib=130
+[ 2282.076521] memoryos-workload[804]: memoryos-meminfo vm=vm-0002 t=2279 total_mib=983 available_mib=128 free_mib=132
+[ 2292.769799] memoryos-workload[806]: memoryos-meminfo vm=vm-0002 t=2290 total_mib=983 available_mib=144 free_mib=148
+[ 2303.413999] memoryos-workload[808]: memoryos-meminfo vm=vm-0002 t=2300 total_mib=983 available_mib=153 free_mib=157
+[ 2312.850458] memoryos-workload[810]: memoryos-meminfo vm=vm-0002 t=2311 total_mib=983 available_mib=168 free_mib=172
+[ 2324.039728] memoryos-workload[812]: memoryos-meminfo vm=vm-0002 t=2321 total_mib=983 available_mib=173 free_mib=178
+[ 2335.018780] memoryos-workload[814]: memoryos-meminfo vm=vm-0002 t=2332 total_mib=983 available_mib=187 free_mib=191
+[ 2345.288290] memoryos-workload[816]: memoryos-meminfo vm=vm-0002 t=2343 total_mib=983 available_mib=197 free_mib=201
+[ 2355.493325] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2351 profile=web step=spike mib=176 secs=29 base_mib=412 result=ok planned_start=869 fill_s=772.13 late_s=626.43
+[ 2355.564600] memoryos-workload[823]: memoryos-meminfo vm=vm-0002 t=2354 total_mib=983 available_mib=349 free_mib=354
+[ 2365.766092] memoryos-workload[825]: memoryos-meminfo vm=vm-0002 t=2364 total_mib=983 available_mib=349 free_mib=354
+[ 2381.858511] memoryos-workload[827]: memoryos-meminfo vm=vm-0002 t=2374 total_mib=983 available_mib=349 free_mib=354
+[ 2413.638220] memoryos-workload[829]: memoryos-meminfo vm=vm-0002 t=2391 total_mib=983 available_mib=330 free_mib=334
+[ 2440.477412] memoryos-workload[831]: memoryos-meminfo vm=vm-0002 t=2424 total_mib=983 available_mib=300 free_mib=304
+[ 2485.490299] memoryos-workload[833]: memoryos-meminfo vm=vm-0002 t=2475 total_mib=983 available_mib=276 free_mib=281
+[ 2586.446203] memoryos-workload[835]: memoryos-meminfo vm=vm-0002 t=2526 total_mib=983 available_mib=211 free_mib=215
+[ 2597.048380] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2586 profile=web step=noise mib=58 secs=42 base_mib=412 result=ok planned_start=898 fill_s=223.95 late_s=1375.94
+[ 2652.471104] memoryos-workload[840]: memoryos-meminfo vm=vm-0002 t=2611 total_mib=983 available_mib=216 free_mib=220
+[ 2666.775476] memoryos-workload[844]: memoryos-meminfo vm=vm-0002 t=2665 total_mib=983 available_mib=201 free_mib=206
+[ 2677.113316] memoryos-workload[846]: memoryos-meminfo vm=vm-0002 t=2676 total_mib=983 available_mib=181 free_mib=186
+[ 2687.295124] memoryos-workload[848]: memoryos-meminfo vm=vm-0002 t=2687 total_mib=983 available_mib=213 free_mib=217
+[ 2692.745904] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2691 profile=web step=noise mib=68 secs=49 base_mib=412 result=ok planned_start=940 fill_s=100.50 late_s=1568.50
+[ 2698.613165] memoryos-workload[855]: memoryos-meminfo vm=vm-0002 t=2697 total_mib=983 available_mib=196 free_mib=200
+[ 2707.471814] memoryos-workload[857]: memoryos-meminfo vm=vm-0002 t=2707 total_mib=983 available_mib=156 free_mib=160
+[ 2709.332134] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2709 profile=web step=noise mib=78 secs=30 base_mib=412 result=ok planned_start=989 fill_s=16.12 late_s=1624.33
+[ 2717.717849] memoryos-workload[864]: memoryos-meminfo vm=vm-0002 t=2717 total_mib=983 available_mib=214 free_mib=218
+[ 2717.718082] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2717 profile=web step=noise mib=49 secs=36 base_mib=412 result=ok planned_start=1019 fill_s=8.36 late_s=1612.16
+[ 2723.465139] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2723 profile=web step=noise mib=49 secs=47 base_mib=412 result=ok planned_start=1055 fill_s=5.48 late_s=1584.57
+[ 2729.078495] memoryos-workload[877]: memoryos-meminfo vm=vm-0002 t=2728 total_mib=983 available_mib=212 free_mib=216
+[ 2729.078605] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2728 profile=web step=noise mib=19 secs=56 base_mib=412 result=ok planned_start=1102 fill_s=0.11 late_s=1543.38
+[ 2729.078618] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2728 profile=web step=noise mib=0 secs=57 base_mib=412 result=ok planned_start=1158 fill_s=0.00 late_s=1492.35
+[ 2737.569974] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2737 profile=web step=noise mib=49 secs=51 base_mib=412 result=ok planned_start=1215 fill_s=0.52 late_s=1435.58
+[ 2740.981093] memoryos-workload[888]: memoryos-meminfo vm=vm-0002 t=2740 total_mib=983 available_mib=210 free_mib=214
+[ 2743.118937] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2740 profile=web step=noise mib=49 secs=34 base_mib=412 result=ok planned_start=1266 fill_s=3.43 late_s=1393.56
+[ 2748.412749] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2742 profile=web step=noise mib=9 secs=48 base_mib=412 result=ok planned_start=1300 fill_s=1.80 late_s=1363.00
+[ 2752.256103] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2743 profile=web step=noise mib=9 secs=51 base_mib=412 result=ok planned_start=1348 fill_s=0.05 late_s=1316.97
+[ 2756.805619] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2748 profile=web step=noise mib=19 secs=31 base_mib=412 result=ok planned_start=1399 fill_s=5.04 late_s=1266.12
+[ 2764.563244] memoryos-workload[911]: memoryos-meminfo vm=vm-0002 t=2752 total_mib=983 available_mib=212 free_mib=216
+[ 2767.677277] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2752 profile=web step=noise mib=9 secs=38 base_mib=412 result=ok planned_start=1430 fill_s=0.08 late_s=1240.35
+[ 2775.507799] memoryos-workload[216]: memoryos-workload vm=vm-0002 t=2756 profile=web step=noise mib=29 secs=58 base_mib=412 result=ok planned_start=1468 fill_s=0.02 late_s=1206.27
+[ 2779.401542] memoryos-workload[923]: memoryos-meminfo vm=vm-0002 t=2762 total_mib=983 available_mib=146 free_mib=150
+[ 2785.298740] memoryos-workload[925]: memoryos-meminfo vm=vm-0002 t=2772 total_mib=983 available_mib=142 free_mib=146
+[ 2789.331600] memoryos-workload[927]: memoryos-meminfo vm=vm-0002 t=2782 total_mib=983 available_mib=142 free_mib=146
+[ 2793.508571] memoryos-workload[929]: memoryos-meminfo vm=vm-0002 t=2792 total_mib=983 available_mib=142 free_mib=146
+[ 2802.994785] memoryos-workload[931]: memoryos-meminfo vm=vm-0002 t=2802 total_mib=983 available_mib=138 free_mib=142
+[ 2813.473944] memoryos-workload[933]: memoryos-meminfo vm=vm-0002 t=2812 total_mib=983 available_mib=138 free_mib=142
+[ 2823.373236] memoryos-workload[935]: memoryos-meminfo vm=vm-0002 t=2823 total_mib=983 available_mib=134 free_mib=138
+[ 2837.179446] memoryos-workload[938]: memoryos-meminfo vm=vm-0002 t=2836 total_mib=983 available_mib=134 free_mib=138
+[ 2848.177834] memoryos-workload[940]: memoryos-meminfo vm=vm-0002 t=2847 total_mib=983 available_mib=130 free_mib=134
+[ 2858.562643] memoryos-workload[942]: memoryos-meminfo vm=vm-0002 t=2858 total_mib=983 available_mib=130 free_mib=134
+[ 2868.709316] memoryos-workload[944]: memoryos-meminfo vm=vm-0002 t=2868 total_mib=983 available_mib=130 free_mib=134
+[ 2881.984653] memoryos-workload[946]: memoryos-meminfo vm=vm-0002 t=2881 total_mib=983 available_mib=126 free_mib=130
+[ 2897.441472] memoryos-workload[948]: memoryos-meminfo vm=vm-0002 t=2892 total_mib=983 available_mib=146 free_mib=150
+[ 2913.244996] memoryos-workload[950]: memoryos-meminfo vm=vm-0002 t=2911 total_mib=983 available_mib=182 free_mib=186
+[ 2923.873201] memoryos-workload[952]: memoryos-meminfo vm=vm-0002 t=2923 total_mib=983 available_mib=184 free_mib=188
+[ 2933.986558] memoryos-workload[954]: memoryos-meminfo vm=vm-0002 t=2933 total_mib=983 available_mib=184 free_mib=188
+[ 2944.067445] memoryos-workload[956]: memoryos-meminfo vm=vm-0002 t=2943 total_mib=983 available_mib=184 free_mib=188
+[ 2954.275065] memoryos-workload[958]: memoryos-meminfo vm=vm-0002 t=2954 total_mib=983 available_mib=180 free_mib=184
+[ 2964.391271] memoryos-workload[960]: memoryos-meminfo vm=vm-0002 t=2964 total_mib=983 available_mib=180 free_mib=184
+[ 2978.448213] memoryos-workload[962]: memoryos-meminfo vm=vm-0002 t=2978 total_mib=983 available_mib=180 free_mib=184
+[ 2988.604426] memoryos-workload[964]: memoryos-meminfo vm=vm-0002 t=2988 total_mib=983 available_mib=176 free_mib=180
+[ 2998.649105] memoryos-workload[966]: memoryos-meminfo vm=vm-0002 t=2998 total_mib=983 available_mib=176 free_mib=180
+[ 3009.388652] memoryos-workload[968]: memoryos-meminfo vm=vm-0002 t=3009 total_mib=983 available_mib=172 free_mib=176

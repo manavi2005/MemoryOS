@@ -19,6 +19,10 @@ Three parts, each read from its own source:
   (crossover/results.json) shown together with what the independent checks of it
   found (crossover/independent-checks.json). The combined verdict is shown only
   with those caveats beside it; without the checks file it is not shown at all.
+- Run E verdict: when Run E is the chosen run, the stored output of
+  combine_crossover.py --rule ef with Run E given as both runs
+  (run-e-verdict/results.json). Its memory reduction is shown only in that card,
+  next to the work ratio, the placebo and the safety numbers.
 
 Nothing here decides a verdict. A verdict comes only from the rule written
 before each run, applied to the recorder's data by the analysis script.
@@ -63,8 +67,18 @@ REPO_BLOB_URL = getattr(settings, "MEMORYOS_REPO_BLOB_URL", "https://github.com/
 RESULTS_DOC_ANCHORS = {
     "c": "run-c-the-fair-rerun",
     "d": "run-d-results",
+    "e": "run-e-results",
 }
 CROSSOVER_DOC_ANCHOR = "runs-c-and-d-combined"
+
+# Run E judged alone by the rule written before it (combine_crossover.py --rule ef, Run E given as both runs).
+# Its folder sits next to run-e/ in RUNS_DIR, so tests that point RUNS_DIR elsewhere move both.
+RUN_E_LETTER = "e"
+RUN_E_VERDICT_FOLDER = "run-e-verdict"
+RUN_E_VERDICT_DOC_PATH = "docs/validation/firecracker/run-e-verdict/"
+RUN_E_RULE_NAME = "the rule written before Run E, as amended before its go-live"
+EF_MANAGED_FLOOR_MIB = 32
+EF_HOST_FLOOR_MIB = 256
 
 # The pair shown when the workspace has no lab pair at all (the empty state names them as an example).
 DEFAULT_STATIC_HOST = "fc-c-static"
@@ -935,6 +949,8 @@ def run_results_context(letter):
         "writeup_path": RESULTS_DOC_PATH,
         # Runs C and D were also combined; the page points from either one to that section.
         "in_crossover": letter in CROSSOVER_LETTERS,
+        # Run E is judged by the rule written before it; the page points from its own result to that card.
+        "has_ef_verdict": letter == RUN_E_LETTER,
     }
     path = run_dir(letter) / "results.json"
     try:
@@ -967,6 +983,15 @@ def run_results_context(letter):
                 {"group": group_label, "phase": phase_label, "oom_kills": _stored_count(stored.get("oom_kills")),
                  "killed_steps": _stored_count(stored.get("killed_steps"))}
             )
+    # Work in Phase 2, from groups.<S|M>.phase2.work (stored by analyze_paired_run.py from the serial logs).
+    s_work, m_work = _dict(phase("S", "phase2").get("work")), _dict(phase("M", "phase2").get("work"))
+    s_progress, m_progress = s_work.get("schedule_progress_s"), m_work.get("schedule_progress_s")
+    work_text = None
+    if _finite(s_progress) and _finite(m_progress) and s_progress > 0:
+        work_text = (
+            f"{m_progress / s_progress:.1%} of the static group's schedule progress "
+            f"({_num_text(m_progress)} s against {_num_text(s_progress)} s)"
+        )
     chart_url = None
     if (run_dir(letter) / "paired-run.png").is_file():
         # Every lettered run's chart is served by run_chart at /fleet/lab/run-<letter>/paired-run.png.
@@ -984,6 +1009,7 @@ def run_results_context(letter):
         reduction_text=f"{reduction:.1%}" if _finite(reduction) else "not recorded",
         phase1_ratio=ratio if _finite(ratio) else None,
         phase1_diff_text=_signed_pct_text((ratio - 1) * 100) if _finite(ratio) else "not recorded",
+        work_text=work_text,
         kills=kills,
         live_start_utc=inputs.get("live_start_utc"),
         live_minutes=inputs.get("live_minutes"),
@@ -1278,6 +1304,176 @@ def crossover_context():
 
 
 # ---------------------------------------------------------------------------
+# Run E verdict: the rule written before Run E, applied to Run E alone
+# ---------------------------------------------------------------------------
+
+EF_VALIDITY = (
+    ("ratios_computable", "R_mem and R_work computable"),
+    ("a_static_groups_unbroken", "static group unbroken in Phase 2"),
+    ("b_placebo_within_band", "P within 0.90 to 1.10"),
+    ("c_phase2_complete", "Phase 2 samples long enough"),
+    ("d_static_progress", "static group made schedule progress"),
+)
+
+
+def run_e_verdict_dir():
+    return RUNS_DIR / RUN_E_VERDICT_FOLDER
+
+
+def _count_text(value, word):
+    if not isinstance(value, int) or isinstance(value, bool):
+        return f"{word}s not recorded"
+    return f"{value} {word}{'s' if value != 1 else ''}"
+
+
+def _kills_text(kills):
+    """'0 guest OOM kills and 0 killed steps' from {"oom_kills", "killed_steps"}."""
+    kills = _dict(kills)
+    return f"{_count_text(kills.get('oom_kills'), 'guest OOM kill')} and {_count_text(kills.get('killed_steps'), 'killed step')}"
+
+
+def _pct_text(value):
+    return f"{value:.1%}" if _finite(value) else "not recorded"
+
+
+def _merged_reasons(reasons, labels, name, alone):
+    """
+    The stored reasons as text. When Run E was given as both runs, combine_crossover.py names it twice
+    ("Run E (1)" and "Run E (2)") and can give the same reason for each; those are listed once, under its name.
+    """
+    texts = [str(reason) for reason in reasons]
+    if not alone:
+        return texts
+    merged = []
+    for text in texts:
+        for label in sorted({str(v) for v in labels.values() if isinstance(v, str) and v}, key=len, reverse=True):
+            text = text.replace(label, name)
+        if text not in merged:
+            merged.append(text)
+    return merged
+
+
+def run_e_verdict_context():
+    """
+    Run E judged alone by the rule written before it, as amended before its go-live: the stored output of
+    combine_crossover.py --rule ef in run-e-verdict/results.json. "available" is False, with a reason, when the
+    file is missing, unreadable or not that script's --rule ef output. The memory reduction is only given when
+    R_work is stored too, so the card never shows the memory number without the work number beside it.
+    """
+    base = {
+        "label": "Run E verdict",
+        "rule_name": RUN_E_RULE_NAME,
+        "doc_path": RUN_E_VERDICT_DOC_PATH,
+        "writeup_url": doc_url(RESULTS_DOC_PATH) + f"#{RESULTS_DOC_ANCHORS[RUN_E_LETTER]}",
+        "writeup_path": RESULTS_DOC_PATH,
+        "results_url": doc_url(RUN_E_VERDICT_DOC_PATH + "results.json"),
+        "summary_url": doc_url(RUN_E_VERDICT_DOC_PATH + "summary.md"),
+        "run_e_url": doc_url("docs/validation/firecracker/run-e/"),
+    }
+    path = run_e_verdict_dir() / "results.json"
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        return dict(base, available=False, reason=None)
+    try:
+        data = _load_json(str(path), mtime)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return dict(base, available=False, reason=f"{RUN_E_VERDICT_DOC_PATH}results.json could not be read as JSON")
+    verdict = _dict(_dict(data).get("verdict"))
+    if _dict(data).get("rule_name") != "ef" or not isinstance(verdict.get("verdict"), str):
+        return dict(
+            base, available=False,
+            reason=f"{RUN_E_VERDICT_DOC_PATH}results.json does not hold a verdict under the rule written before Run E",
+        )
+
+    name = verdict["verdict"]
+    reduction, r_mem, r_work, placebo = (verdict.get(key) for key in ("reduction", "R_mem", "R_work", "P"))
+    inputs, labels, along, runs = (_dict(data.get(key)) for key in ("inputs", "labels", "alongside", "runs"))
+    run_e = _dict(runs.get("E"))
+    run_name = run_e.get("run_name") if isinstance(run_e.get("run_name"), str) else "Run E"
+    # Run E given as both runs (the amendment): R_mem = r_E, R_work = w_E and P = p_E.
+    alone = isinstance(inputs.get("run_e"), str) and inputs.get("run_e") == inputs.get("run_f")
+    keys = ("E",) if alone else ("E", "F")
+
+    # Work: R_work as a share of the static group's schedule progress, with the other work numbers beside it.
+    work_shown = _finite(r_work)
+    work_notes = []
+    for key, label in (("steps_ratio", "steps finished"), ("mib_filled_ratio", "memory filled")):
+        value = _dict(along.get(key)).get("combined")
+        if _finite(value):
+            work_notes.append(f"{label} {value:.1%}")
+    stalls = _dict(_dict(along.get("stall_s_phase2")).get("E"))
+    if _finite(stalls.get("managed")) and _finite(stalls.get("static")):
+        work_notes.append(
+            f"stalled {_num_text(round(stalls['managed']))} s against {_num_text(round(stalls['static']))} s "
+            "for the static group"
+        )
+
+    # Safety: kills, the lowest managed MemAvailable and the Linux VM's lowest MemAvailable in Phase 2.
+    every_kill = _dict(along.get("kills_phase2"))
+
+    def kills_text(group):
+        texts = [_kills_text(_dict(every_kill.get(key)).get(group)) for key in keys]
+        if alone:
+            return texts[0]
+        return "; ".join(f"{labels.get(key) or 'Run ' + key}: {text}" for key, text in zip(keys, texts))
+
+    lows = [
+        _dict(_dict(along.get("lowest_managed_available_mib_phase2")).get(key)) for key in keys
+    ]
+    found = [(low["mib"], str(low.get("vm") or "")) for low in lows if _finite(low.get("mib"))]
+    lowest_mib, lowest_vm = min(found) if found else (None, "")
+    without = sorted({str(vm) for low in lows for vm in (low.get("vms_without_reading") or [])})
+    hosts = [_dict(runs.get(key)).get("host_min_available_mib_phase2") for key in keys]
+    host_low = min(hosts) if hosts and all(_finite(h) for h in hosts) else None
+    live_minutes = run_e.get("live_minutes")
+
+    validity = _dict(verdict.get("validity"))
+    validity_text = "; ".join(
+        f"{label}: {'passed' if validity.get(key) is True else 'failed' if validity.get(key) is False else 'not checked'}"
+        for key, label in EF_VALIDITY
+    )
+    amendment = _dict(data.get("amendment"))
+    stored_reasons = verdict.get("reasons") if isinstance(verdict.get("reasons"), list) else []
+    return dict(
+        base,
+        available=True,
+        reason=None,
+        verdict=name,
+        badge=RUN_BADGES.get(name, ""),
+        invalid=name == "INVALID",
+        alone=alone,
+        reasons=_merged_reasons(stored_reasons, labels, run_name, alone),
+        validity_text=validity_text,
+        # The memory number is given only with the work number; without R_work it is withheld here.
+        reduction_shown=_finite(reduction) and work_shown,
+        reduction_text=_pct_text(reduction) if work_shown else "not shown here",
+        r_mem_text=f"R_mem = {r_mem:.4f}" if _finite(r_mem) else "R_mem not computed",
+        work_shown=work_shown,
+        work_text=_pct_text(r_work) if work_shown else "not computed",
+        r_work_text=f"R_work = {r_work:.4f}" if work_shown else "R_work could not be computed",
+        work_notes=work_notes,
+        placebo_text=f"{placebo:.4f}" if _finite(placebo) else "not computed",
+        managed_kills_text=kills_text("managed"),
+        static_kills_text=kills_text("static"),
+        lowest_text=(f"{_num_text(round(lowest_mib))} MiB" if lowest_mib is not None else "not recorded"),
+        lowest_vm=lowest_vm,
+        lowest_missing=without,
+        host_low_text=f"{_num_text(round(host_low))} MiB" if host_low is not None else "not recorded",
+        live_minutes=_num_text(live_minutes) if _finite(live_minutes) else None,
+        amendment=amendment.get("note") if isinstance(amendment.get("note"), str) and amendment["note"].strip() else None,
+        amendment_minutes=(
+            _num_text(amendment["min_phase2_minutes"]) if _finite(amendment.get("min_phase2_minutes")) else None
+        ),
+        warnings=[] if alone or not isinstance(data.get("warnings"), list) else [
+            w for w in data["warnings"] if isinstance(w, str)
+        ],
+        managed_floor=EF_MANAGED_FLOOR_MIB,
+        host_floor=EF_HOST_FLOOR_MIB,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Page and JSON endpoint
 # ---------------------------------------------------------------------------
 
@@ -1348,6 +1544,8 @@ def lab_page(request):
         "recorded": recorded_context(),
         "result": run_results_context(letter) if letter else None,
         "crossover": crossover_context(),
+        # Only when Run E is the chosen run: its verdict under the rule written before it.
+        "run_e": run_e_verdict_context() if letter == RUN_E_LETTER else None,
         "docs": {
             "guide_path": LAB_GUIDE_PATH,
             "guide_url": doc_url(LAB_GUIDE_PATH),

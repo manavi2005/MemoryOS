@@ -90,10 +90,11 @@ deflate-on-OOM were not run.
    per-tick caps in MemoryOS are absolute numbers tuned for microVMs: the Console takes
    at most 512 MiB from a VM per 10-second interval (`HostConfig.inflate_rate_mib`, which
    `fleet/twin_service.py` applies to every agent report), the agent lets a balloon grow
-   by at most 1024 MiB per step, and a policy's "Largest reclaim step" can be set from
-   64 to 8192 MiB but only lowers that: on the ingest path the smaller of the policy step
-   and 512 MiB applies. At 512 MiB per interval, reclaiming 64 GiB takes 128 intervals,
-   about 21 minutes. Guest balloon drivers also move memory in small
+   by at most 1024 MiB per step, and a policy's "Largest reclaim step" (128 MiB in a new
+   policy) can be set from 64 to 8192 MiB but only lowers that: on the ingest path the
+   smaller of the policy step and 512 MiB applies. At 512 MiB per interval, reclaiming
+   64 GiB takes 128 intervals, about 21 minutes; at 128 MiB it takes 512 intervals,
+   about 85 minutes. Guest balloon drivers also move memory in small
    batches (a Linux virtio-balloon request carries 256 pages, 1 MiB), so a large
    inflation or an emergency deflation takes real time. The caps should scale with the
    VM's size, and the controller should treat balloon lag (target ahead of actual) as a

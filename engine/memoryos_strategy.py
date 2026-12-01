@@ -12,17 +12,25 @@ Each tick, for every VM:
    latency-critical protection, a back-off after a squeeze, and a cap on how
    much memory one tick may take from a VM.
 5. Before the step cap and latency-critical protection of step 4: reclaim
-   only memory the host can get back, and only once the forecast has stayed
-   low. Where the hypervisor reports how much host memory backs a VM
+   only memory the host can get back, leave the guest some memory it can
+   use, and reclaim only once the forecast has stayed low. Where the
+   hypervisor reports how much host memory backs a VM
    (Observation.backed_mib), a limit is never lowered by more than the memory
    that is backed and not in the guest's working set: a hypervisor like
    Firecracker only backs guest pages that were touched, so ballooning pages
-   the host never backed squeezes the guest and frees nothing. Then a
-   hysteresis that is slow to take and fast to give: a higher target applies
-   at once, a lower one only after it has stayed at least min_reclaim_mib
-   below the limit for inflate_dwell_ticks ticks in a row, and then only down
-   to the highest target seen in that run, so the controller does not inflate
-   and deflate the same balloon on every wiggle of the forecast.
+   the host never backed squeezes the guest and frees nothing. Where the
+   guest reports the memory it can still use (Observation.available_mib,
+   Linux MemAvailable), a guest with less than min_guest_free_mib gets the
+   difference back at once, and otherwise a limit falls only while the guest
+   keeps min_guest_free_mib + min_reclaim_mib available, so a guest just above
+   the floor is held rather than reclaimed to it and handed memory back on the
+   next small rise: the working-set estimate alone let guests on real
+   Firecracker run down to a few MiB. Then a hysteresis that
+   is slow to take and fast to give: a higher target applies at once, a
+   lower one only after it has stayed at least min_reclaim_mib below the
+   limit for inflate_dwell_ticks ticks in a row, and then only down to the
+   highest target seen in that run, so the controller does not inflate and
+   deflate the same balloon on every wiggle of the forecast.
 
 The controller only sees Observations (noisy estimates), never true demand, so
 misses are counted against the observed peak, capped at the allocation (a guest
@@ -54,11 +62,16 @@ STATE_VERSION = 1
 # Default ACI step size as a multiple of the risk budget (see the class docstring).
 ACI_GAMMA_PER_RISK = 0.25
 
+# Default min_guest_free_mib: memory a guest keeps available (Linux MemAvailable).
+DEFAULT_MIN_GUEST_FREE_MIB = 128.0
+
 REASON_LATENCY_CRITICAL = "latency-critical: not reclaimed"
 REASON_BACKOFF = "squeezed: backing off"
 # Reason prefix when the backed-memory cap is what keeps a limit where it is.
 # (It avoids the word "back": the console reads that as a back-off.)
 REASON_UNBACKED = "hold: host never allocated this memory"
+# Start of the reason text when the guest free-memory floor sets the limit.
+REASON_GUEST_FREE = "guest free memory"
 
 # Back-off end tick meaning "no back-off" (any real tick is larger).
 _NO_BACKOFF = -(2**62)
@@ -159,6 +172,12 @@ class MemoryOSStrategy(Strategy):
     min_vm_mib: never set a limit below this (or below the VM's own minimum).
     max_step_mib: most memory reclaimed from one VM in one decision. Returning
         memory is not limited here.
+    min_guest_free_mib: memory each guest keeps available (Linux MemAvailable,
+        page cache included) where Observation.available_mib reports it. A
+        guest below it gets the difference back at once. Reclaim stops
+        min_reclaim_mib above it: a limit never falls by more than would leave
+        the guest min_guest_free_mib + min_reclaim_mib, and a guest between
+        the two is held.
     protect_latency_critical: keep latency-critical VMs at their allocation.
     adaptive: True for adaptive conformal inference; False for plain
         sliding-window split conformal (the "before" in an improvement study).
@@ -193,7 +212,7 @@ class MemoryOSStrategy(Strategy):
         risk_budget=0.02,
         headroom_pct=10.0,
         min_vm_mib=256,
-        max_step_mib=512,
+        max_step_mib=128,
         protect_latency_critical=True,
         adaptive=True,
         aci_gamma=None,
@@ -202,6 +221,7 @@ class MemoryOSStrategy(Strategy):
         inflate_dwell_ticks=3,
         min_reclaim_mib=64.0,
         backed_overhead_mib=32.0,
+        min_guest_free_mib=DEFAULT_MIN_GUEST_FREE_MIB,
     ):
         # Written as "not (valid)" so NaN is rejected too.
         if not 0.0 < risk_budget < 1.0:
@@ -228,6 +248,8 @@ class MemoryOSStrategy(Strategy):
             raise ValueError("min_reclaim_mib must be finite and >= 0")
         if not 0.0 <= backed_overhead_mib < math.inf:
             raise ValueError("backed_overhead_mib must be finite and >= 0")
+        if not 0.0 <= min_guest_free_mib < math.inf:
+            raise ValueError("min_guest_free_mib must be finite and >= 0")
         self.uses_fallback_forecaster = forecaster is None
         self.forecaster = forecaster if forecaster is not None else RollingMaxForecaster(window=12)
         self.risk_budget = float(risk_budget)
@@ -246,6 +268,7 @@ class MemoryOSStrategy(Strategy):
         self.inflate_dwell_ticks = int(inflate_dwell_ticks)
         self.min_reclaim_mib = float(min_reclaim_mib)
         self.backed_overhead_mib = float(backed_overhead_mib)
+        self.min_guest_free_mib = float(min_guest_free_mib)
         self.n = None
         self._conformal = None
         self._pending = {}  # issue tick -> (point (n,), upper (n,)) in MiB
@@ -284,6 +307,7 @@ class MemoryOSStrategy(Strategy):
             "inflate_dwell_ticks": self.inflate_dwell_ticks,
             "min_reclaim_mib": self.min_reclaim_mib,
             "backed_overhead_mib": self.backed_overhead_mib,
+            "min_guest_free_mib": self.min_guest_free_mib,
         }
 
     def _new_conformal(self, n):
@@ -424,7 +448,30 @@ class MemoryOSStrategy(Strategy):
                 capped = cap > target
                 target = np.maximum(target, cap)
 
-        # 5b. Hysteresis: slow to take, fast to give.
+        # 5b. Guest free-memory floor with a deadband. Below min_guest_free_mib the guest gets the
+        # difference back (a rise, which the hysteresis applies at once). Otherwise reclaim only while
+        # the guest keeps min_guest_free_mib + min_reclaim_mib available, and hold inside that band, so a
+        # guest reclaimed to exactly the floor is not handed memory back on its next 1 MiB rise. Either
+        # way target >= limit - (available - min_guest_free_mib).
+        available = None
+        if getattr(obs, "available_mib", None) is not None:
+            available = _vector(obs.available_mib, n, "available_mib")
+        short = np.zeros(n, dtype=bool)  # below the floor, and the floor raised the target
+        kept = np.zeros(n, dtype=bool)  # at or above the floor, and the floor limited the reclaim
+        if available is not None:
+            known_free = np.isfinite(available)
+            if known_free.any():
+                available = np.where(known_free, np.maximum(available, 0.0), np.nan)
+                below = known_free & (available < self.min_guest_free_mib)
+                spare = available - (self.min_guest_free_mib + self.min_reclaim_mib)
+                keep = np.where(below, limit + (self.min_guest_free_mib - available), np.minimum(limit, limit - spare))
+                keep = np.where(known_free, keep, -np.inf)
+                binds = keep > target
+                short = binds & below
+                kept = binds & ~below
+                target = np.maximum(target, keep)
+
+        # 5c. Hysteresis: slow to take, fast to give.
         target, waiting, lowered = self._hysteresis(target, limit, critical)
 
         step_floor = limit - self.max_step_mib
@@ -433,11 +480,14 @@ class MemoryOSStrategy(Strategy):
         target = np.where(critical, allocated, target)
         target = np.minimum(target, allocated)
 
-        unbacked = capped & (wanted < limit - self.min_reclaim_mib) & ~lowered & (waiting == 0)
+        holding = (wanted < limit - self.min_reclaim_mib) & ~lowered & (waiting == 0)
+        held_free = kept & holding
+        unbacked = capped & ~kept & holding
         reasons = self._reasons(
             target, limit, upper, alpha_t, critical, backing_off, step_limited,
-            capped=capped, unbacked=unbacked, backed=backed, waiting=waiting, lowered=lowered,
-            dwell=self.inflate_dwell_ticks,
+            capped=capped & ~kept, unbacked=unbacked, backed=backed, waiting=waiting, lowered=lowered,
+            dwell=self.inflate_dwell_ticks, available=available, short=short, kept=kept, held_free=held_free,
+            free_floor=self.min_guest_free_mib, free_keep=self.min_guest_free_mib + self.min_reclaim_mib,
         )
         return Decision(target_limit=target, forecast_upper=upper, risk_level=alpha_t, reasons=reasons)
 
@@ -466,12 +516,19 @@ class MemoryOSStrategy(Strategy):
     def _reasons(
         target, limit, upper, alpha_t, critical, backing_off, step_limited,
         capped=None, unbacked=None, backed=None, waiting=None, lowered=None, dwell=1,
+        available=None, short=None, kept=None, held_free=None, free_floor=0.0, free_keep=None,
     ):
         n = target.shape[0]
-        capped = np.zeros(n, dtype=bool) if capped is None else capped
-        unbacked = np.zeros(n, dtype=bool) if unbacked is None else unbacked
+        no = np.zeros(n, dtype=bool)
+        capped = no if capped is None else capped
+        unbacked = no if unbacked is None else unbacked
         waiting = np.zeros(n, dtype=np.int64) if waiting is None else waiting
-        lowered = np.zeros(n, dtype=bool) if lowered is None else lowered
+        lowered = no if lowered is None else lowered
+        short = no if short is None else short
+        kept = no if kept is None else kept
+        held_free = no if held_free is None else held_free
+        floor = format_mib(free_floor)
+        keep_free = format_mib(free_floor if free_keep is None else free_keep)  # what a reclaim leaves the guest
         reasons = []
         for i in range(n):
             if critical[i]:
@@ -482,17 +539,26 @@ class MemoryOSStrategy(Strategy):
                 continue
             basis = f"bound {format_mib(upper[i])} at {alpha_t[i] * 100:.1f}% risk"
             delta = target[i] - limit[i]
+            free = f"{REASON_GUEST_FREE} {format_mib(available[i])}" if short[i] or kept[i] or held_free[i] else ""
             if delta <= -1.0:
                 notes = []
                 if step_limited[i]:
                     notes.append("step limit")
                 if capped[i]:
                     notes.append("limited to unused host memory")
+                if kept[i]:
+                    notes.append(f"limited to keep {keep_free} free")
                 note = f" ({', '.join(notes)})" if notes else ""
                 why = f"forecast low for {dwell} ticks, " if lowered[i] and dwell > 1 else ""
                 reasons.append(f"reclaim {format_mib(-delta)}{note}: {why}{basis}")
+            elif delta >= 1.0 and short[i]:
+                reasons.append(f"return {format_mib(delta)}: {free}, below the {floor} floor")
             elif delta >= 1.0:
                 reasons.append(f"return {format_mib(delta)}: forecast rose, {basis}")
+            elif short[i]:
+                reasons.append(f"hold: {free}, below the {floor} floor")
+            elif held_free[i]:
+                reasons.append(f"hold: {free}, keeping the {floor} floor")
             elif unbacked[i]:
                 held = "" if backed is None else f" (host RSS {format_mib(max(float(backed[i]), 0.0))})"
                 reasons.append(f"{REASON_UNBACKED}{held}")

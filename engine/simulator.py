@@ -145,7 +145,12 @@ def simulate(
          held so far, never above what it can see (see _lazy_backing).
       3. Latency, guest OOM (only when deflate_on_oom is off) and host OOM
          (with OOM_COOLDOWN_TICKS), host pressure.
-      4. Observation with a noisy working-set estimate and up to HISTORY_TICKS of history.
+      4. Observation with a noisy working-set estimate, up to HISTORY_TICKS of
+         history, and the memory each guest can still use (available_mib: the
+         memory it can see minus the noisy estimate, capped to what it can see,
+         page cache counted as available, like Linux MemAvailable). The
+         controller never sees the true working set; SimResult.available_mib
+         keeps the true value (the memory it can see minus its working set).
       5. strategy.decide; targets clipped to [min, allocated]; balloon rate limits
          (limits fall by at most host.inflate_rate_mib and rise by at most
          host.deflate_rate_mib per tick); then the capacity allocator.
@@ -241,6 +246,7 @@ def simulate(
         squeezed_series = np.zeros((ticks, n), dtype=bool)
         upper_series = np.full((ticks, n), np.nan)
         risk_series = np.full((ticks, n), np.nan)
+        available_series = np.empty((ticks, n))
     if lazy:
         backed_series = np.empty(ticks)
         if record_vm_series:
@@ -285,6 +291,8 @@ def simulate(
         cache_target = cache_fill * np.maximum(visible - working, 0.0)
         cache = np.where(cache < cache_target, np.minimum(cache_target, cache + cache_growth), cache_target)
         resident = working + cache
+        # What the guest can still use: what it can see minus its working set.
+        available = np.maximum(visible - working, 0.0)
         if lazy:
             backed = _lazy_backing(backed, resident, visible if enforcing else current)
 
@@ -319,6 +327,9 @@ def simulate(
 
         # 4. Observation.
         estimate = np.maximum(d * (1.0 + estimate_noise[t]), 0.0)
+        # The controller sees free memory derived from the same noisy estimate, as on a real host where
+        # the agent reads demand and MemAvailable together. The true value is kept for the series.
+        observed_available = np.maximum(visible - np.minimum(estimate, visible), 0.0)
         history_buffer[history_pos] = estimate
         history_pos += 1
         # A read-only view: a strategy that wrote into it would corrupt later history.
@@ -338,6 +349,7 @@ def simulate(
             host_pressure=pressure,
             capacity_mib=host.capacity_mib,
             backed_mib=backed + backed_overhead if lazy else None,
+            available_mib=observed_available,
         )
 
         # 5. Decide, clip, rate-limit, allocate.
@@ -375,6 +387,7 @@ def simulate(
             limit_series[t] = current
             resident_series[t] = resident
             squeezed_series[t] = squeezed
+            available_series[t] = available
             if decision.forecast_upper is not None:
                 upper_series[t] = decision.forecast_upper
             if decision.risk_level is not None:
@@ -419,6 +432,7 @@ def simulate(
         result.squeezed = squeezed_series
         result.forecast_upper_mib = upper_series
         result.risk_level = risk_series
+        result.available_mib = available_series
     if lazy:
         result.backed_mib = backed_series
         if record_vm_series:

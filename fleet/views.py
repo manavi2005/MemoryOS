@@ -34,7 +34,7 @@ from .models import (
     VMSample,
     reporting_vm_q,
 )
-from .twin_service import TwinError, active_policy_for, advance_host
+from .twin_service import SQUEEZE_FREE_MIB, TwinError, active_policy_for, advance_host
 
 logger = logging.getLogger(__name__)
 
@@ -93,12 +93,15 @@ def _with_recent_activity(queryset):
     )
 
 
-def _latest_backed_mib(vm, since_tick):
-    """Newest backed_mib a VM's agent reported from `since_tick` on (its current guest), as a values() queryset."""
+def _latest_reported(field, vm, since_tick):
+    """
+    Newest non-empty VMSample `field` (backed_mib or available_mib) a VM's agent
+    reported from `since_tick` on (its current guest), as a values() queryset.
+    """
     return (
-        VMSample.objects.filter(vm=vm, tick__gte=since_tick, backed_mib__isnull=False)
+        VMSample.objects.filter(vm=vm, tick__gte=since_tick, **{f"{field}__isnull": False})
         .order_by("-tick")
-        .values("backed_mib")[:1]
+        .values(field)[:1]
     )
 
 
@@ -336,7 +339,10 @@ class HostDetailView(WorkspaceMixin, DetailView):
             host.vms.filter(reporting_vm_q())
             .annotate(
                 last_squeeze=Max("samples__tick", filter=Q(samples__squeezed=True)),
-                backed_mib=Subquery(_latest_backed_mib(OuterRef("pk"), OuterRef("history_start_tick"))),
+                backed_mib=Subquery(_latest_reported("backed_mib", OuterRef("pk"), OuterRef("history_start_tick"))),
+                available_mib=Subquery(
+                    _latest_reported("available_mib", OuterRef("pk"), OuterRef("history_start_tick"))
+                ),
             )
             .order_by("sim_index", "vm_id")
         )
@@ -345,6 +351,7 @@ class HostDetailView(WorkspaceMixin, DetailView):
             vm.reclaimed = vm.allocated_mib - vm.current_limit_mib
             vm.limit_pct = round(100.0 * vm.current_limit_mib / vm.allocated_mib, 1) if vm.allocated_mib else 100.0
             vm.workload_label = WORKLOAD_FAMILIES.get(vm.workload, vm.workload)
+            vm.low_free = vm.available_mib is not None and vm.available_mib < SQUEEZE_FREE_MIB
         backed_vms = [vm for vm in vms if vm.backed_mib is not None]
         backed_mib = sum(vm.backed_mib for vm in backed_vms)
         # Allocation the host is not spending: what a guest never touched, or what a balloon already freed.
@@ -382,6 +389,8 @@ class HostDetailView(WorkspaceMixin, DetailView):
                 "backed_vm_count": len(backed_vms),
                 "backed_gib": gib(backed_mib),
                 "unbacked_gib": gib(unbacked_mib),
+                "show_available": any(vm.available_mib is not None for vm in vms),
+                "guest_free_floor_mib": SQUEEZE_FREE_MIB,
                 "policy": policy,
                 "controller_label": _controller_label(policy, forecaster_label),
                 "stopped_vms": stopped_vms,
@@ -635,11 +644,21 @@ class VMDetailView(WorkspaceMixin, DetailView):
             .values_list("tick", "backed_mib")
             .first()
         )
+        available = (
+            VMSample.objects.filter(vm=vm, tick__gte=vm.history_start_tick, available_mib__isnull=False)
+            .order_by("-tick")
+            .values_list("tick", "available_mib")
+            .first()
+        )
         context.update(
             {
                 "host": vm.host,
                 "backed_tick": backed[0] if backed else None,
                 "backed_mib": backed[1] if backed else None,
+                "available_tick": available[0] if available else None,
+                "available_mib": available[1] if available else None,
+                "available_low": bool(available) and available[1] < SQUEEZE_FREE_MIB,
+                "guest_free_floor_mib": SQUEEZE_FREE_MIB,
                 "stats": stats,
                 "reclaimed": vm.allocated_mib - vm.current_limit_mib,
                 "limit_pct": round(100.0 * vm.current_limit_mib / vm.allocated_mib, 1) if vm.allocated_mib else 100.0,
