@@ -33,3 +33,6 @@ var/
 .idea/
 .vscode/
 *.swp
+
+# Local editor/agent config
+.claude/
