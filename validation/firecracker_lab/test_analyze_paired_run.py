@@ -632,6 +632,28 @@ class GroupOptionTests(TempDirTest):
                       "--managed-vms", "vm-0001,vm-0006,vm-0007,vm-0008"])
         self.assertEqual(apr.vm_span(("vm-0002", "vm-0001")), "vm-0002, vm-0001")
 
+    def test_run_name_changes_only_the_heading_and_inputs_run_name(self):
+        path = self.dir / "run.csv"
+        write_csv(path, mirrored(scenario(m_phase2=820)))
+        groups = ["--static-vms", "vm-0005,vm-0006,vm-0007,vm-0008", "--managed-vms", "vm-0001,vm-0002,vm-0003,vm-0004"]
+        plain_results, plain_summary = self.run_main(path, self.dir / "plain", groups)
+        named_results, named_summary = self.run_main(path, self.dir / "named", [*groups, "--run-name", "  Run D "])
+        # Without the option the output is what the script wrote before it existed.
+        self.assertNotIn("run_name", plain_results["inputs"])
+        self.assertTrue(plain_summary.startswith("# Run C: paired Firecracker analysis\n"))
+        # With it, the heading and inputs.run_name change and nothing else does.
+        self.assertEqual(named_results["inputs"].pop("run_name"), "Run D")
+        self.assertEqual(named_results, plain_results)
+        first, rest = named_summary.split("\n", 1)
+        self.assertEqual(first, "# Run D: paired Firecracker analysis")
+        self.assertEqual(rest, plain_summary.split("\n", 1)[1])
+        self.assertEqual(named_summary.count("Run D"), 1)
+        for bad in ("", "   ", "Run\nD", "Run\tD"):
+            with self.subTest(bad=bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                apr.main(["--csv", str(path), "--live-start", apr.utc_text(LIVE), "--out", str(self.dir / "bad"),
+                          "--no-chart", "--run-name", bad])
+        self.assertFalse((self.dir / "bad").exists())
+
 
 class RecorderBeatsLateSerialTimesTests(TempDirTest):
     def test_a_kill_the_recorder_saw_in_phase1_is_not_moved_into_phase2(self):

@@ -39,7 +39,8 @@
     ],
     "csv": "docs/validation/firecracker/run-d/run-d.csv",
     "serial_dir": "docs/validation/firecracker/run-d/serial",
-    "agent_log": "docs/validation/firecracker/run-d/agent/agent-d-managed-phase2.log"
+    "agent_log": "docs/validation/firecracker/run-d/agent/agent-d-managed-phase2.log",
+    "run_name": "Run D"
   },
   "samples": {
     "sample_times": 889,

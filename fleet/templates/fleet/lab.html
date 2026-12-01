@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Real hardware</h1>
-    <p>MemoryOS against static allocation on real Firecracker microVMs, run in a Linux VM on one Mac. The question each run asks is plain: does the host spend less memory on the same guests? Runs A and B said no. Run C repeats the test with both groups side by side, and Run D repeats Run C with the groups swapped between the microVM slots. Every run is shown here, including the ones that failed or could not answer the question.</p>
+    <p>MemoryOS against static allocation on real Firecracker microVMs, run in a Linux VM on one Mac. The question each run asks is plain: does the host spend less memory on the same guests? Runs A and B said no. Run C repeats the test with both groups side by side, and Run D repeats Run C with the groups swapped between the microVM slots; the two are combined at the end of this page under a rule written before Run D, next to what independent checks of that result found. Every run is shown here, including the ones that failed or could not answer the question.</p>
   </div>
 </div>
 
@@ -218,11 +218,96 @@
         <p class="small mt-2 mb-0">Chart: <a href="{{ result.chart_url }}"><code>{{ result.doc_path }}paired-run.png</code></a></p>
       {% endif %}
       <p class="legend-note">Shown exactly as stored in <code>{{ result.doc_path }}results.json</code>, written by <code>validation/firecracker_lab/analyze_paired_run.py</code>.</p>
+      {% if result.in_crossover %}
+        <p class="small mt-1 mb-0" data-run-crossover-link>Runs C and D were also combined under a rule written before Run D: see <a href="#runs-c-and-d-combined">Runs C and D combined</a>, where that verdict is shown with what independent checks of it found.</p>
+      {% endif %}
     {% endif %}
     {% if other_results %}
       <p class="small muted mt-2 mb-0">Stored results of other runs: {% for run in other_results %}<a href="{{ run.url }}#run-result">{{ run.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
     {% endif %}
   </div>
+</section>
+
+{# ------------------------------------------------- Runs C and D combined #}
+{# The combined verdict and reduction are only ever shown in this card, next to what the checks found. #}
+<section class="section" id="runs-c-and-d-combined">
+  <div class="section-head">
+    <h2>Runs C and D combined</h2>
+  </div>
+  {% if crossover.available %}
+  <div class="card" data-crossover-card>
+    <p class="mb-0"><strong>{{ crossover.summary }}</strong></p>
+    <div class="grid grid-4 mt-2">
+      <div class="kpi">
+        <div class="kpi-label">Verdict under the rule written before Run D</div>
+        <div class="kpi-value">{{ crossover.verdict }}</div>
+        <div class="kpi-note">Validity: {{ crossover.validity_text }}. Read it with the checks below.</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Less host memory, MemoryOS groups</div>
+        <div class="kpi-value">{{ crossover.reduction_text }}</div>
+        <div class="kpi-note">Mean summed Firecracker RSS over Phase 2, {{ crossover.ratio_text }}. Measured while the managed guests did far less work.</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Work the managed guests did</div>
+        <div class="kpi-value">{{ crossover.work_text }}</div>
+        <div class="kpi-note">of the static guests' workload steps. Less work, not the same work.</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Saving at equal work, estimated</div>
+        <div class="kpi-value">{{ crossover.equal_work_text }}</div>
+        <div class="kpi-note">The same formula on Phase 1, with no balloon at all, gives {{ crossover.placebo_text }}.</div>
+      </div>
+    </div>
+
+    <div class="callout callout-warn mt-2" data-crossover-caveats>
+      <strong>What the independent checks found</strong>
+      <ul class="small mb-0">
+        {% for item in crossover.caveats %}<li><b>{{ item.title }}</b> {{ item.text }}</li>{% endfor %}
+      </ul>
+    </div>
+
+    {% if crossover.bug %}
+    <div class="callout callout-danger mt-2" data-crossover-bug>
+      <strong>A bug the checks found</strong>
+      <p class="small mb-0">{{ crossover.bug.finding }}{% if crossover.bug.fix %} Fix ({% if crossover.bug.fixed %}done after these runs{% else %}not done yet{% endif %}): {{ crossover.bug.fix }}{% endif %}</p>
+    </div>
+    {% endif %}
+
+    <div class="grid grid-2 mt-2">
+      <div>
+        <h3>Each run on its own</h3>
+        <div class="table-wrap">
+          <table class="table table-compact">
+            <thead><tr><th>Run</th><th>Own verdict</th><th class="num">Phase 1 ratio, MemoryOS over static</th><th class="num">Own Phase 2 reduction</th></tr></thead>
+            <tbody>
+              {% for run in crossover.runs_alone %}
+                <tr><td>{{ run.label }}</td><td>{{ run.verdict }}</td><td class="num">{{ run.phase1_ratio_text }}</td><td class="num">{{ run.reduction_text }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted mb-0">{% if crossover.mirrored %}Run D's Phase 1 ratio mirrors Run C's, with the groups swapped between the microVM slots: the slots, not the groups, set guest speed. That is why neither run counts on its own and why they were combined.{% else %}Each run's own verdict, as its own rule gave it.{% endif %}</p>
+      </div>
+      <div>
+        <h3>Still true and supported</h3>
+        {% if crossover.still_supported %}
+          <ul class="small mb-0">{% for item in crossover.still_supported %}<li>{{ item }}</li>{% endfor %}</ul>
+        {% else %}
+          <p class="small muted mb-0">The checks file lists nothing here.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <p class="legend-note">The verdict, {{ crossover.reduction_text }} and the ratios are read from <a href="{{ crossover.results_url }}"><code>{{ crossover.doc_path }}results.json</code></a>, written by <code>validation/firecracker_lab/combine_crossover.py</code> with the rule fixed before Run D booted; what the checks found is read from <a href="{{ crossover.checks_url }}"><code>{{ crossover.doc_path }}independent-checks.json</code></a>. Write-up: <a href="{{ crossover.writeup_url }}"><code>{{ crossover.writeup_path }}</code></a> (Runs C and D combined). Data: <a href="{{ crossover.run_d_url }}"><code>docs/validation/firecracker/run-d/</code></a> and <a href="{{ crossover.data_url }}"><code>{{ crossover.doc_path }}</code></a>.</p>
+  </div>
+  {% else %}
+  <div class="card empty-state" data-crossover-missing>
+    <p>The combined analysis of Runs C and D is not available on this server.</p>
+    {% if crossover.reason %}<p class="small">{{ crossover.reason }}.</p>{% endif %}
+    <p>Write-up: <a href="{{ docs.results_url }}#runs-c-and-d-combined"><code>{{ docs.results_path }}</code></a> (Runs C and D combined)</p>
+  </div>
+  {% endif %}
 </section>
 {% endblock %}
 

@@ -22,7 +22,8 @@ host agent or digital twin -> VM working-set estimates (every 10 s)
      realized misses drift (Gibbs and Candes, 2021)
   -> MemoryOS strategy (engine/memoryos_strategy.py): limit = bound x (1 + headroom),
      never below the VM's floor, latency-critical VMs untouched, reclaim at most
-     max_step per tick, back off after any squeeze; never lower a limit, in one
+     max_step per tick, back off after any squeeze (on real Firecracker the squeeze
+     check cannot fire yet; see Known limitations); never lower a limit, in one
      decision, by more than the memory the host has backed and the guest is not
      using (from each VM's Firecracker RSS), with hysteresis that is slow to take
      memory and quick to give it back (a limit drops only after its target has
@@ -126,8 +127,25 @@ token counts, latency, and verification result.
   one decision, by more than the memory the host has backed and the guest is not
   using (from each VM's Firecracker RSS), with hysteresis that is slow to take
   memory and quick to give it back, and it resets a VM's history when its guest
-  reboots. They are first tested in Run C, 4 static and 4 managed microVMs side by
-  side; result pending (`docs/validation/firecracker-results.md`).
+  reboots.
+- Runs C and D tested those fixes on real Firecracker: 4 static and 4 managed
+  microVMs side by side for 60 minutes live, then the same with the groups swapped
+  between the microVM slots. Each run was invalid on its own, because the slots, not
+  the groups, set guest speed. Combined as the rule written before Run D says, the
+  managed groups used 24.9% less host memory with no guest OOM kill or killed
+  workload step. But the managed guests finished only about 29% of the static
+  guests' workload steps and filled 12 to 18% of the memory, stalling for minutes
+  after their balloons moved; two of them fell to 3 and 0 MiB available; and at equal
+  work the saving is an estimated 7 to 19%. The controller did hold balloons at 0
+  when nothing backed was unused, returned touched memory when demand fell, and
+  reversed direction 3 to 6 times less often per active minute than in Run B
+  (`docs/validation/firecracker-results.md`, section "Runs C and D combined").
+- The squeeze guard does not work on real Firecracker. The Console marks a VM as
+  squeezed, and backs off, when demand > limit + 1 MiB, but a Firecracker guest's
+  MemTotal is about 41 MiB below its allocation, so on a real host demand never
+  exceeds the limit and the back-off never triggered in Runs C and D. Fix, not done
+  yet: judge a squeeze from the guest's MemAvailable reported by the agent, and do
+  not squeeze guests when the host has memory to spare.
 - The risk budget holds on average over long runs. In short windows (40 minutes)
   a single VM's miss rate was measured as high as 5.8% (web_mix) to 7.9%
   (drifting) at a 2% budget.

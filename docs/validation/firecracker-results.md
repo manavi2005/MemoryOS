@@ -357,11 +357,9 @@ the data cannot show that. Run D swaps the roles to cancel exactly this.
   set all four balloon targets to 0 and Firecracker accepted each call. The recorder
   had already stopped, so the guests giving the memory back was not recorded.
 - *The squeeze was too tight at times.* Two managed guests fell to 3 and 15 MiB
-  available and took 42 and 13 extra major page faults, with no OOM kill. vm-0006's
-  free memory fell from 61 to 3 MiB over four minutes while its balloon target stayed
-  at 525 MiB; the controller gave memory back only when 3 to 4 MiB was left. The
-  guest kernel's own deflate-on-OOM was the last safety valve, so the zero kills do
-  not rest on the controller alone. The cap stops squeezing for no gain; it does not
+  available and took 42 and 13 extra major page faults, with no OOM kill. vm-0006's available memory (MemAvailable) fell from 61 to 3 MiB over four minutes while its balloon target stayed
+  at 525 MiB; the controller gave memory back only when 3 to 4 MiB was left. Deflate-on-OOM was configured as a last safety valve and never fired; the controller
+  gave memory back only seconds before the bottom. The cap stops squeezing for no gain; it does not
   make the controller quick enough to give memory back when an idle guest grows.
 - *The balloons slowed the managed guests.* Each managed guest stalled for 3 to 6
   minutes (its once-every-10-seconds memory log went silent for 169 to 344 s) within
@@ -442,3 +440,83 @@ D's first sample was at 09:42:16 UTC. Its managed agent goes live at the same of
 from the first sample as Run C's did (28 minutes 38 seconds), at 10:10:54 UTC, so
 both runs switch at the same stage of the workload schedule; Phase 2 ends at 11:10:54
 UTC.
+
+### Run D results
+
+Recorded on 1 December 2026: first sample 09:42:16 UTC, go-live 10:10:54 UTC (after
+"Balanced default" passed certification on `fc-d-managed`'s own 169 Phase 1 ticks,
+every gate passing), end of Phase 2 11:10:54 UTC. 889 samples of all 8 microVMs, none
+dropped. Analysis in [firecracker/run-d/](firecracker/run-d/).
+
+**Verdict on its own: INVALID**, for the same reason as Run C, mirrored. In Phase 1,
+with both groups static, the MemoryOS group (now on slots 1 to 4) was the heavier one:
+1,715 against 1,336 MiB, a ratio of 1.284. The slots, not the group labels, set the
+guests' speed, which is what the crossover below relies on.
+
+![Run D: host memory, guest memory in use and balloons, both groups](firecracker/run-d/paired-run.png)
+
+### Runs C and D combined
+
+**Verdict under the rule written before Run D: SUCCESS.** The MemoryOS groups' mean
+host memory over Phase 2 was 0.7501 of the static groups' in Run C and 0.7517 in Run
+D; combined, R = sqrt(0.7501 x 0.7517) = 0.751, **24.9% less host memory**, with no
+guest OOM kill and no killed workload step in either managed group, and the Linux VM
+never below 7,810 MiB (about 7.6 GiB) available. All three validity checks passed. Output:
+[firecracker/crossover/summary.md](firecracker/crossover/summary.md).
+
+That is the result the rule gives, and it stands. Four independent checks then tried
+to break it, recomputing everything from the raw files. Every number above
+reproduced exactly. What they found must be read with it:
+
+1. **Less memory, but also much less work.** The managed guests finished about 29%
+   as many workload steps as their static twins (100 against 351 in Run D, 102 against
+   350 in Run C) and filled 12 to 18% as much memory. They were stalled for minutes at
+   a time: their once-every-10-seconds memory log went silent for 139 VM-minutes in
+   total, against 1.5 for the static guests, and nearly every long silence started
+   within about two minutes of that VM's balloon moving. In Run D the managed guests
+   sat on the faster slots and were ahead of schedule at go-live, and still ended far
+   behind, so the slowdown follows the balloon, not the slot. The likely mechanism:
+   memory the balloon hands back to the host must be faulted in again when the guest
+   needs it, and a first touch costs about 0.2 to 0.8 MiB per second in these nested
+   guests. Per workload step finished, the managed guests used about 2.6 times as much
+   host memory.
+2. **At equal work, the saving is an estimated 7 to 19%.** Two post hoc adjustments
+   (dividing by the Phase 1 placebo, and comparing each managed group with the static
+   model applied to its own demand) both give about 19%, which is an upper bound
+   because it is measured on slowed guests. Extrapolating the per-pair relation
+   between work lost and memory saved to equal work gives 7 to 12%. Neither was part
+   of the rule.
+3. **The crossover leaks.** The same formula applied to Phase 1, when no balloon
+   existed, gives a 7.4% "saving", because the slot effect was not the same size in
+   the two boots (0.668 against 1 / 1.284 = 0.779). Validity check (b) only checked
+   that the two Phase 1 ratios fell on opposite sides of 1, not that they matched.
+4. **Zero kills, but near misses.** No guest process was OOM-killed, no workload step
+   failed and deflate-on-OOM never fired (checked four ways). But two managed batch
+   guests reached 3 and 0 MiB available, the managed guests spent 95 VM-minutes below
+   128 MiB and 24 below 50 MiB, while their static twins never went below 149 MiB. In
+   both bottoms the controller gave memory back only seconds before the guest ran
+   out, after more than three and a half minutes below 50 MiB with the balloon
+   unchanged. Two squeezes were still under way when the window closed. The host
+   never needed this: the Linux VM had at least 7,810 MiB (about 7.6 GiB) free throughout.
+
+**A controller bug, found by the safety check.** The Console marks a VM as squeezed,
+and backs off for 6 ticks, when demand > limit + 1 MiB. On a real Firecracker host the
+agent reports demand = MemTotal - MemAvailable - balloon and limit = allocation -
+balloon, and a guest's MemTotal is about 41 MiB below its allocation, so demand -
+limit is at most about -41 MiB and the guard can never fire. The back-off that the
+twin relies on never triggered on real hardware. Fix (not done yet): judge a squeeze
+from the guest's MemAvailable, which the agent already reads, and do not squeeze
+guests when the host has memory to spare.
+
+**What this means.** Under the rule written before the runs, MemoryOS lowered real
+Firecracker host memory by about 25%, the first pre-registered success in this lab.
+But on this nested-virtualization host, much of that came with slowing the managed
+guests to about 30% of the static guests' work and squeezing two of them to the edge;
+at equal work the saving is an estimated 7 to 19%. Two things are clearly real: the
+controller returned touched memory that a static host keeps paying for (static host
+memory stays at its high-water mark), and it no longer squeezes guests when there is
+nothing backed to take. Before this is a product claim, the controller needs a
+working squeeze guard, it should leave guests alone when the host is not short of
+memory, the rule needs throughput (steps finished, memory filled) as a co-primary
+measure, and the test should run on a host without nested virtualization, where
+faulting memory back in is far cheaper.

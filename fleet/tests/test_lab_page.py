@@ -1,10 +1,12 @@
 """The Real hardware page: live paired hosts, Runs A and B from the recorder CSVs, and each run's stored result."""
 
 import json
+import math
 import os
 import shutil
 import tempfile
 from datetime import timedelta
+from html import unescape
 from pathlib import Path
 from unittest import mock
 
@@ -587,6 +589,217 @@ class StoredResultTests(StoredResultsBase):
         self.assertAlmostEqual(result["phase1_ratio"], 0.668, places=3)
         self.assertIn("the groups were not matched", result["reasons"][0])
         self.assertIn("33.2% below the static group's", result["meaning"])
+
+    def test_invalid_with_the_managed_group_heavier_says_so(self):
+        # Run D mirrors Run C: the MemoryOS group was the heavier one in Phase 1, before MemoryOS did anything.
+        lab_pair(self.ws, "d", start=timezone.now() - timedelta(hours=1))
+        results = json.loads(json.dumps(INVALID_RUN))
+        results["verdict"].update(
+            phase1_ratio=1.2843, reduction=0.2483,
+            reasons=["In Phase 1 meanM/meanS was 1.2843, 0.2843 away from 1 (the limit is 0.05): the groups were not matched."],
+        )
+        self.write_results("d", results)
+        response = self.client.get(reverse(PAGE))
+        result = response.context["result"]
+        self.assertEqual(result["label"], "Run D")
+        self.assertEqual(
+            result["meaning"],
+            "INVALID here means the two groups were not matched before MemoryOS did anything (in Phase 1, with every "
+            "balloon empty, the MemoryOS group was the heavier one: its host memory was 28.4% above the static "
+            "group's), so this run cannot say whether MemoryOS saved memory. Starting heavier does not mean the "
+            "Phase 2 reduction below understates a saving, because the gap between unmatched groups can change on "
+            "its own; that reduction does not count as a saving either way.",
+        )
+        self.assertNotIn("below the static group's", result["meaning"])
+        self.assertContains(response, "the MemoryOS group was the heavier one")
+        self.assertContains(response, "+28.4%")
+        self.assertContains(response, "firecracker-results.md#run-d-results")
+        # Either run of the crossover points to the combined section.
+        self.assertContains(response, 'data-run-crossover-link')
+        self.assertContains(response, '<a href="#runs-c-and-d-combined">Runs C and D combined</a>')
+
+    def test_the_committed_run_d_result(self):
+        with mock.patch.object(lab, "RUNS_DIR", lab.DATA_DIR):
+            result = lab.run_results_context("d")
+        self.assertTrue(result["present"])
+        self.assertEqual(result["verdict"], "INVALID")
+        self.assertAlmostEqual(result["phase1_ratio"], 1.284, places=3)
+        self.assertIn("the MemoryOS group was the heavier one: its host memory was 28.4% above", result["meaning"])
+        self.assertTrue(result["in_crossover"])
+
+
+# ---------------------------------------------------------------------------
+# Runs C and D combined
+# ---------------------------------------------------------------------------
+
+COMBINED_SECTION = 'id="runs-c-and-d-combined"'
+WORK_CAVEAT = "Less work, not the same work."
+
+
+def combined_section(response):
+    """The combined section's HTML, unescaped, from its id to the end of the section."""
+    html = response.content.decode("utf-8")
+    start = html.index(COMBINED_SECTION)
+    return unescape(html[start:html.index("</section>", start)])
+
+
+class CommittedCrossoverTests(LabTestBase):
+    """The committed crossover/results.json and independent-checks.json, as the page shows them."""
+
+    def test_verdict_and_reduction_sit_in_one_card_with_the_caveats(self):
+        response = self.client.get(reverse(PAGE))
+        crossover = response.context["crossover"]
+        self.assertTrue(crossover["available"], crossover["reason"])
+        self.assertEqual(crossover["verdict"], "SUCCESS")
+        section = combined_section(response)
+        self.assertIn("<h2>Runs C and D combined</h2>", section)
+        card = section[section.index("data-crossover-card"):]
+        for text in (
+            "Verdict under the rule written before Run D", "SUCCESS", "24.9%", "R = sqrt(0.7501 x 0.7517) = 0.751",
+            # Less work, not the same work
+            WORK_CAVEAT, "about 29%", "of the static guests' workload steps",
+            "100 against 351 in Run D, 102 against 350 in Run C", "filled 12 to 18% as much memory",
+            "139 VM-minutes of silence against 1.5 for the static guests",
+            "0.2 to 0.8 MiB per second in these nested guests",
+            # Equal work and the placebo
+            "At equal work the saving is an estimated 7 to 19%.", "a per-pair extrapolation to equal work gives 7 to 12%",
+            "The crossover leaks.", "gives a 7.4% apparent saving",
+            # Safety near misses
+            "two managed guests reached 3 and 0 MiB available", "95 VM-minutes below 128 MiB available and 24 below 50 MiB",
+            "their static twins never went below 149 MiB", "The Linux VM never had less than 7,810 MiB available",
+            # The bug and its fix
+            "squeeze guard (demand > limit + 1) cannot fire on real Firecracker hosts", "Fix (not done yet): Judge a squeeze",
+            # Each run alone, the honest summary and the links
+            "Run D's Phase 1 ratio mirrors Run C's", "1.284", "0.668",
+            "slowing the managed guests to about 30% of the static guests' work",
+            "firecracker-results.md#runs-c-and-d-combined", "docs/validation/firecracker/crossover/independent-checks.json",
+            "The agent's exit deflate ran on real Firecracker.",
+        ):
+            self.assertIn(text, card)
+        # SUCCESS and 24.9% appear nowhere on the page outside this card.
+        html = unescape(response.content.decode("utf-8"))
+        for text in ("SUCCESS", "24.9%"):
+            self.assertEqual(html.count(text), card.count(text), text)
+        self.assertNotIn("pre-registered", html)
+        self.assertNotIn(chr(0x2014), html)
+
+    def test_checks_file_agrees_with_the_stored_results(self):
+        results = json.loads((lab.CROSSOVER_DIR / "results.json").read_text())
+        checks = json.loads((lab.CROSSOVER_DIR / "independent-checks.json").read_text())
+        ratios, runs = results["ratios"], results["runs"]
+        self.assertEqual(checks["source"], "docs/validation/firecracker-results.md#runs-c-and-d-combined")
+        self.assertEqual(checks["combined"]["verdict"], results["verdict"]["verdict"])
+        self.assertEqual(checks["combined"]["reduction_pct"], round(results["verdict"]["combined_reduction"] * 100, 1))
+        self.assertEqual(checks["combined"]["combined_ratio"], round(results["verdict"]["combined_ratio"], 3))
+        # The placebo is the same formula on the Phase 1 ratios.
+        self.assertEqual(checks["placebo_phase1_reduction_pct"],
+                         round((1 - math.sqrt(ratios["p_C"] * ratios["p_D"])) * 100, 1))
+        self.assertEqual(checks["run_d_alone"]["phase1_ratio"], round(ratios["p_D"], 3))
+        self.assertEqual(checks["run_d_alone"]["run_c_phase1_ratio"], round(ratios["p_C"], 3))
+        lows = runs["C"]["lowest_guest_available_mib_phase2"], runs["D"]["lowest_guest_available_mib_phase2"]
+        self.assertEqual(checks["min_guest_available_mib"], [low["managed"]["mib"] for low in lows])
+        self.assertEqual(checks["static_min_available_mib"], min(low["static"]["mib"] for low in lows))
+        # Workload steps match each run's own analysis.
+        steps = {}
+        for letter in "cd":
+            run = json.loads((lab.DATA_DIR / f"run-{letter}" / "results.json").read_text())
+            steps[letter] = {group: run["groups"][key]["phase2"]["lateness"]["steps"]
+                             for key, group in (("M", "managed"), ("S", "static"))}
+            self.assertEqual(checks["work_steps"][f"run_{letter}"], steps[letter])
+        pooled = sum(s["managed"] for s in steps.values()) / sum(s["static"] for s in steps.values())
+        self.assertAlmostEqual(checks["work_steps_ratio"], pooled, delta=0.005)
+        self.assertEqual(round(checks["work_steps_ratio"] * 100), 29)
+        self.assertNotIn(chr(0x2014), json.dumps(checks, ensure_ascii=False))
+
+
+class CrossoverFileTests(LabTestBase):
+    """A temporary copy of the committed crossover files, which each test changes or removes."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for name in ("results.json", "independent-checks.json"):
+            shutil.copy(lab.CROSSOVER_DIR / name, self.tmp / name)
+        self.checks = json.loads((self.tmp / "independent-checks.json").read_text())
+        patcher = mock.patch.object(lab, "CROSSOVER_DIR", self.tmp)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write(self, name, text):
+        path = self.tmp / name
+        path.write_text(text)
+        stat = path.stat()  # a new mtime, so the cached copy is not reused
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+    def assert_not_available(self, response, why):
+        html = unescape(response.content.decode("utf-8"))
+        section = combined_section(response)
+        self.assertFalse(response.context["crossover"]["available"])
+        self.assertIn("The combined analysis of Runs C and D is not available on this server.", section)
+        self.assertIn(why, section)
+        self.assertIn("firecracker-results.md#runs-c-and-d-combined", section)
+        self.assertNotIn("SUCCESS", html)
+        self.assertNotIn("24.9%", html)
+        self.assertNotIn("data-crossover-card", html)
+
+    def test_the_copy_renders_the_card(self):
+        section = combined_section(self.client.get(reverse(PAGE)))
+        self.assertIn("SUCCESS", section)
+        self.assertIn(WORK_CAVEAT, section)
+
+    def test_missing_checks_file_hides_the_verdict(self):
+        (self.tmp / "independent-checks.json").unlink()
+        self.assert_not_available(
+            self.client.get(reverse(PAGE)),
+            "docs/validation/firecracker/crossover/independent-checks.json is not on this server",
+        )
+
+    def test_missing_results_file_says_not_available(self):
+        (self.tmp / "results.json").unlink()
+        self.assert_not_available(
+            self.client.get(reverse(PAGE)), "docs/validation/firecracker/crossover/results.json is not on this server"
+        )
+
+    def test_unreadable_files_say_not_available(self):
+        self.write("independent-checks.json", "{not json")
+        self.assert_not_available(self.client.get(reverse(PAGE)), "independent-checks.json could not be read as JSON")
+        self.write("independent-checks.json", json.dumps(self.checks))
+        self.write("results.json", json.dumps({"verdict": {"verdict": "SUCCESS"}}))
+        self.assert_not_available(
+            self.client.get(reverse(PAGE)), "results.json does not hold the combined verdict and ratios"
+        )
+
+    def test_success_is_never_shown_without_every_caveat(self):
+        # Take away any one caveat field and the verdict is not shown at all.
+        for field in lab.CHECK_FIELDS:
+            with self.subTest(field=field):
+                checks = {key: value for key, value in self.checks.items() if key != field}
+                self.write("independent-checks.json", json.dumps(checks))
+                self.assert_not_available(self.client.get(reverse(PAGE)), f"lacks {field}")
+        # A caveat field of the wrong kind counts as missing.
+        self.write("independent-checks.json", json.dumps(dict(self.checks, work_steps_ratio="about 29%")))
+        self.assert_not_available(self.client.get(reverse(PAGE)), "lacks work_steps_ratio")
+        # Whenever SUCCESS is shown, the work caveat is in the same card.
+        self.write("independent-checks.json", json.dumps(self.checks))
+        section = combined_section(self.client.get(reverse(PAGE)))
+        card = section[section.index("data-crossover-card"):]
+        self.assertIn("SUCCESS", card)
+        self.assertIn(WORK_CAVEAT, card)
+        self.assertIn("about 29%", card)
+
+    def test_kills_and_the_bug_follow_the_files(self):
+        results = json.loads((self.tmp / "results.json").read_text())
+        results["runs"]["D"]["phase2_kills"]["managed"] = {"oom_kills": 1, "killed_steps": 2}
+        self.write("results.json", json.dumps(results))
+        checks = dict(self.checks, squeeze_guard_bug=False)
+        self.write("independent-checks.json", json.dumps(checks))
+        response = self.client.get(reverse(PAGE))
+        section = combined_section(response)
+        self.assertIn("The MemoryOS groups had 1 guest OOM kill and 2 killed steps in Phase 2", section)
+        self.assertNotIn("No guest OOM kill", section)
+        self.assertNotIn("data-crossover-bug", section)
+        self.assertIn(WORK_CAVEAT, section)
 
 
 class CertifiedGoLiveTests(LabTestBase):
