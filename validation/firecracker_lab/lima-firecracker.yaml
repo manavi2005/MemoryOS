@@ -10,8 +10,8 @@
 # is when Apple's Virtualization framework gained nested virtualization; Apple's own
 # documentation was not checked. Checked on this Mac: Apple
 # M4 Pro, macOS 27.0.1, Lima 2.2.1, and `limactl validate` accepts this file. Used for
-# the 1 December 2026 runs: /dev/kvm existed in the VM and Firecracker 1.18.0 booted
-# microVMs there (docs/validation/firecracker-results.md).
+# Runs A and B on 1 December 2026, with 4 vCPUs and 8 GiB: /dev/kvm existed in the VM
+# and Firecracker 1.18.0 booted microVMs there (docs/validation/firecracker-results.md).
 #
 # From the repository root on the Mac:
 #   limactl create --name=fc-lab --tty=false validation/firecracker_lab/lima-firecracker.yaml
@@ -28,6 +28,8 @@ arch: "aarch64"
 
 # 4 vCPUs and 8 GiB leave 10 cores and 16 GiB of this Mac's 14 cores and 24 GiB for
 # macOS and the MemoryOS Console. The microVMs live inside these 8 GiB.
+# Run C (8 microVMs) used 8 vCPUs and 14 GiB, which leave 6 cores and 10 GiB:
+#   limactl edit fc-lab --cpus 8 --memory 14
 cpus: 4
 memory: "8GiB"
 # Sparse: the file on the Mac grows only as the VM writes. The lab needs a few GB.

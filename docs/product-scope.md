@@ -82,8 +82,8 @@ overcommit and reclaim together with replay-based certification of policy change
   Development hardware is a Mac, so most results come from the simulator, and
   every page says so. A cgroup lab then ran real programs on a real Linux kernel
   (on five recorded traces the calibrated bounds stayed within the 2%, 5% and 10%
-  budgets). On 1 December 2026 the host agent ran live against four real
-  Firecracker microVMs (nested virtualization in a Lima Linux VM): it worked end
+  budgets). In Runs A and B on 1 December 2026 the host agent ran live against four
+  real Firecracker microVMs (nested virtualization in a Lima Linux VM): it worked end
   to end with zero guest OOM kills, but mean host memory was 2.9% higher than
   static, so it saved nothing on average. See
   [validation/firecracker-results.md](validation/firecracker-results.md).
@@ -91,10 +91,15 @@ overcommit and reclaim together with replay-based certification of policy change
   touched pages, so ballooning memory a guest never touched saves nothing. The
   defensible value is deciding how far a host can be overcommitted, from a
   forecast of each VM's touched-memory high point at a stated risk checked by
-  Policy CI, and returning memory a long-lived guest touched and no longer uses.
-  The controller changes that follow (never inflate over memory the host has not
-  backed, hysteresis, a history reset when a guest reboots) are planned in
-  [roadmap.md](roadmap.md).
+  Policy CI (today's forecaster predicts the peak 20 seconds ahead, not the
+  touched-memory high point), and returning memory a long-lived guest touched and
+  no longer uses. The controller changes that follow are implemented: never lower
+  a limit, in one decision, by more than the memory the host has backed and the
+  guest is not using (from each VM's Firecracker RSS), with hysteresis that is
+  slow to take memory and quick to give it back, and a history reset when a guest
+  reboots. They are first tested in Run C, 4 static and 4 managed microVMs side
+  by side; its result is pending ([roadmap.md](roadmap.md),
+  [validation/firecracker-results.md](validation/firecracker-results.md#run-c-the-fair-rerun)).
 - **The AI design became a hybrid.** A local forecaster runs on the 10-second hot
   path (a language model would be far too slow and costly there). Claude handles
   the two language tasks, policy compilation and explanations, behind validation,

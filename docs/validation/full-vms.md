@@ -1,8 +1,9 @@
 # Full virtual machines and containers: what carries over
 
 > **Status: design notes.** MemoryOS has an adapter for Firecracker microVMs
-> (`agent/memoryos_agent.py`, run once against real Firecracker 1.18 on 1 December
-> 2026; results in [firecracker-results.md](firecracker-results.md), setup in
+> (`agent/memoryos_agent.py`, run against real Firecracker 1.18 in Runs A and B on
+> 1 December 2026, with Run C in progress and its result pending; results in
+> [firecracker-results.md](firecracker-results.md), setup in
 > [firecracker-lab.md](firecracker-lab.md)) and a real-kernel adapter for cgroup v2
 > containers (`validation/cgroup_lab/`, measured). There is **no adapter yet** for QEMU,
 > libvirt, Cloud Hypervisor, Hyper-V, VMware or Proxmox, and nothing on this page has
@@ -15,7 +16,7 @@ Short answer to "does it scale to actual VMs?": the controller does, with an ada
 per hypervisor. The engine only decides a target memory limit per VM; applying that
 limit is a small, platform-specific piece of code. Whether lowering a limit saves host
 memory depends on how the hypervisor backs guest memory (point 1 below); the first
-real Firecracker run turned on exactly this. Beyond that, what changes for full VMs is
+real Firecracker pair (Runs A and B) turned on exactly this. Beyond that, what changes for full VMs is
 mostly on the actuation side (bigger memory, slower balloons, guests you do not
 control), and two parts of the model need work before you trust it there (VM sizes
 beyond its training range, and daily patterns it cannot see). Compute is not the
@@ -52,10 +53,10 @@ Console client stay as they are.
 The same `deflate_on_oom` question applies to every virtio-balloon platform: a Linux
 guest removes balloon pages from MemTotal only when the device does not have
 deflate-on-OOM, so an adapter must know which mode the device is in before it computes
-demand. The 1 December 2026 Firecracker run confirmed it for Linux 6.18 guests with
-`deflate_on_oom`: MemTotal did not change while balloons held up to 767 MiB (it stayed
-at 983, 983, 732 and 983 MiB while the four balloons reached 735, 739, 512 and
-767 MiB; [firecracker/memoryos.csv](firecracker/memoryos.csv)). Guests without
+demand. Runs A and B of the Firecracker lab (1 December 2026) confirmed it for Linux
+6.18 guests with `deflate_on_oom`: in Run B, MemTotal did not change while balloons
+held up to 767 MiB (it stayed at 983, 983, 732 and 983 MiB while the four balloons
+reached 735, 739, 512 and 767 MiB; [firecracker/memoryos.csv](firecracker/memoryos.csv)). Guests without
 deflate-on-OOM were not run.
 
 ## What changes for full VMs
@@ -64,8 +65,8 @@ deflate-on-OOM were not run.
    Firecracker, and QEMU without preallocation, back a guest page with host memory
    only when the guest first touches it, and do not give it back by themselves. On
    such a host, memory a guest never touched already costs nothing, so a balloon over
-   it saves nothing. In the real Firecracker run the balloons held 1,322 MiB on
-   average while mean host memory was 2.9% higher than static
+   it saves nothing. In Run B on real Firecracker the balloons held 1,322 MiB on
+   average while mean host memory was 2.9% higher than in the static Run A
    ([firecracker-results.md](firecracker-results.md)). On a lazily-backed host, only
    memory the guest touched and no longer needs is worth reclaiming, and free page
    reporting competes for that job. On a host that preallocates guest memory, every
@@ -73,8 +74,10 @@ deflate-on-OOM were not run.
    counted as reclaimed) is closer to right, as long as the balloon can actually free
    those pages (see point 5 on huge pages). An adapter should know which case it is
    in, and on a lazily-backed host it should never grow a balloon beyond memory the
-   host has backed and the guest is not using (planned for the Firecracker adapter,
-   not done yet).
+   host has backed and the guest is not using. For Firecracker this is implemented:
+   the agent reports each VM's Firecracker RSS, and the controller never lowers a
+   limit, in one decision, by more than the memory the host has backed and the guest
+   is not using. Run C is its first real test (result pending).
 2. **Bigger memory, slower balloons.** Full VMs have 4 GiB to hundreds of GiB. The
    per-tick caps in MemoryOS are absolute numbers tuned for microVMs: the Console takes
    at most 512 MiB from a VM per 10-second interval (`HostConfig.inflate_rate_mib`, which

@@ -10,8 +10,8 @@ how strong its evidence is, so nobody mistakes a simulation for a measurement.
 | **Proven** | Holds by mathematics or by construction, on any data | Adaptive conformal calibration keeps the long-run miss rate near the target for any sequence of forecasts (Gibbs and Candes, 2021). The database rejects out-of-range policies (26 of 26 constraint checks). The compiler never saves without human confirmation. |
 | **Simulated** | Measured in the digital twin, whose workloads and latency model are assumptions | Memory reclaimed, density, p99 inflation, emergency deflates in `docs/evaluation/`. The twin's "reclaimed" is allocation minus limits, the memory the balloons hold. On real Firecracker part of that was never host memory to begin with, so it is an upper bound on host memory saved (see [below](#real-firecracker-microvms-first-result)). |
 | **Measured on a real kernel** | Real Linux memory management, real programs, real counters | The cgroup lab below. |
-| **Measured on a real hypervisor** | Real Firecracker microVMs, real balloons, the real agent and Console, host memory read from each Firecracker process | One pair of 15-minute runs on 4 microVMs: the agent, Console and Policy CI worked end to end; where a balloon landed on touched memory the host got it back (3,056 MiB over 54 drops); balloons held 1.3 GiB on average, but mean host memory was 2.9% higher than static; 0 OOM kills; guests squeezed to 15 to 51 MiB available. [Details below](#real-firecracker-microvms-first-result). |
-| **Not tested yet** | Needs hardware, time or setup this project has not run | Steady-state runs (an hour or more), a repeat of the comparison (in the opposite order, or static and managed microVMs side by side), multi-host fleets, real tenant traffic, a comparison with free page reporting; an overcommitted real host (more allocated than RAM, lab step F4), which is what the overcommit-sizing claim rests on; the planned controller changes (cap at Firecracker RSS, hysteresis, history reset); the agent's deflate-on-exit against real Firecracker. |
+| **Measured on a real hypervisor** | Real Firecracker microVMs, real balloons, the real agent and Console, host memory read from each Firecracker process | Runs A and B, one pair of 15-minute runs on 4 microVMs: the agent, Console and Policy CI worked end to end; where a balloon landed on touched memory the host got it back (3,056 MiB over 54 drops); balloons held 1.3 GiB on average, but mean host memory was 2.9% higher than static; 0 OOM kills; guests squeezed to 15 to 51 MiB available. [Details below](#real-firecracker-microvms-first-result). Run C, 8 microVMs side by side (4 static, 4 managed) for 60 minutes live, started on 1 December 2026; result pending ([protocol](firecracker-results.md#run-c-the-fair-rerun)). |
+| **Not tested yet** | Needs hardware, time or setup this project has not run | Steady-state runs (an hour or more), a repeat of the comparison with static and managed microVMs side by side, and the controller changes on real Firecracker (never lower a limit, in one decision, by more than the memory the host has backed and the guest is not using, from each VM's Firecracker RSS, with hysteresis that is slow to take memory and quick to give it back, and a history reset when a guest reboots; implemented): Run C, in progress, is the first test of all three, result pending. Also multi-host fleets, real tenant traffic, a comparison with free page reporting; an overcommitted real host (more allocated than RAM, lab step F4), which is what the overcommit-sizing claim rests on; the agent's deflate-on-exit against real Firecracker. |
 
 ## Why the simulation alone is not enough
 
@@ -89,9 +89,9 @@ held every VM at its allocation. Policy CI then refused two policies on this hos
 recorded data (one over the latency budget, one over its miss-rate limit) and passed a
 third. Once that policy was active, the agent received and applied reclaim targets of
 2.5 to 3.8 GiB, handed memory back when host pressure spiked, and every decision was
-logged with its reason. On 1 December 2026 the same agent ran against real Firecracker
-microVMs, reading real balloon statistics and resizing real balloons on the Console's
-instructions ([below](#real-firecracker-microvms-first-result)).
+logged with its reason. In Runs A and B on 1 December 2026 the same agent ran against
+real Firecracker microVMs, reading real balloon statistics and resizing real balloons
+on the Console's instructions ([below](#real-firecracker-microvms-first-result)).
 
 Full tables and charts: [cgroup-lab/README.md](cgroup-lab/README.md). Code:
 `validation/cgroup_lab/` (rerun with `python validation/cgroup_lab/run_lab.py`
@@ -149,7 +149,8 @@ order was fixed (B second), controller history leaked across runs (same VM names
 the same Console host), and static RSS was still rising at 15 minutes. A model-based
 estimate puts static RSS under Run B's timing at about 2,205 MiB; Run B's mean was
 about 22% below that estimate. That is an estimate, not a measurement, and it is the
-reason the test must be repeated with a better design.
+reason the test must be repeated with a better design. That repeat is Run C, 4 static
+and 4 managed microVMs side by side, in progress; its result is pending.
 
 **What it changes for the product.**
 
@@ -158,7 +159,8 @@ reason the test must be repeated with a better design.
   nothing.
 - MemoryOS's defensible value is (1) deciding how far a host can be overcommitted, by
   forecasting each VM's touched-memory high point at a stated risk, checked by Policy
-  CI before a policy goes live; and (2) returning memory that a long-lived guest
+  CI before a policy goes live (today's forecaster predicts the peak 20 seconds ahead,
+  not the touched-memory high point); and (2) returning memory that a long-lived guest
   touched and no longer uses, which a static host keeps paying for. (2) still has to
   be compared with, and probably combined with, free page reporting, which the lab
   never enabled.
@@ -169,12 +171,16 @@ reason the test must be repeated with a better design.
   mark of resident memory, or 29 when charged only its working-set high-water mark. So
   the twin's fair gain is about 2.0x to 2.3x, not 2.5x. On `web_mix`: 22 without
   overcommit, 28 to 40 lazily backed, MemoryOS 49. MemoryOS's 57 also assumes a balloon
-  limit becomes host memory, which the real test did not show. A lazy-static baseline
-  in the twin is planned, not done.
-- Planned controller changes, not done yet: never grow a balloon beyond memory the
-  host has backed and the guest is not using (the agent is to report each VM's
-  Firecracker RSS for this), add hysteresis that is slow to take memory and quick to
-  give it back, and reset a VM's history when its guest reboots.
+  limit becomes host memory, which the real test did not show. The twin can now model
+  lazy backing (`HostConfig.lazy_backing`, which reports mean and peak backed memory;
+  see [engine/README.md](../../engine/README.md)), but the lazy-static baseline in the
+  published evaluation is still to do.
+- Controller changes, implemented: never lower a limit, in one decision, by more than
+  the memory the host has backed and the guest is not using (from each VM's
+  Firecracker RSS, which the agent now reports), with hysteresis that is slow to take
+  memory and quick to give it back; and reset a VM's history when its guest reboots.
+  They are first tested in Run C, 8 microVMs side by side; result pending
+  ([Run C](firecracker-results.md#run-c-the-fair-rerun)).
 
 Full write-up, with the protocol written before the runs and every number:
 [firecracker-results.md](firecracker-results.md). Raw data:

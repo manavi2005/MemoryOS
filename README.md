@@ -40,7 +40,7 @@ From `python manage.py evaluate_ai` on held-out seeds the forecaster never saw
 |---|---|
 | The risk budget is what you get | Asking for 1%, 2%, 5% gave 1.00%, 2.00%, 5.02% realised miss rates on web fleets, 0.95%, 1.91%, 4.95% on drifting ones |
 | Safe under the latency SLO | MemoryOS met the 5% p99 budget in 15 of 15 closed-loop runs with 0 OOM kills and a 0.25% squeeze rate; reactive balloon and PSI feedback each met it in 12 of 15 |
-| More VMs per host where it matters | 64 GiB host of AI agent sandboxes: 57 VMs under the SLO if balloon limits become host memory, against 23 with static allocation and no overcommit, 25 to 29 with static allocation on a lazily-backed host such as Firecracker (a one-off check in the same twin, not yet part of the published evaluation, so a fair gain of about 2.0x to 2.3x), 30 with free page reporting, and 2 with the reactive balloon. Simulated only: not yet reproduced on real hardware, and the first real Firecracker test saved no host memory on average (below) |
+| More VMs per host where it matters | 64 GiB host of AI agent sandboxes: 57 VMs under the SLO if balloon limits become host memory, against 23 with static allocation and no overcommit, 25 to 29 with static allocation on a lazily-backed host such as Firecracker (a one-off check in the same twin, quoted in the evaluation's density caveat but not yet computed by `evaluate_ai`, so a fair gain of about 2.0x to 2.3x), 30 with free page reporting, and 2 with the reactive balloon. Simulated only: not yet reproduced on real hardware, and the first real Firecracker test saved no host memory on average (below) |
 | Policy CI catches bad policies | The default policy passes certification; an aggressive one (10% risk, no headroom) fails on latency |
 | Language features fail safe | Prompt injection reported and never applied, out-of-range values refused, 60 of 60 invented numbers caught |
 
@@ -51,7 +51,7 @@ does not catch a real number attached to the wrong strategy.
 
 ## Results on real systems
 
-**Real Firecracker microVMs (1 December 2026).** The agent ran live against four
+**Real Firecracker microVMs, Runs A and B (1 December 2026).** The agent ran live against four
 Firecracker 1.18 microVMs (nested virtualization in a Lima Linux VM on an Apple M4
 Pro Mac), 15 minutes static and then 15 minutes under a policy certified by Policy
 CI, with zero guest OOM kills and zero killed workload steps, though guests were
@@ -131,4 +131,9 @@ See [docs/roadmap.md](docs/roadmap.md). Most results come from the digital twin.
 The host agent has also run live against real Firecracker microVMs: it worked end
 to end with no OOM kills but saved no host memory on average
 ([docs/validation/firecracker-results.md](docs/validation/firecracker-results.md)).
-The controller changes and the rerun that result calls for are on the roadmap.
+The controller changes that result called for are implemented: MemoryOS never
+lowers a limit, in one decision, by more than the memory the host has backed and
+the guest is not using (from each VM's Firecracker RSS), with hysteresis that is
+slow to take memory and quick to give it back, and it resets a VM's history when
+its guest reboots. Their first real test, Run C (4 static and 4 managed microVMs
+side by side), started on 1 December 2026; its result is pending.
