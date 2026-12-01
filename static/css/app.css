@@ -350,3 +350,7 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
 .timeline li { display: grid; grid-template-columns: 70px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .timeline li:last-child { border-bottom: 0; }
 .timeline .when { color: var(--faint); font-family: var(--mono); font-size: 12px; }
+
+/* ---------- Real hardware page ---------- */
+.lab-figure { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; }
+details.card > summary { cursor: pointer; font-weight: 600; color: var(--muted); }

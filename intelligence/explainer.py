@@ -54,7 +54,7 @@ KINDS = ("benchmark", "certification", "decision")
 MAX_EXPLANATION_CHARS = 1500
 EM_DASH = chr(0x2014)  # replaced with a comma in model text (house style)
 
-_SYSTEM_PROMPT = """You explain MemoryOS results to an infrastructure operator. MemoryOS reclaims idle memory from Firecracker microVMs on Linux/KVM hosts under a risk budget, using a calibrated forecast of each VM's working set.
+_SYSTEM_PROMPT = """You explain MemoryOS results to an infrastructure operator. MemoryOS resizes balloons on Firecracker microVMs under a risk budget and, in the digital twin, estimates how far a host can be overcommitted; in the digital twin, memory held by balloons counts as freed host memory, which on real Firecracker is true only for memory the guest had touched. It uses a calibrated forecast of each VM's working set.
 
 Write 3 to 5 plain sentences. Rules:
 - Use ONLY numbers that appear in the FACTS JSON. You may round them to fewer decimal places, convert MiB to GiB, and count the items in a list. Do not compute any other number: no differences, ratios, sums, or averages.
@@ -69,9 +69,9 @@ Field meanings:
 - squeeze_rate_pct: percent of VM-intervals where a VM's demand exceeded its memory limit.
 - miss_rate_pct: percent of intervals where demand exceeded the forecast upper bound.
 - oom_kills: processes killed for lack of memory. slo_met: whether the latency SLO held.
-- mean_reclaimed_gib or reclaimed_gib: memory taken back from VMs on average, in GiB.
+- mean_reclaimed_gib or reclaimed_gib: memory held by balloons (allocation minus limits) on average, in GiB.
 - allocated_mib, limit_mib, forecast_upper_mib: a VM's allocation, its current limit, and the calibrated upper bound on its next working set, in MiB. risk_level_pct: the miss-rate target in use for that VM.
-- delta_mib in recent actions: negative means memory was reclaimed, positive means memory was returned.
+- delta_mib in recent actions: negative means a balloon was inflated (the limit went down), positive means a balloon was deflated (the limit went up).
 """
 
 

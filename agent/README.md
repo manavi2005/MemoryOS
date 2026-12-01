@@ -5,6 +5,8 @@ interval (10 seconds by default) it:
 
 1. reads host memory use from `/proc/meminfo` and memory pressure from `/proc/pressure/memory`,
 2. reads each microVM's balloon statistics over the VM's Firecracker API socket,
+   and the resident memory of the Firecracker process behind that socket, which
+   is the host memory the VM really costs,
 3. posts those readings to the MemoryOS Console,
 4. applies the memory limits the Console sends back by resizing each VM's balloon,
    through a local safety clamp that the Console cannot override.
@@ -12,13 +14,20 @@ interval (10 seconds by default) it:
 It is a single file that uses only the Python standard library. Copy it to a
 host with `python3` and it runs. There is nothing to `pip install`.
 
-> **Status: tested in simulate mode only.** The agent has been exercised with
-> unit tests and in `--simulate` mode. It has **not** been run on a live
-> Firecracker host yet. See [What has been tested](#what-has-been-tested-and-what-has-not).
+> **Status: tested with unit tests, in simulate mode, and once live.** On
+> 1 December 2026 the agent ran against four real Firecracker 1.18 microVMs for
+> two 15-minute runs: it read their balloon statistics, posted them to the
+> Console, and resized their balloons, and no guest was OOM-killed. The controller behind
+> it saved no host memory in that run. Results and what they mean:
+> [docs/validation/firecracker-results.md](../docs/validation/firecracker-results.md).
+> The deflate on exit, SIGHUP handling, and the `backed_mib` and `instance_id`
+> fields were added after that run. They are tested against fake Firecracker
+> sockets and a fake `/proc`, not yet against real Firecracker.
+> See [What has been tested](#what-has-been-tested-and-what-has-not).
 
 ## Requirements
 
-- Linux with KVM and Firecracker 1.x.
+- Linux with KVM and Firecracker 1.x (run live with 1.18).
 - Each VM has a **balloon device configured before boot with statistics turned on**.
   Firecracker cannot turn statistics on after boot. For example:
 
@@ -44,6 +53,9 @@ host with `python3` and it runs. There is nothing to `pip install`.
 | | `total_memory`, `free_memory`, `available_memory`, `disk_caches` | **bytes** |
 | | `major_faults` | count since guest boot |
 | `GET /balloon` (once per VM, then cached) | `deflate_on_oom` | true or false |
+| `/proc/<pid>/cmdline` of each process | the `--api-sock` argument, to find each VM's Firecracker process | |
+| `/proc/<pid>/status` of that process | `VmRSS` | kB |
+| `/proc/<pid>/stat` of that process | field 22, `starttime` | clock ticks since host boot |
 
 What it works out from those numbers:
 
@@ -53,13 +65,46 @@ What it works out from those numbers:
 - **Limit** = `allocated_mib - actual_mib`: what the guest may use while the balloon holds the rest.
 - **Major faults** = faults since the previous interval. The guest's counter is
   cumulative, so the agent sends the difference (0 on the first reading and after a guest restart).
+- **Backed** (`backed_mib`) = the Firecracker process's `VmRSS`, in whole MiB
+  (rounded down). Firecracker backs only the guest pages a guest has touched, so
+  this is the host memory the VM costs. It includes about 30 MiB of
+  Firecracker's own memory per VM (27 to 34 MiB in the 1 December run). A balloon
+  over memory the guest never touched does not lower it.
+- **Instance** (`instance_id`) = `"<pid>:<starttime>"` of that process. It changes
+  whenever the VM's Firecracker process is replaced, for example when a VM is
+  stopped and started again under the same name, so the Console can tell a
+  rebooted guest from the old one and start its history afresh.
 - **Balloon pages and `deflate_on_oom`.** A Linux guest removes inflated balloon
   pages from `MemTotal` only when the balloon has no `deflate_on_oom`. With
   `deflate_on_oom` the balloon still counts inside `total_memory`, so the agent
   subtracts the balloon's actual size from demand and resident. That way the
   balloon is not reported as guest demand. This follows the Linux
-  `virtio_balloon` driver. It has not been measured on a live guest.
+  `virtio_balloon` driver, and the 1 December run confirmed it for balloons with
+  `deflate_on_oom`: the guests' `MemTotal` stayed at 983, 983, 732 and 983 MiB
+  while their balloons reached 735, 739, 512 and 767 MiB. A balloon without
+  `deflate_on_oom` has not been measured on a live guest.
 - If a guest does not report `available_memory`, the agent uses `free_memory + disk_caches` instead.
+
+### How it finds each VM's Firecracker process
+
+A process belongs to a VM when its command line names the VM's `api_socket`,
+as `--api-sock <path>` or `--api-sock=<path>`. A program that only mentions the
+path inside one argument (`bash -c "firecracker --api-sock ..."`, `pgrep -f`) is
+not a match. When a wrapper and the Firecracker it started both name the socket
+(`sudo firecracker --api-sock ...`), the agent picks the program called
+`firecracker`. Under the jailer, the path on the command line is inside the VM's
+chroot (by default `/run/firecracker.socket`), so a configured socket of the form
+`.../<id>/root/run/firecracker.socket`, where `<id>` is the process's `--id`,
+matches too.
+
+The pid found for each socket is remembered, and its command line is checked
+again every interval. If it no longer names the socket (the VM stopped, or its
+pid now belongs to another process), the agent scans `/proc` again, at most once
+per interval for all VMs. If no process is found or it cannot be read, that VM's
+row is still sent, with `backed_mib` and `instance_id` set to `null`, and the
+agent logs one warning for that VM until the process is found again. It logs
+one line when it finds a process, and names the old and new instance when a VM's
+process has been replaced.
 
 ## What it sends
 
@@ -82,16 +127,21 @@ Content-Type: application/json
       "demand_mib": 1310,
       "limit_mib": 3072,
       "resident_mib": 1702,
-      "major_faults": 0
+      "major_faults": 0,
+      "backed_mib": 1734,
+      "instance_id": "48213:1735802"
     }
   ]
 }
 ```
 
-Every MiB value is a non-negative whole number. The agent sends nothing else.
-It sends no guest memory contents, no process names, and no hostnames beyond the
-User-Agent header (`memoryos-agent/0.1.0 (host fc-a1)`). The Console works out
-which host is posting from the key.
+Every MiB value is a non-negative whole number. `backed_mib` and `instance_id`
+are `null` when the agent could not find or read the VM's Firecracker process,
+and always `null` in `--simulate` mode, where there is no process. The agent
+sends nothing else. It sends no guest memory contents, no process names or
+command lines (`instance_id` is only a pid and a start time), and no hostnames
+beyond the User-Agent header (`memoryos-agent/0.1.0 (host fc-a1)`). The Console
+works out which host is posting from the key.
 
 The Console answers:
 
@@ -128,6 +178,9 @@ it never touches a VM that is not listed in its own config file.
   that even when the host has no room to spare. It never inflates without the
   Console. Set `"failsafe": {"enabled": false}` to turn it off. `"failsafe": false`
   is rejected as a config error rather than read as "on".
+- **Deflate on exit.** When the agent stops, it deflates every balloon it
+  resized back to 0 MiB, so no guest stays squeezed with nothing watching it.
+  See [Stopping](#stopping).
 - **`--dry-run`** reads and posts as normal but never resizes a balloon. It logs
   what it would have done. Use it for the first days on a new host.
 - **The key** comes only from the `MEMORYOS_AGENT_KEY` environment variable.
@@ -149,16 +202,23 @@ it never touches a VM that is not listed in its own config file.
 | What happened | What the agent does |
 |---|---|
 | One VM cannot be read (socket missing, statistics off, bad JSON) | Logs it once, leaves that VM out, keeps going with the others |
+| No VM can be read at all (for example, right after boot, before the guests report statistics) | Posts nothing that interval, because the Console rejects a report with no VMs; logs one warning per interval and tries again at the next one. This is not counted as a Console failure, so there is no backoff. A `--once` run exits with code 1 |
+| A VM's Firecracker process cannot be found or read | Sends that VM's row with `backed_mib` and `instance_id` as `null`; logs one warning for that VM until the process is found again |
 | A balloon cannot be resized | Logs it and keeps going |
 | Console answers 401 or 403 | Logs a clear message and **stops** with exit code 3 |
 | Console answers 429 | Waits for `Retry-After` (seconds or an HTTP date, kept between 1 and 600 s), and never less than one interval |
 | Console answers 5xx, times out, or cannot be reached | Backs off: interval, 2x, 4x, up to 60 s, with up to 10% jitter |
 | Console answers another 4xx, or a redirect | Logs the reason and backs off the same way |
 | `/proc/meminfo` cannot be read | Sends nothing that interval and tries again next interval |
+| A balloon cannot be deflated when the agent stops | Logs that VM and the manual fix, tries the others, and exits with code 1 instead of 0 |
 
 ## Permissions
 
-- `/proc/meminfo` and `/proc/pressure/memory` can be read by any user.
+- `/proc/meminfo`, `/proc/pressure/memory`, and each process's `cmdline`,
+  `status` and `stat` can be read by any user. If `/proc` is mounted with
+  `hidepid=1` or `hidepid=2`, the agent cannot see other users' Firecracker
+  processes and sends `backed_mib` as `null`; run it as a user that can (the
+  `gid=` mount option, or the same user as Firecracker).
 - To connect to a Firecracker API socket, the user needs **write permission on
   the socket file**. With the jailer, sockets live inside each VM's chroot, for
   example `/srv/jailer/firecracker/<vm-id>/root/run/firecracker.socket`, owned
@@ -186,7 +246,7 @@ it never touches a VM that is not listed in its own config file.
 | `host_name` | yes | This host's name, used in logs and the User-Agent. |
 | `interval_seconds` | no (10) | Seconds between intervals, 1 to 3600. |
 | `vms[].vm_id` | yes | The VM's id in the Console. |
-| `vms[].api_socket` | yes (not in `--simulate`) | Path of the VM's Firecracker API socket. |
+| `vms[].api_socket` | yes (not in `--simulate`) | Path of the VM's Firecracker API socket, written the same way as on Firecracker's command line (an absolute path). |
 | `vms[].allocated_mib` | yes | Memory the VM was booted with. |
 | `vms[].workload` | yes | One of `web`, `batch`, `ml_inference`, `ci_build`, `agent_sandbox`, `idle`, `leaky`. |
 | `vms[].min_limit_mib` | no (256) | Memory the guest always keeps, whatever the Console asks. |
@@ -195,7 +255,7 @@ it never touches a VM that is not listed in its own config file.
 | `request_timeout_seconds` | no (10) | Timeout for the Console request. |
 | `socket_timeout_seconds` | no (2) | Timeout for each Firecracker API call. |
 | `ca_file` | no | PEM bundle to verify the Console's certificate. |
-| `proc_root` | no (`/proc`) | Where to read `meminfo` and `pressure/memory`, for example `/host/proc` in a container. |
+| `proc_root` | no (`/proc`) | Where to read `meminfo`, `pressure/memory` and the Firecracker processes, for example `/host/proc` in a container (which then needs the host's pid namespace). |
 | `allow_insecure_http` | no (false) | Allows plain http to a host that is not local. |
 
 See `example-config.json` for a host with four VMs.
@@ -213,23 +273,60 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json
 ```
 
 Options: `--once` (one interval, then exit), `--dry-run` (never resize a balloon),
-`--simulate` (fake VMs, see below), `--seed N` (for `--simulate` and retry jitter),
-`--interval-seconds N` (override the config), `--verbose` (debug logs), `--version`.
+`--keep-balloons-on-exit` (leave balloons at their last size when the agent stops,
+instead of deflating them), `--simulate` (fake VMs, see below), `--seed N` (for
+`--simulate` and retry jitter), `--interval-seconds N` (override the config),
+`--verbose` (debug logs), `--version`.
 
 It logs one summary line per interval to stderr:
 
 ```
-tick 42 ok | host used 48211 MiB, psi 0.42 | VMs 12/12 read, limits 30720/49152 MiB (18432 reclaimed) | balloons: 3 changed, 1 clamped, 8 unchanged, 0 skipped | next in 9.8 s
+tick 42 ok | host used 48211 MiB, psi 0.42 | VMs 12/12 read, limits 30720/49152 MiB (18432 held by balloons), backed 21504 MiB | balloons: 3 changed, 1 clamped, 8 unchanged, 0 skipped | next in 9.8 s
 ```
 
-Each balloon change gets its own line, with the Console's action and reason.
+"Held by balloons" is allocation minus limits: what the balloons hold, which is
+not the same as host memory saved. "Backed" is the summed `VmRSS` of the VMs'
+Firecracker processes, the host memory they really use; it reads
+`backed 9300 MiB (5 of 12 VMs)` when only some processes were found, and is left
+out when none were (always, in `--simulate`). Each balloon change gets its own
+line, with the Console's action and reason.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Stopped normally, or `--once` succeeded |
-| 1 | `--once` ran, but the interval did not succeed (for example, the Console could not be reached) |
+| 0 | Stopped normally, or `--once` succeeded, and every balloon the agent resized was deflated (or kept on purpose with `--keep-balloons-on-exit`) |
+| 1 | `--once` ran, but the interval did not succeed (for example, the Console could not be reached, or no VM could be read); or the agent stopped normally but at least one balloon could not be deflated on exit |
 | 2 | Config or key problem: fix it, then start again |
 | 3 | The Console rejected the key (401 or 403): issue a new key |
+
+### Stopping
+
+SIGINT (Ctrl-C), SIGTERM (`systemctl stop`) and SIGHUP (the terminal or SSH
+session running the agent went away) all stop the agent the same way:
+
+1. The first signal stops the loop after the current interval. A second one cuts
+   that interval short, so a slow Console or VM cannot hold up the stop.
+2. The agent then deflates every balloon it resized in this process back to
+   0 MiB: one `PATCH /balloon` per VM, each with a 1-second timeout, and at most
+   20 seconds for all of them. Each VM is logged. Signals that arrive during this
+   step are only logged, because breaking it off would leave guests squeezed.
+3. A VM that does not answer is named in the log with the command to deflate it
+   by hand, the others are still tried, and the exit code is 1.
+
+The same deflate runs at the end of `--once`, after a rejected key, and when
+the loop dies of an unexpected error. SIGKILL cannot be caught, so it still
+leaves balloons at their last size. A `--dry-run` or `--simulate` run has no
+real balloon to deflate.
+
+Trade-offs to know about:
+
+- A live `--once` (without `--dry-run`) applies one step and then deflates it
+  straight away. To look at one interval, use `--once --dry-run`.
+- `systemctl restart` deflates every balloon once; the new process inflates them
+  again over the next intervals, at most 1024 MiB per VM per step.
+- On a host that is overcommitted (VMs allocated more than the host has),
+  deflating every balloon at once removes every limit together, and the guests
+  may then touch more memory than the host can back. Start the agent with
+  `--keep-balloons-on-exit` there, so a stop leaves the limits in place.
 
 ## Running it as a systemd service
 
@@ -283,7 +380,13 @@ sudo systemctl enable --now memoryos-agent
 journalctl -u memoryos-agent -f
 ```
 
-`systemctl stop` sends SIGTERM. The agent finishes the current interval and exits with code 0.
+`systemctl stop` sends SIGTERM, and the agent stops as described in
+[Stopping](#stopping): it finishes the current interval, deflates the balloons it
+resized, and exits with code 0, or 1 if a balloon could not be deflated (systemd
+then shows the unit as failed, which is the point). The whole stop takes at most
+one interval plus about 20 seconds, well inside systemd's default 90-second
+stop timeout. Do not lower `TimeoutStopSec` below that, or systemd will SIGKILL
+the agent in the middle of the deflate.
 `PrivateTmp=yes` gives the agent its own `/tmp`. If your Firecracker API sockets
 live under `/tmp` (the Firecracker getting-started guide uses `/tmp/firecracker.socket`),
 remove that line, or the agent will report every socket as missing.
@@ -304,6 +407,7 @@ This unit has not been run under systemd yet, so check it with
 - A fake guest whose demand does not fit under its limit behaves like a real one.
   Its demand is reported close to the limit, available memory drops to almost
   nothing, and major faults climb. Host pressure rises with the shortfall.
+- There is no Firecracker process, so `backed_mib` and `instance_id` are sent as `null`.
 - `--seed` makes a run repeatable.
 
 To point it at a Console running on your machine, copy `example-config.json`
@@ -316,8 +420,8 @@ MEMORYOS_AGENT_KEY='mos_...' python3 agent/memoryos_agent.py \
 
 ## What has been tested, and what has not
 
-Tested: 88 unit tests (`agent/tests/test_agent.py` and
-`agent/tests/test_agent_adversarial.py`). They take about two seconds and pass
+Tested: 128 unit tests (`agent/tests/test_agent.py` and
+`agent/tests/test_agent_adversarial.py`). They take about four seconds and pass
 on Python 3.9.6 and 3.11.9:
 
 ```sh
@@ -332,7 +436,21 @@ They cover:
 - Retry-After parsing and backoff.
 - The Console client against a real local `ThreadingHTTPServer`: the bearer header, the payload, and the 401, 403, 429, 5xx, redirect and malformed answers.
 - A fake Firecracker API served on a real Unix socket. This exercises the Unix-socket HTTP client, `GET /balloon/statistics`, `GET /balloon` and `PATCH /balloon` for real.
+- Finding each VM's Firecracker process in a fake `/proc` tree: both forms of
+  `--api-sock`, a process for another socket, programs that only mention the
+  path, a wrapper and its Firecracker child, the jailer layout, the cached pid
+  checked again after pid reuse, at most one scan per interval, `VmRSS`, and
+  `starttime` behind a command name with spaces and a `)` in it.
+- `backed_mib` and `instance_id` in every row, `null` when the process is
+  missing (one warning until it is found again) and in simulate mode, and the
+  log line when a VM's process is replaced.
 - The fail-safe and config validation.
+- The deflate on exit: only the VMs the agent moved, a VM that fails or hangs,
+  the 20-second deadline, `--keep-balloons-on-exit`, `--dry-run`, and exit code 1
+  when a deflate fails.
+- Signals: SIGINT, SIGTERM and SIGHUP stop the loop and deflate, a second signal
+  cuts a hung interval short, signals during the deflate are only logged, and the
+  handler never takes the stop Event's lock.
 - Simulate mode end to end through `main()`.
 - A check that the file imports only the standard library and runs with `python -I -S`.
 - Adversarial cases: names with a trailing newline, `"failsafe": false`, huge
@@ -341,21 +459,35 @@ They cover:
   `Retry-After`, the fail-safe on a balloon that is still inflating, every VM
   bursting or idle at once, no VM readable, and a 20,000-case seeded sweep of the clamp.
 
+Run live once, on 1 December 2026, against four Firecracker 1.18 microVMs in a
+Lima Linux VM on a Mac (nested virtualization), with Linux 6.18 guests: one
+15-minute run with `--dry-run` and one with the agent resizing balloons. In
+each run the first interval came before the guests had reported any balloon
+statistics, so the agent posted an empty report and the Console rejected it
+with HTTP 400; that is why it now posts nothing in that case. Every later
+interval succeeded (91 in the first run, 93 in the second, where the agent made
+309 balloon changes). Details and raw logs:
+[docs/validation/firecracker-results.md](../docs/validation/firecracker-results.md).
+
 **Not tested:**
 
-- A live Firecracker host and real guest kernels.
-- The exact error texts real Firecracker returns.
-- The `deflate_on_oom` accounting, which follows the kernel driver but has not been measured.
+- The deflate on exit, SIGHUP handling, and `backed_mib` and `instance_id`
+  against real Firecracker and a real `/proc`. They were added after the live run.
+- The jailer layout, and `/proc` mounted with `hidepid`, on a real host.
+- A balloon without `deflate_on_oom` on a live guest.
+- Every error text real Firecracker can return.
 - The systemd unit above.
 - TLS against a deployed Console.
-
-The agent has been exercised in simulate mode only.
 
 ## Known limits
 
 - **Demand above the limit cannot be seen.** A squeezed guest reports demand
   close to its limit and rising `major_faults`. The Console should read that
   combination as a squeeze, not as demand that fits.
+- **`backed_mib` is the process's resident memory.** It includes about 30 MiB of
+  Firecracker's own memory per VM. Guest memory backed by huge pages
+  (`hugetlbfs`) is not counted in `VmRSS`, and guest memory the host has swapped
+  out is not resident, so on such hosts `backed_mib` is too low.
 - If a post fails, that interval's readings are dropped. They are not buffered.
 - VMs are read one after another, with one connection per API call. With many
   VMs whose sockets hang, an interval can take longer than `interval_seconds`.

@@ -1,0 +1,415 @@
+2026-12-01 00:56:15,602 memoryos-agent INFO memoryos-agent 0.1.0 starting: host fc-lab, 4 VMs, console http://127.0.0.1:8000, every 10 s
+2026-12-01 00:56:15,605 memoryos-agent WARNING vm-0001: skipped this interval: balloon statistics have no total_memory
+2026-12-01 00:56:15,605 memoryos-agent WARNING vm-0002: skipped this interval: balloon statistics have no total_memory
+2026-12-01 00:56:15,607 memoryos-agent WARNING vm-0003: skipped this interval: balloon statistics have no total_memory
+2026-12-01 00:56:15,609 memoryos-agent WARNING vm-0004: skipped this interval: balloon statistics have no total_memory
+2026-12-01 00:56:15,621 memoryos-agent WARNING tick - console rejected (attempt 1): HTTP 400 'vms' must be a non-empty list. | host used 566 MiB, psi 0.00 | VMs 0/4 read, limits 0/0 MiB (0 reclaimed) | next in 10.0 s
+2026-12-01 00:56:25,628 memoryos-agent INFO vm-0001: readings are back
+2026-12-01 00:56:25,629 memoryos-agent INFO vm-0002: readings are back
+2026-12-01 00:56:25,629 memoryos-agent INFO vm-0003: readings are back
+2026-12-01 00:56:25,632 memoryos-agent INFO vm-0004: readings are back
+2026-12-01 00:56:25,692 memoryos-agent INFO the Console is reachable again after 1 failed attempt
+2026-12-01 00:56:25,696 memoryos-agent INFO vm-0001: balloon 0 -> 512 MiB (limit 512 MiB) inflate: reclaim 512 MiB (step limit): bound 255 MiB at 2.0% risk
+2026-12-01 00:56:25,697 memoryos-agent INFO vm-0002: balloon 0 -> 512 MiB (limit 512 MiB) inflate: reclaim 512 MiB (step limit): bound 257 MiB at 2.0% risk
+2026-12-01 00:56:25,697 memoryos-agent INFO vm-0003: balloon 0 -> 512 MiB (limit 256 MiB) inflate: reclaim 512 MiB: bound 199 MiB at 2.0% risk
+2026-12-01 00:56:25,700 memoryos-agent INFO vm-0004: balloon 0 -> 512 MiB (limit 512 MiB) inflate: reclaim 512 MiB (step limit): bound 257 MiB at 2.0% risk
+2026-12-01 00:56:25,700 memoryos-agent INFO tick 91 ok | host used 741 MiB, psi 0.00 | VMs 4/4 read, limits 3840/3840 MiB (0 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 9.9 s
+2026-12-01 00:56:35,648 memoryos-agent INFO vm-0001: balloon 512 -> 735 MiB (limit 289 MiB) inflate: reclaim 223 MiB: bound 263 MiB at 2.0% risk
+2026-12-01 00:56:35,648 memoryos-agent INFO vm-0002: balloon 512 -> 739 MiB (limit 285 MiB) inflate: reclaim 227 MiB: bound 259 MiB at 2.0% risk
+2026-12-01 00:56:35,648 memoryos-agent INFO vm-0004: balloon 512 -> 742 MiB (limit 282 MiB) inflate: reclaim 230 MiB: bound 257 MiB at 2.0% risk
+2026-12-01 00:56:35,648 memoryos-agent INFO tick 92 ok | host used 781 MiB, psi 0.00 | VMs 4/4 read, limits 1792/3840 MiB (2048 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:56:45,643 memoryos-agent INFO vm-0001: balloon 735 -> 726 MiB (limit 298 MiB) deflate: return 9 MiB: bound 271 MiB at 2.0% risk
+2026-12-01 00:56:45,644 memoryos-agent INFO vm-0002: balloon 739 -> 729 MiB (limit 295 MiB) deflate: return 10 MiB: bound 268 MiB at 2.0% risk
+2026-12-01 00:56:45,644 memoryos-agent INFO vm-0004: balloon 742 -> 735 MiB (limit 289 MiB) deflate: return 7 MiB: bound 263 MiB at 2.0% risk
+2026-12-01 00:56:45,644 memoryos-agent INFO tick 93 ok | host used 856 MiB, psi 0.00 | VMs 4/4 read, limits 1112/3840 MiB (2728 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:56:55,644 memoryos-agent INFO vm-0001: balloon 726 -> 718 MiB (limit 306 MiB) deflate: return 8 MiB: bound 278 MiB at 2.0% risk
+2026-12-01 00:56:55,644 memoryos-agent INFO vm-0002: balloon 729 -> 724 MiB (limit 300 MiB) deflate: return 5 MiB: bound 273 MiB at 2.0% risk
+2026-12-01 00:56:55,645 memoryos-agent INFO vm-0004: balloon 735 -> 729 MiB (limit 295 MiB) deflate: return 6 MiB: bound 268 MiB at 2.0% risk
+2026-12-01 00:56:55,646 memoryos-agent INFO tick 94 ok | host used 912 MiB, psi 0.00 | VMs 4/4 read, limits 1138/3840 MiB (2702 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:57:05,642 memoryos-agent INFO vm-0001: balloon 718 -> 665 MiB (limit 359 MiB) deflate: return 53 MiB: bound 327 MiB at 2.0% risk
+2026-12-01 00:57:05,643 memoryos-agent INFO vm-0002: balloon 724 -> 707 MiB (limit 317 MiB) deflate: return 17 MiB: bound 288 MiB at 2.0% risk
+2026-12-01 00:57:05,644 memoryos-agent INFO vm-0004: balloon 729 -> 723 MiB (limit 301 MiB) deflate: return 6 MiB: bound 274 MiB at 2.0% risk
+2026-12-01 00:57:05,644 memoryos-agent INFO tick 95 ok | host used 988 MiB, psi 0.00 | VMs 4/4 read, limits 1157/3840 MiB (2683 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:57:15,641 memoryos-agent INFO vm-0001: balloon 665 -> 619 MiB (limit 405 MiB) deflate: return 46 MiB: bound 369 MiB at 2.0% risk
+2026-12-01 00:57:15,642 memoryos-agent INFO vm-0002: balloon 707 -> 661 MiB (limit 363 MiB) deflate: return 46 MiB: bound 330 MiB at 2.0% risk
+2026-12-01 00:57:15,644 memoryos-agent INFO vm-0003: balloon 512 -> 489 MiB (limit 279 MiB) deflate: return 23 MiB: bound 254 MiB at 2.0% risk
+2026-12-01 00:57:15,644 memoryos-agent INFO vm-0004: balloon 723 -> 720 MiB (limit 304 MiB) deflate: return 3 MiB: bound 276 MiB at 2.0% risk
+2026-12-01 00:57:15,644 memoryos-agent INFO tick 96 ok | host used 1101 MiB, psi 0.00 | VMs 4/4 read, limits 1233/3840 MiB (2607 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:57:25,649 memoryos-agent INFO vm-0001: balloon 619 -> 570 MiB (limit 454 MiB) deflate: return 49 MiB: bound 412 MiB at 2.0% risk
+2026-12-01 00:57:25,653 memoryos-agent INFO vm-0002: balloon 661 -> 650 MiB (limit 374 MiB) deflate: return 11 MiB: bound 340 MiB at 2.0% risk
+2026-12-01 00:57:25,653 memoryos-agent INFO vm-0003: balloon 489 -> 430 MiB (limit 338 MiB) deflate: return 59 MiB: bound 307 MiB at 2.0% risk
+2026-12-01 00:57:25,654 memoryos-agent INFO vm-0004: balloon 720 -> 721 MiB (limit 303 MiB) inflate: hold: bound 276 MiB at 2.0% risk
+2026-12-01 00:57:25,654 memoryos-agent INFO tick 97 ok | host used 1159 MiB, psi 0.00 | VMs 4/4 read, limits 1351/3840 MiB (2489 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:57:35,642 memoryos-agent INFO vm-0001: balloon 570 -> 544 MiB (limit 480 MiB) deflate: return 26 MiB: bound 437 MiB at 2.1% risk
+2026-12-01 00:57:35,643 memoryos-agent INFO vm-0002: balloon 650 -> 648 MiB (limit 376 MiB) deflate: return 2 MiB: bound 342 MiB at 2.1% risk
+2026-12-01 00:57:35,645 memoryos-agent INFO vm-0004: balloon 721 -> 720 MiB (limit 304 MiB) deflate: hold: bound 276 MiB at 2.1% risk
+2026-12-01 00:57:35,645 memoryos-agent INFO tick 98 ok | host used 1201 MiB, psi 0.00 | VMs 4/4 read, limits 1469/3840 MiB (2371 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:57:45,641 memoryos-agent INFO vm-0001: balloon 544 -> 508 MiB (limit 516 MiB) deflate: return 36 MiB: bound 469 MiB at 2.1% risk
+2026-12-01 00:57:45,644 memoryos-agent INFO vm-0002: balloon 648 -> 649 MiB (limit 375 MiB) inflate: hold: bound 341 MiB at 2.1% risk
+2026-12-01 00:57:45,644 memoryos-agent INFO vm-0004: balloon 720 -> 717 MiB (limit 307 MiB) deflate: return 3 MiB: bound 279 MiB at 2.1% risk
+2026-12-01 00:57:45,644 memoryos-agent INFO tick 99 ok | host used 1233 MiB, psi 0.00 | VMs 4/4 read, limits 1498/3840 MiB (2342 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:57:55,641 memoryos-agent INFO vm-0001: balloon 508 -> 535 MiB (limit 489 MiB) inflate: reclaim 27 MiB: bound 445 MiB at 2.1% risk
+2026-12-01 00:57:55,641 memoryos-agent INFO vm-0002: balloon 649 -> 706 MiB (limit 318 MiB) inflate: reclaim 57 MiB: bound 289 MiB at 2.1% risk
+2026-12-01 00:57:55,644 memoryos-agent INFO vm-0003: balloon 430 -> 468 MiB (limit 300 MiB) inflate: reclaim 38 MiB: bound 273 MiB at 2.1% risk
+2026-12-01 00:57:55,644 memoryos-agent INFO vm-0004: balloon 717 -> 767 MiB (limit 257 MiB) inflate: reclaim 50 MiB: bound 234 MiB at 2.1% risk
+2026-12-01 00:57:55,644 memoryos-agent INFO tick 100 ok | host used 1266 MiB, psi 0.00 | VMs 4/4 read, limits 1536/3840 MiB (2304 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:58:05,640 memoryos-agent INFO vm-0001: balloon 535 -> 467 MiB (limit 557 MiB) deflate: return 68 MiB: bound 506 MiB at 2.1% risk
+2026-12-01 00:58:05,643 memoryos-agent INFO vm-0002: balloon 706 -> 719 MiB (limit 305 MiB) inflate: reclaim 13 MiB: bound 277 MiB at 2.1% risk
+2026-12-01 00:58:05,647 memoryos-agent INFO vm-0003: balloon 468 -> 481 MiB (limit 287 MiB) inflate: reclaim 13 MiB: bound 261 MiB at 2.1% risk
+2026-12-01 00:58:05,647 memoryos-agent INFO vm-0004: balloon 767 -> 716 MiB (limit 308 MiB) deflate: return 51 MiB: bound 280 MiB at 2.1% risk
+2026-12-01 00:58:05,647 memoryos-agent INFO tick 101 ok | host used 1382 MiB, psi 0.00 | VMs 4/4 read, limits 1364/3840 MiB (2476 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:58:15,640 memoryos-agent INFO vm-0001: balloon 467 -> 385 MiB (limit 639 MiB) deflate: return 82 MiB: bound 581 MiB at 2.1% risk
+2026-12-01 00:58:15,644 memoryos-agent INFO vm-0002: balloon 719 -> 694 MiB (limit 330 MiB) deflate: return 25 MiB: bound 300 MiB at 2.1% risk
+2026-12-01 00:58:15,644 memoryos-agent INFO vm-0003: balloon 481 -> 468 MiB (limit 300 MiB) deflate: return 13 MiB: bound 273 MiB at 2.1% risk
+2026-12-01 00:58:15,644 memoryos-agent INFO vm-0004: balloon 716 -> 618 MiB (limit 406 MiB) deflate: return 98 MiB: bound 369 MiB at 2.1% risk
+2026-12-01 00:58:15,644 memoryos-agent INFO tick 102 ok | host used 1477 MiB, psi 0.00 | VMs 4/4 read, limits 1457/3840 MiB (2383 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:58:25,642 memoryos-agent INFO vm-0001: balloon 385 -> 349 MiB (limit 675 MiB) deflate: return 36 MiB: bound 614 MiB at 2.1% risk
+2026-12-01 00:58:25,643 memoryos-agent INFO vm-0002: balloon 694 -> 677 MiB (limit 347 MiB) deflate: return 17 MiB: bound 315 MiB at 2.1% risk
+2026-12-01 00:58:25,643 memoryos-agent INFO vm-0003: balloon 468 -> 458 MiB (limit 310 MiB) deflate: return 10 MiB: bound 282 MiB at 2.1% risk
+2026-12-01 00:58:25,643 memoryos-agent INFO vm-0004: balloon 618 -> 565 MiB (limit 459 MiB) deflate: return 53 MiB: bound 418 MiB at 2.1% risk
+2026-12-01 00:58:25,643 memoryos-agent INFO tick 103 ok | host used 1579 MiB, psi 0.00 | VMs 4/4 read, limits 1675/3840 MiB (2165 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:58:35,641 memoryos-agent INFO vm-0001: balloon 349 -> 319 MiB (limit 705 MiB) deflate: return 30 MiB: bound 641 MiB at 2.1% risk
+2026-12-01 00:58:35,641 memoryos-agent INFO vm-0002: balloon 677 -> 708 MiB (limit 316 MiB) inflate: reclaim 31 MiB: bound 287 MiB at 2.1% risk
+2026-12-01 00:58:35,642 memoryos-agent INFO vm-0003: balloon 458 -> 478 MiB (limit 290 MiB) inflate: reclaim 20 MiB: bound 264 MiB at 2.1% risk
+2026-12-01 00:58:35,642 memoryos-agent INFO vm-0004: balloon 565 -> 544 MiB (limit 480 MiB) deflate: return 21 MiB: bound 437 MiB at 2.1% risk
+2026-12-01 00:58:35,642 memoryos-agent INFO tick 104 ok | host used 1643 MiB, psi 0.00 | VMs 4/4 read, limits 1791/3840 MiB (2049 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:58:45,643 memoryos-agent INFO vm-0001: balloon 319 -> 0 MiB (limit 1024 MiB) deflate: return 319 MiB: bound 973 MiB at 1.6% risk
+2026-12-01 00:58:45,644 memoryos-agent INFO vm-0002: balloon 708 -> 660 MiB (limit 364 MiB) deflate: return 48 MiB: bound 331 MiB at 2.1% risk
+2026-12-01 00:58:45,647 memoryos-agent INFO vm-0003: balloon 478 -> 447 MiB (limit 321 MiB) deflate: return 31 MiB: bound 292 MiB at 2.1% risk
+2026-12-01 00:58:45,647 memoryos-agent INFO vm-0004: balloon 544 -> 484 MiB (limit 540 MiB) deflate: return 60 MiB: bound 491 MiB at 2.1% risk
+2026-12-01 00:58:45,647 memoryos-agent INFO tick 105 ok | host used 1791 MiB, psi 0.00 | VMs 4/4 read, limits 1791/3840 MiB (2049 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:58:55,645 memoryos-agent INFO vm-0002: balloon 660 -> 607 MiB (limit 417 MiB) deflate: return 53 MiB: bound 379 MiB at 2.1% risk
+2026-12-01 00:58:55,648 memoryos-agent INFO vm-0003: balloon 447 -> 401 MiB (limit 367 MiB) deflate: return 46 MiB: bound 334 MiB at 2.1% risk
+2026-12-01 00:58:55,654 memoryos-agent INFO vm-0004: balloon 484 -> 441 MiB (limit 583 MiB) deflate: return 43 MiB: bound 530 MiB at 2.1% risk
+2026-12-01 00:58:55,654 memoryos-agent INFO tick 106 ok | host used 1863 MiB, psi 0.00 | VMs 4/4 read, limits 2249/3840 MiB (1591 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:59:05,644 memoryos-agent INFO vm-0002: balloon 607 -> 599 MiB (limit 425 MiB) deflate: return 8 MiB: bound 386 MiB at 2.1% risk
+2026-12-01 00:59:05,648 memoryos-agent INFO vm-0003: balloon 401 -> 404 MiB (limit 364 MiB) inflate: reclaim 3 MiB: bound 331 MiB at 2.1% risk
+2026-12-01 00:59:05,648 memoryos-agent INFO vm-0004: balloon 441 -> 513 MiB (limit 511 MiB) inflate: reclaim 72 MiB: bound 465 MiB at 2.1% risk
+2026-12-01 00:59:05,648 memoryos-agent INFO tick 107 ok | host used 1926 MiB, psi 0.00 | VMs 4/4 read, limits 2391/3840 MiB (1449 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:59:15,644 memoryos-agent INFO vm-0002: balloon 599 -> 565 MiB (limit 459 MiB) deflate: return 34 MiB: bound 418 MiB at 2.2% risk
+2026-12-01 00:59:15,644 memoryos-agent INFO vm-0004: balloon 513 -> 197 MiB (limit 827 MiB) deflate: return 316 MiB: bound 751 MiB at 2.2% risk
+2026-12-01 00:59:15,644 memoryos-agent INFO tick 108 ok | host used 1931 MiB, psi 0.00 | VMs 4/4 read, limits 2324/3840 MiB (1516 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:59:25,656 memoryos-agent INFO vm-0001: balloon 0 -> 185 MiB (limit 839 MiB) inflate: reclaim 185 MiB: bound 762 MiB at 1.2% risk
+2026-12-01 00:59:25,656 memoryos-agent INFO vm-0002: balloon 565 -> 531 MiB (limit 493 MiB) deflate: return 34 MiB: bound 448 MiB at 2.2% risk
+2026-12-01 00:59:25,656 memoryos-agent INFO vm-0004: balloon 197 -> 368 MiB (limit 656 MiB) inflate: reclaim 171 MiB: bound 596 MiB at 2.2% risk
+2026-12-01 00:59:25,657 memoryos-agent INFO tick 109 ok | host used 1979 MiB, psi 0.00 | VMs 4/4 read, limits 2674/3840 MiB (1166 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:59:35,659 memoryos-agent INFO vm-0001: balloon 185 -> 134 MiB (limit 890 MiB) deflate: return 51 MiB: bound 809 MiB at 1.2% risk
+2026-12-01 00:59:35,659 memoryos-agent INFO vm-0002: balloon 531 -> 482 MiB (limit 542 MiB) deflate: return 49 MiB: bound 492 MiB at 2.2% risk
+2026-12-01 00:59:35,662 memoryos-agent INFO vm-0004: balloon 368 -> 355 MiB (limit 669 MiB) deflate: return 13 MiB: bound 608 MiB at 2.2% risk
+2026-12-01 00:59:35,662 memoryos-agent INFO tick 110 ok | host used 2047 MiB, psi 0.00 | VMs 4/4 read, limits 2352/3840 MiB (1488 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:59:45,650 memoryos-agent INFO vm-0001: balloon 134 -> 105 MiB (limit 919 MiB) deflate: return 29 MiB: bound 836 MiB at 1.2% risk
+2026-12-01 00:59:45,650 memoryos-agent INFO vm-0002: balloon 482 -> 434 MiB (limit 590 MiB) deflate: return 48 MiB: bound 536 MiB at 2.2% risk
+2026-12-01 00:59:45,653 memoryos-agent INFO vm-0004: balloon 355 -> 339 MiB (limit 685 MiB) deflate: return 16 MiB: bound 623 MiB at 2.2% risk
+2026-12-01 00:59:45,653 memoryos-agent INFO tick 111 ok | host used 2087 MiB, psi 0.00 | VMs 4/4 read, limits 2465/3840 MiB (1375 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 00:59:55,653 memoryos-agent INFO vm-0001: balloon 105 -> 104 MiB (limit 920 MiB) deflate: return 1 MiB: bound 837 MiB at 1.2% risk
+2026-12-01 00:59:55,656 memoryos-agent INFO vm-0002: balloon 434 -> 407 MiB (limit 617 MiB) deflate: return 27 MiB: bound 561 MiB at 2.2% risk
+2026-12-01 00:59:55,656 memoryos-agent INFO vm-0004: balloon 339 -> 580 MiB (limit 444 MiB) inflate: reclaim 241 MiB: bound 403 MiB at 2.2% risk
+2026-12-01 00:59:55,657 memoryos-agent INFO tick 112 ok | host used 2103 MiB, psi 0.00 | VMs 4/4 read, limits 2558/3840 MiB (1282 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:00:05,653 memoryos-agent INFO vm-0001: balloon 104 -> 130 MiB (limit 894 MiB) inflate: reclaim 26 MiB: bound 813 MiB at 1.2% risk
+2026-12-01 01:00:05,653 memoryos-agent INFO vm-0002: balloon 407 -> 379 MiB (limit 645 MiB) deflate: return 28 MiB: bound 586 MiB at 2.2% risk
+2026-12-01 01:00:05,654 memoryos-agent INFO vm-0004: balloon 580 -> 582 MiB (limit 442 MiB) inflate: reclaim 162 MiB: bound 402 MiB at 2.2% risk
+2026-12-01 01:00:05,654 memoryos-agent INFO tick 113 ok | host used 2081 MiB, psi 0.00 | VMs 4/4 read, limits 2505/3840 MiB (1335 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:00:15,649 memoryos-agent INFO vm-0001: balloon 130 -> 158 MiB (limit 866 MiB) inflate: reclaim 28 MiB: bound 788 MiB at 1.2% risk
+2026-12-01 01:00:15,649 memoryos-agent INFO vm-0002: balloon 379 -> 353 MiB (limit 671 MiB) deflate: return 26 MiB: bound 610 MiB at 2.2% risk
+2026-12-01 01:00:15,649 memoryos-agent INFO vm-0003: balloon 404 -> 405 MiB (limit 363 MiB) inflate: reclaim 1 MiB: bound 330 MiB at 2.2% risk
+2026-12-01 01:00:15,653 memoryos-agent INFO vm-0004: balloon 582 -> 577 MiB (limit 447 MiB) inflate: reclaim 91 MiB: bound 406 MiB at 2.2% risk
+2026-12-01 01:00:15,653 memoryos-agent INFO tick 114 ok | host used 2010 MiB, psi 0.00 | VMs 4/4 read, limits 2441/3840 MiB (1399 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:00:25,652 memoryos-agent INFO vm-0001: balloon 158 -> 164 MiB (limit 860 MiB) inflate: reclaim 6 MiB: bound 782 MiB at 1.2% risk
+2026-12-01 01:00:25,654 memoryos-agent INFO vm-0002: balloon 353 -> 374 MiB (limit 650 MiB) inflate: reclaim 21 MiB: bound 591 MiB at 2.2% risk
+2026-12-01 01:00:25,699 memoryos-agent INFO vm-0003: balloon 405 -> 438 MiB (limit 330 MiB) inflate: reclaim 33 MiB: bound 300 MiB at 2.2% risk
+2026-12-01 01:00:25,699 memoryos-agent INFO vm-0004: balloon 577 -> 634 MiB (limit 390 MiB) inflate: reclaim 69 MiB: bound 355 MiB at 2.2% risk
+2026-12-01 01:00:25,699 memoryos-agent INFO tick 115 ok | host used 1962 MiB, psi 0.00 | VMs 4/4 read, limits 2359/3840 MiB (1481 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 9.9 s
+2026-12-01 01:00:35,652 memoryos-agent INFO vm-0001: balloon 164 -> 178 MiB (limit 846 MiB) inflate: reclaim 14 MiB: bound 769 MiB at 1.2% risk
+2026-12-01 01:00:35,652 memoryos-agent INFO vm-0002: balloon 374 -> 338 MiB (limit 686 MiB) deflate: return 36 MiB: bound 624 MiB at 2.2% risk
+2026-12-01 01:00:35,653 memoryos-agent INFO vm-0003: balloon 438 -> 442 MiB (limit 326 MiB) inflate: reclaim 4 MiB: bound 296 MiB at 2.2% risk
+2026-12-01 01:00:35,654 memoryos-agent INFO vm-0004: balloon 634 -> 236 MiB (limit 788 MiB) deflate: return 398 MiB: bound 716 MiB at 2.2% risk
+2026-12-01 01:00:35,654 memoryos-agent INFO tick 116 ok | host used 2081 MiB, psi 0.00 | VMs 4/4 read, limits 2230/3840 MiB (1610 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:00:45,649 memoryos-agent INFO vm-0001: balloon 178 -> 164 MiB (limit 860 MiB) deflate: return 14 MiB: bound 782 MiB at 1.2% risk
+2026-12-01 01:00:45,649 memoryos-agent INFO vm-0002: balloon 338 -> 262 MiB (limit 762 MiB) deflate: return 76 MiB: bound 693 MiB at 2.2% risk
+2026-12-01 01:00:45,651 memoryos-agent INFO vm-0003: balloon 442 -> 449 MiB (limit 319 MiB) inflate: reclaim 7 MiB: bound 290 MiB at 2.2% risk
+2026-12-01 01:00:45,651 memoryos-agent INFO vm-0004: balloon 236 -> 478 MiB (limit 546 MiB) inflate: reclaim 242 MiB: bound 497 MiB at 2.2% risk
+2026-12-01 01:00:45,651 memoryos-agent INFO tick 117 ok | host used 2136 MiB, psi 0.00 | VMs 4/4 read, limits 2646/3840 MiB (1194 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:00:55,650 memoryos-agent INFO vm-0001: balloon 164 -> 168 MiB (limit 856 MiB) inflate: reclaim 4 MiB: bound 779 MiB at 1.3% risk
+2026-12-01 01:00:55,650 memoryos-agent INFO vm-0002: balloon 262 -> 170 MiB (limit 854 MiB) deflate: return 92 MiB: bound 776 MiB at 2.3% risk
+2026-12-01 01:00:55,650 memoryos-agent INFO vm-0003: balloon 449 -> 448 MiB (limit 320 MiB) deflate: hold: bound 291 MiB at 2.3% risk
+2026-12-01 01:00:55,664 memoryos-agent INFO vm-0004: balloon 478 -> 414 MiB (limit 610 MiB) deflate: return 64 MiB: bound 555 MiB at 2.3% risk
+2026-12-01 01:00:55,664 memoryos-agent INFO tick 118 ok | host used 2290 MiB, psi 0.00 | VMs 4/4 read, limits 2487/3840 MiB (1353 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:01:05,651 memoryos-agent INFO vm-0001: balloon 168 -> 166 MiB (limit 858 MiB) deflate: return 2 MiB: bound 780 MiB at 1.3% risk
+2026-12-01 01:01:05,651 memoryos-agent INFO vm-0002: balloon 170 -> 138 MiB (limit 886 MiB) deflate: return 32 MiB: bound 806 MiB at 2.3% risk
+2026-12-01 01:01:05,651 memoryos-agent INFO vm-0003: balloon 448 -> 446 MiB (limit 322 MiB) deflate: return 2 MiB: bound 293 MiB at 2.3% risk
+2026-12-01 01:01:05,651 memoryos-agent INFO vm-0004: balloon 414 -> 345 MiB (limit 679 MiB) deflate: return 69 MiB: bound 617 MiB at 2.3% risk
+2026-12-01 01:01:05,652 memoryos-agent INFO tick 119 ok | host used 2372 MiB, psi 0.00 | VMs 4/4 read, limits 2640/3840 MiB (1200 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:01:15,659 memoryos-agent INFO vm-0001: balloon 166 -> 173 MiB (limit 851 MiB) inflate: reclaim 7 MiB: bound 774 MiB at 1.3% risk
+2026-12-01 01:01:15,659 memoryos-agent INFO vm-0002: balloon 138 -> 121 MiB (limit 903 MiB) deflate: return 17 MiB: bound 821 MiB at 2.3% risk
+2026-12-01 01:01:15,659 memoryos-agent INFO vm-0003: balloon 446 -> 413 MiB (limit 355 MiB) deflate: return 33 MiB: bound 323 MiB at 2.3% risk
+2026-12-01 01:01:15,659 memoryos-agent INFO vm-0004: balloon 345 -> 314 MiB (limit 710 MiB) deflate: return 31 MiB: bound 646 MiB at 2.3% risk
+2026-12-01 01:01:15,659 memoryos-agent INFO tick 120 ok | host used 2460 MiB, psi 0.00 | VMs 4/4 read, limits 2745/3840 MiB (1095 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:01:25,675 memoryos-agent INFO vm-0001: balloon 173 -> 170 MiB (limit 854 MiB) deflate: return 3 MiB: bound 777 MiB at 1.3% risk
+2026-12-01 01:01:25,675 memoryos-agent INFO vm-0002: balloon 121 -> 85 MiB (limit 939 MiB) deflate: return 36 MiB: bound 854 MiB at 2.3% risk
+2026-12-01 01:01:25,676 memoryos-agent INFO vm-0003: balloon 413 -> 375 MiB (limit 393 MiB) deflate: return 38 MiB: bound 358 MiB at 2.3% risk
+2026-12-01 01:01:25,677 memoryos-agent INFO vm-0004: balloon 314 -> 294 MiB (limit 730 MiB) deflate: return 20 MiB: bound 663 MiB at 2.3% risk
+2026-12-01 01:01:25,677 memoryos-agent INFO tick 121 ok | host used 2503 MiB, psi 0.00 | VMs 4/4 read, limits 2819/3840 MiB (1021 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:01:35,655 memoryos-agent INFO vm-0001: balloon 170 -> 151 MiB (limit 873 MiB) deflate: return 19 MiB: bound 793 MiB at 1.3% risk
+2026-12-01 01:01:35,658 memoryos-agent INFO vm-0002: balloon 85 -> 90 MiB (limit 934 MiB) inflate: reclaim 5 MiB: bound 849 MiB at 2.3% risk
+2026-12-01 01:01:35,660 memoryos-agent INFO vm-0003: balloon 375 -> 373 MiB (limit 395 MiB) deflate: return 2 MiB: bound 359 MiB at 2.3% risk
+2026-12-01 01:01:35,664 memoryos-agent INFO vm-0004: balloon 294 -> 317 MiB (limit 707 MiB) inflate: reclaim 23 MiB: bound 643 MiB at 2.3% risk
+2026-12-01 01:01:35,664 memoryos-agent INFO tick 122 ok | host used 2582 MiB, psi 0.00 | VMs 4/4 read, limits 2916/3840 MiB (924 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:01:45,653 memoryos-agent INFO vm-0001: balloon 151 -> 142 MiB (limit 882 MiB) deflate: return 9 MiB: bound 802 MiB at 1.3% risk
+2026-12-01 01:01:45,656 memoryos-agent INFO vm-0002: balloon 90 -> 89 MiB (limit 935 MiB) deflate: hold: bound 850 MiB at 2.3% risk
+2026-12-01 01:01:45,657 memoryos-agent INFO vm-0003: balloon 373 -> 309 MiB (limit 459 MiB) deflate: return 64 MiB: bound 417 MiB at 2.3% risk
+2026-12-01 01:01:45,662 memoryos-agent INFO vm-0004: balloon 317 -> 689 MiB (limit 335 MiB) inflate: reclaim 372 MiB: bound 305 MiB at 2.3% risk
+2026-12-01 01:01:45,662 memoryos-agent INFO tick 123 ok | host used 2634 MiB, psi 0.00 | VMs 4/4 read, limits 2909/3840 MiB (931 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:01:55,652 memoryos-agent INFO vm-0001: balloon 142 -> 143 MiB (limit 881 MiB) inflate: reclaim 1 MiB: bound 801 MiB at 1.3% risk
+2026-12-01 01:01:55,656 memoryos-agent INFO vm-0002: balloon 89 -> 71 MiB (limit 953 MiB) deflate: return 18 MiB: bound 867 MiB at 2.3% risk
+2026-12-01 01:01:55,658 memoryos-agent INFO vm-0003: balloon 309 -> 277 MiB (limit 491 MiB) deflate: return 32 MiB: bound 446 MiB at 2.3% risk
+2026-12-01 01:01:55,662 memoryos-agent INFO vm-0004: balloon 689 -> 675 MiB (limit 349 MiB) inflate: reclaim 252 MiB: bound 318 MiB at 2.3% risk
+2026-12-01 01:01:55,662 memoryos-agent INFO tick 124 ok | host used 2581 MiB, psi 0.00 | VMs 4/4 read, limits 2877/3840 MiB (963 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:02:05,653 memoryos-agent INFO vm-0001: balloon 143 -> 142 MiB (limit 882 MiB) deflate: hold: bound 801 MiB at 1.3% risk
+2026-12-01 01:02:05,656 memoryos-agent INFO vm-0002: balloon 71 -> 43 MiB (limit 981 MiB) deflate: return 28 MiB: bound 892 MiB at 2.3% risk
+2026-12-01 01:02:05,659 memoryos-agent INFO vm-0003: balloon 277 -> 272 MiB (limit 496 MiB) deflate: return 5 MiB: bound 451 MiB at 2.3% risk
+2026-12-01 01:02:05,659 memoryos-agent INFO vm-0004: balloon 675 -> 338 MiB (limit 686 MiB) deflate: return 337 MiB: bound 624 MiB at 2.3% risk
+2026-12-01 01:02:05,659 memoryos-agent INFO tick 125 ok | host used 2483 MiB, psi 0.00 | VMs 4/4 read, limits 2674/3840 MiB (1166 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:02:15,655 memoryos-agent INFO vm-0002: balloon 43 -> 28 MiB (limit 996 MiB) deflate: return 15 MiB: bound 906 MiB at 2.3% risk
+2026-12-01 01:02:15,658 memoryos-agent INFO vm-0003: balloon 272 -> 265 MiB (limit 503 MiB) deflate: return 7 MiB: bound 457 MiB at 2.3% risk
+2026-12-01 01:02:15,659 memoryos-agent INFO vm-0004: balloon 338 -> 206 MiB (limit 818 MiB) deflate: return 132 MiB: bound 743 MiB at 1.8% risk
+2026-12-01 01:02:15,659 memoryos-agent INFO tick 126 ok | host used 2536 MiB, psi 0.00 | VMs 4/4 read, limits 3045/3840 MiB (795 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:02:25,656 memoryos-agent INFO vm-0001: balloon 142 -> 147 MiB (limit 877 MiB) inflate: reclaim 5 MiB: bound 797 MiB at 1.3% risk
+2026-12-01 01:02:25,656 memoryos-agent INFO vm-0002: balloon 28 -> 25 MiB (limit 999 MiB) deflate: return 3 MiB: bound 909 MiB at 2.3% risk
+2026-12-01 01:02:25,666 memoryos-agent INFO vm-0003: balloon 265 -> 261 MiB (limit 507 MiB) deflate: return 4 MiB: bound 461 MiB at 2.3% risk
+2026-12-01 01:02:25,696 memoryos-agent INFO vm-0004: balloon 206 -> 373 MiB (limit 651 MiB) inflate: reclaim 167 MiB: bound 592 MiB at 1.8% risk
+2026-12-01 01:02:25,696 memoryos-agent INFO tick 127 ok | host used 2567 MiB, psi 0.00 | VMs 4/4 read, limits 3199/3840 MiB (641 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 9.9 s
+2026-12-01 01:02:35,663 memoryos-agent INFO vm-0001: balloon 147 -> 148 MiB (limit 876 MiB) inflate: hold: bound 797 MiB at 1.4% risk
+2026-12-01 01:02:35,666 memoryos-agent INFO vm-0002: balloon 25 -> 26 MiB (limit 998 MiB) inflate: reclaim 1 MiB: bound 907 MiB at 2.4% risk
+2026-12-01 01:02:35,677 memoryos-agent INFO vm-0003: balloon 261 -> 461 MiB (limit 307 MiB) inflate: reclaim 200 MiB: bound 279 MiB at 2.4% risk
+2026-12-01 01:02:35,680 memoryos-agent INFO vm-0004: balloon 373 -> 83 MiB (limit 941 MiB) deflate: return 290 MiB: bound 856 MiB at 1.9% risk
+2026-12-01 01:02:35,680 memoryos-agent INFO tick 128 ok | host used 2673 MiB, psi 0.00 | VMs 4/4 read, limits 3034/3840 MiB (806 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:02:45,658 memoryos-agent INFO vm-0002: balloon 26 -> 28 MiB (limit 996 MiB) inflate: reclaim 2 MiB: bound 906 MiB at 2.4% risk
+2026-12-01 01:02:45,659 memoryos-agent INFO vm-0003: balloon 461 -> 483 MiB (limit 285 MiB) inflate: reclaim 26 MiB: bound 259 MiB at 2.4% risk
+2026-12-01 01:02:45,662 memoryos-agent INFO vm-0004: balloon 83 -> 221 MiB (limit 803 MiB) inflate: reclaim 138 MiB: bound 730 MiB at 1.9% risk
+2026-12-01 01:02:45,662 memoryos-agent INFO tick 129 ok | host used 2580 MiB, psi 0.00 | VMs 4/4 read, limits 3126/3840 MiB (714 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:02:55,662 memoryos-agent INFO vm-0001: balloon 148 -> 149 MiB (limit 875 MiB) inflate: hold: bound 796 MiB at 1.4% risk
+2026-12-01 01:02:55,663 memoryos-agent INFO vm-0002: balloon 28 -> 26 MiB (limit 998 MiB) deflate: return 2 MiB: bound 907 MiB at 2.4% risk
+2026-12-01 01:02:55,663 memoryos-agent INFO vm-0003: balloon 483 -> 478 MiB (limit 290 MiB) deflate: return 5 MiB: bound 263 MiB at 2.4% risk
+2026-12-01 01:02:55,666 memoryos-agent INFO vm-0004: balloon 221 -> 176 MiB (limit 848 MiB) deflate: return 45 MiB: bound 771 MiB at 1.9% risk
+2026-12-01 01:02:55,666 memoryos-agent INFO tick 130 ok | host used 2610 MiB, psi 0.00 | VMs 4/4 read, limits 2960/3840 MiB (880 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:03:05,665 memoryos-agent INFO vm-0002: balloon 26 -> 77 MiB (limit 947 MiB) inflate: reclaim 51 MiB: bound 861 MiB at 2.4% risk
+2026-12-01 01:03:05,666 memoryos-agent INFO vm-0003: balloon 478 -> 476 MiB (limit 292 MiB) deflate: return 2 MiB: bound 265 MiB at 2.4% risk
+2026-12-01 01:03:05,669 memoryos-agent INFO vm-0004: balloon 176 -> 147 MiB (limit 877 MiB) deflate: return 29 MiB: bound 797 MiB at 1.9% risk
+2026-12-01 01:03:05,669 memoryos-agent INFO tick 131 ok | host used 2609 MiB, psi 0.00 | VMs 4/4 read, limits 3011/3840 MiB (829 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:03:15,661 memoryos-agent INFO vm-0001: balloon 149 -> 180 MiB (limit 844 MiB) inflate: reclaim 31 MiB: bound 767 MiB at 1.4% risk
+2026-12-01 01:03:15,661 memoryos-agent INFO vm-0002: balloon 77 -> 99 MiB (limit 925 MiB) inflate: reclaim 22 MiB: bound 841 MiB at 2.4% risk
+2026-12-01 01:03:15,666 memoryos-agent INFO vm-0003: balloon 476 -> 471 MiB (limit 297 MiB) deflate: return 5 MiB: bound 270 MiB at 2.4% risk
+2026-12-01 01:03:15,666 memoryos-agent INFO vm-0004: balloon 147 -> 614 MiB (limit 410 MiB) inflate: reclaim 467 MiB: bound 373 MiB at 1.9% risk
+2026-12-01 01:03:15,666 memoryos-agent INFO tick 132 ok | host used 2607 MiB, psi 0.00 | VMs 4/4 read, limits 2991/3840 MiB (849 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:03:25,663 memoryos-agent INFO vm-0001: balloon 180 -> 178 MiB (limit 846 MiB) deflate: return 2 MiB: bound 769 MiB at 1.4% risk
+2026-12-01 01:03:25,666 memoryos-agent INFO vm-0002: balloon 99 -> 126 MiB (limit 898 MiB) inflate: reclaim 27 MiB: bound 817 MiB at 2.4% risk
+2026-12-01 01:03:25,669 memoryos-agent INFO vm-0003: balloon 471 -> 492 MiB (limit 276 MiB) inflate: reclaim 21 MiB: bound 251 MiB at 2.4% risk
+2026-12-01 01:03:25,680 memoryos-agent INFO vm-0004: balloon 614 -> 244 MiB (limit 780 MiB) deflate: return 370 MiB: bound 710 MiB at 1.9% risk
+2026-12-01 01:03:25,680 memoryos-agent INFO tick 133 ok | host used 2352 MiB, psi 0.00 | VMs 4/4 read, limits 2476/3840 MiB (1364 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:03:35,661 memoryos-agent INFO vm-0001: balloon 178 -> 183 MiB (limit 841 MiB) inflate: reclaim 5 MiB: bound 764 MiB at 1.4% risk
+2026-12-01 01:03:35,663 memoryos-agent INFO vm-0002: balloon 126 -> 638 MiB (limit 386 MiB) inflate: reclaim 512 MiB (step limit): bound 291 MiB at 2.4% risk
+2026-12-01 01:03:35,666 memoryos-agent INFO vm-0003: balloon 492 -> 509 MiB (limit 259 MiB) inflate: reclaim 17 MiB: bound 235 MiB at 2.4% risk
+2026-12-01 01:03:35,674 memoryos-agent INFO vm-0004: balloon 244 -> 84 MiB (limit 940 MiB) deflate: return 160 MiB: bound 855 MiB at 1.4% risk
+2026-12-01 01:03:35,674 memoryos-agent INFO tick 134 ok | host used 2406 MiB, psi 0.00 | VMs 4/4 read, limits 2800/3840 MiB (1040 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:03:45,698 memoryos-agent INFO vm-0001: balloon 183 -> 196 MiB (limit 828 MiB) inflate: reclaim 13 MiB: bound 753 MiB at 1.4% risk
+2026-12-01 01:03:45,698 memoryos-agent INFO vm-0002: balloon 638 -> 724 MiB (limit 300 MiB) inflate: reclaim 373 MiB: bound 272 MiB at 2.4% risk
+2026-12-01 01:03:45,699 memoryos-agent INFO vm-0004: balloon 84 -> 251 MiB (limit 773 MiB) inflate: reclaim 167 MiB: bound 703 MiB at 1.4% risk
+2026-12-01 01:03:45,699 memoryos-agent INFO tick 135 ok | host used 2286 MiB, psi 0.00 | VMs 4/4 read, limits 2713/3840 MiB (1127 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:03:55,680 memoryos-agent INFO vm-0001: balloon 196 -> 185 MiB (limit 839 MiB) deflate: return 11 MiB: bound 762 MiB at 1.4% risk
+2026-12-01 01:03:55,682 memoryos-agent INFO vm-0004: balloon 251 -> 171 MiB (limit 853 MiB) deflate: return 80 MiB: bound 775 MiB at 1.4% risk
+2026-12-01 01:03:55,682 memoryos-agent INFO tick 136 ok | host used 2097 MiB, psi 0.00 | VMs 4/4 read, limits 2252/3840 MiB (1588 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:04:05,680 memoryos-agent INFO vm-0001: balloon 185 -> 200 MiB (limit 824 MiB) inflate: reclaim 15 MiB: bound 749 MiB at 1.4% risk
+2026-12-01 01:04:05,682 memoryos-agent INFO vm-0002: balloon 724 -> 714 MiB (limit 310 MiB) deflate: return 10 MiB: bound 281 MiB at 2.4% risk
+2026-12-01 01:04:05,689 memoryos-agent INFO vm-0003: balloon 509 -> 510 MiB (limit 258 MiB) inflate: reclaim 1 MiB: bound 234 MiB at 2.4% risk
+2026-12-01 01:04:05,689 memoryos-agent INFO vm-0004: balloon 171 -> 46 MiB (limit 978 MiB) deflate: return 125 MiB: bound 889 MiB at 1.4% risk
+2026-12-01 01:04:05,689 memoryos-agent INFO tick 137 ok | host used 2057 MiB, psi 0.00 | VMs 4/4 read, limits 2251/3840 MiB (1589 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:04:15,680 memoryos-agent INFO vm-0001: balloon 200 -> 182 MiB (limit 842 MiB) deflate: return 18 MiB: bound 765 MiB at 1.5% risk
+2026-12-01 01:04:15,683 memoryos-agent INFO vm-0002: balloon 714 -> 704 MiB (limit 320 MiB) deflate: return 10 MiB: bound 291 MiB at 2.5% risk
+2026-12-01 01:04:15,686 memoryos-agent INFO vm-0004: balloon 46 -> 60 MiB (limit 964 MiB) inflate: reclaim 14 MiB: bound 876 MiB at 1.5% risk
+2026-12-01 01:04:15,686 memoryos-agent INFO tick 138 ok | host used 2088 MiB, psi 0.00 | VMs 4/4 read, limits 2370/3840 MiB (1470 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:04:25,681 memoryos-agent INFO vm-0001: balloon 182 -> 156 MiB (limit 868 MiB) deflate: return 26 MiB: bound 789 MiB at 1.5% risk
+2026-12-01 01:04:25,681 memoryos-agent INFO vm-0003: balloon 510 -> 509 MiB (limit 259 MiB) deflate: hold: bound 235 MiB at 2.5% risk
+2026-12-01 01:04:25,684 memoryos-agent INFO vm-0004: balloon 60 -> 26 MiB (limit 998 MiB) deflate: return 34 MiB: bound 908 MiB at 1.5% risk
+2026-12-01 01:04:25,684 memoryos-agent INFO tick 139 ok | host used 2141 MiB, psi 0.00 | VMs 4/4 read, limits 2384/3840 MiB (1456 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:04:35,679 memoryos-agent INFO vm-0001: balloon 156 -> 155 MiB (limit 869 MiB) deflate: return 1 MiB: bound 790 MiB at 1.5% risk
+2026-12-01 01:04:35,680 memoryos-agent INFO vm-0002: balloon 704 -> 705 MiB (limit 319 MiB) inflate: hold: bound 290 MiB at 2.5% risk
+2026-12-01 01:04:35,682 memoryos-agent INFO vm-0003: balloon 509 -> 510 MiB (limit 258 MiB) inflate: reclaim 1 MiB: bound 234 MiB at 2.5% risk
+2026-12-01 01:04:35,682 memoryos-agent INFO vm-0004: balloon 26 -> 538 MiB (limit 486 MiB) inflate: reclaim 512 MiB (step limit): bound 405 MiB at 1.5% risk
+2026-12-01 01:04:35,682 memoryos-agent INFO tick 140 ok | host used 2138 MiB, psi 0.00 | VMs 4/4 read, limits 2445/3840 MiB (1395 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:04:45,679 memoryos-agent INFO vm-0001: balloon 155 -> 154 MiB (limit 870 MiB) deflate: return 1 MiB: bound 791 MiB at 1.5% risk
+2026-12-01 01:04:45,682 memoryos-agent INFO vm-0003: balloon 510 -> 509 MiB (limit 259 MiB) deflate: hold: bound 235 MiB at 2.5% risk
+2026-12-01 01:04:45,682 memoryos-agent INFO vm-0004: balloon 538 -> 178 MiB (limit 846 MiB) deflate: return 360 MiB: bound 769 MiB at 1.5% risk
+2026-12-01 01:04:45,682 memoryos-agent INFO tick 141 ok | host used 1766 MiB, psi 0.00 | VMs 4/4 read, limits 1932/3840 MiB (1908 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:04:55,678 memoryos-agent INFO vm-0002: balloon 705 -> 704 MiB (limit 320 MiB) deflate: return 1 MiB: bound 291 MiB at 2.5% risk
+2026-12-01 01:04:55,682 memoryos-agent INFO vm-0003: balloon 509 -> 510 MiB (limit 258 MiB) inflate: reclaim 1 MiB: bound 234 MiB at 2.5% risk
+2026-12-01 01:04:55,685 memoryos-agent INFO vm-0004: balloon 178 -> 95 MiB (limit 929 MiB) deflate: return 83 MiB: bound 844 MiB at 1.5% risk
+2026-12-01 01:04:55,685 memoryos-agent INFO tick 142 ok | host used 1829 MiB, psi 0.00 | VMs 4/4 read, limits 2294/3840 MiB (1546 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:05:05,680 memoryos-agent INFO vm-0001: balloon 154 -> 145 MiB (limit 879 MiB) deflate: return 9 MiB: bound 799 MiB at 1.5% risk
+2026-12-01 01:05:05,682 memoryos-agent INFO vm-0003: balloon 510 -> 506 MiB (limit 262 MiB) deflate: return 4 MiB: bound 239 MiB at 2.5% risk
+2026-12-01 01:05:05,685 memoryos-agent INFO vm-0004: balloon 95 -> 296 MiB (limit 728 MiB) inflate: reclaim 201 MiB: bound 662 MiB at 1.5% risk
+2026-12-01 01:05:05,685 memoryos-agent INFO tick 143 ok | host used 1885 MiB, psi 0.00 | VMs 4/4 read, limits 2377/3840 MiB (1463 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:05:15,680 memoryos-agent INFO vm-0001: balloon 145 -> 164 MiB (limit 860 MiB) inflate: reclaim 19 MiB: bound 781 MiB at 1.5% risk
+2026-12-01 01:05:15,683 memoryos-agent INFO vm-0003: balloon 506 -> 251 MiB (limit 517 MiB) deflate: return 255 MiB: bound 470 MiB at 2.5% risk
+2026-12-01 01:05:15,683 memoryos-agent INFO vm-0004: balloon 296 -> 233 MiB (limit 791 MiB) deflate: return 63 MiB: bound 719 MiB at 1.5% risk
+2026-12-01 01:05:15,683 memoryos-agent INFO tick 144 ok | host used 2034 MiB, psi 0.00 | VMs 4/4 read, limits 2189/3840 MiB (1651 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:05:25,686 memoryos-agent INFO vm-0001: balloon 164 -> 187 MiB (limit 837 MiB) inflate: reclaim 23 MiB: bound 761 MiB at 1.5% risk
+2026-12-01 01:05:25,689 memoryos-agent INFO vm-0002: balloon 704 -> 700 MiB (limit 324 MiB) deflate: return 4 MiB: bound 294 MiB at 2.5% risk
+2026-12-01 01:05:25,693 memoryos-agent INFO vm-0003: balloon 251 -> 343 MiB (limit 425 MiB) inflate: reclaim 92 MiB: bound 387 MiB at 2.0% risk
+2026-12-01 01:05:25,694 memoryos-agent INFO vm-0004: balloon 233 -> 157 MiB (limit 867 MiB) deflate: return 76 MiB: bound 788 MiB at 1.5% risk
+2026-12-01 01:05:25,694 memoryos-agent INFO tick 145 ok | host used 2112 MiB, psi 0.00 | VMs 4/4 read, limits 2488/3840 MiB (1352 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:05:35,680 memoryos-agent INFO vm-0003: balloon 343 -> 353 MiB (limit 415 MiB) inflate: reclaim 10 MiB: bound 378 MiB at 2.0% risk
+2026-12-01 01:05:35,680 memoryos-agent INFO vm-0004: balloon 157 -> 101 MiB (limit 923 MiB) deflate: return 56 MiB: bound 839 MiB at 1.5% risk
+2026-12-01 01:05:35,680 memoryos-agent INFO tick 146 ok | host used 2136 MiB, psi 0.00 | VMs 4/4 read, limits 2453/3840 MiB (1387 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:05:45,683 memoryos-agent INFO vm-0002: balloon 700 -> 701 MiB (limit 323 MiB) inflate: reclaim 1 MiB: bound 293 MiB at 2.5% risk
+2026-12-01 01:05:45,687 memoryos-agent INFO vm-0003: balloon 353 -> 307 MiB (limit 461 MiB) deflate: return 46 MiB: bound 419 MiB at 2.0% risk
+2026-12-01 01:05:45,688 memoryos-agent INFO vm-0004: balloon 101 -> 76 MiB (limit 948 MiB) deflate: return 25 MiB: bound 862 MiB at 1.5% risk
+2026-12-01 01:05:45,688 memoryos-agent INFO tick 147 ok | host used 2207 MiB, psi 0.00 | VMs 4/4 read, limits 2499/3840 MiB (1341 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:05:55,681 memoryos-agent INFO vm-0001: balloon 187 -> 194 MiB (limit 830 MiB) inflate: reclaim 7 MiB: bound 754 MiB at 1.6% risk
+2026-12-01 01:05:55,682 memoryos-agent INFO vm-0002: balloon 701 -> 700 MiB (limit 324 MiB) deflate: return 1 MiB: bound 295 MiB at 2.6% risk
+2026-12-01 01:05:55,683 memoryos-agent INFO vm-0003: balloon 307 -> 281 MiB (limit 487 MiB) deflate: return 26 MiB: bound 443 MiB at 2.1% risk
+2026-12-01 01:05:55,683 memoryos-agent INFO vm-0004: balloon 76 -> 43 MiB (limit 981 MiB) deflate: return 33 MiB: bound 892 MiB at 1.6% risk
+2026-12-01 01:05:55,683 memoryos-agent INFO tick 148 ok | host used 2252 MiB, psi 0.00 | VMs 4/4 read, limits 2569/3840 MiB (1271 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:06:05,685 memoryos-agent INFO vm-0001: balloon 194 -> 139 MiB (limit 885 MiB) deflate: return 55 MiB: bound 805 MiB at 1.6% risk
+2026-12-01 01:06:05,685 memoryos-agent INFO vm-0003: balloon 281 -> 262 MiB (limit 506 MiB) deflate: return 19 MiB: bound 460 MiB at 2.1% risk
+2026-12-01 01:06:05,686 memoryos-agent INFO vm-0004: balloon 43 -> 30 MiB (limit 994 MiB) deflate: return 13 MiB: bound 904 MiB at 1.6% risk
+2026-12-01 01:06:05,686 memoryos-agent INFO tick 149 ok | host used 2260 MiB, psi 0.00 | VMs 4/4 read, limits 2622/3840 MiB (1218 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:06:15,685 memoryos-agent INFO vm-0001: balloon 139 -> 92 MiB (limit 932 MiB) deflate: return 47 MiB: bound 847 MiB at 1.6% risk
+2026-12-01 01:06:15,685 memoryos-agent INFO vm-0003: balloon 262 -> 256 MiB (limit 512 MiB) deflate: return 6 MiB: bound 466 MiB at 2.1% risk
+2026-12-01 01:06:15,685 memoryos-agent INFO tick 150 ok | host used 2283 MiB, psi 0.00 | VMs 4/4 read, limits 2709/3840 MiB (1131 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:06:25,710 memoryos-agent INFO vm-0001: balloon 92 -> 43 MiB (limit 981 MiB) deflate: return 49 MiB: bound 892 MiB at 1.6% risk
+2026-12-01 01:06:25,710 memoryos-agent INFO vm-0002: balloon 700 -> 701 MiB (limit 323 MiB) inflate: hold: bound 294 MiB at 2.6% risk
+2026-12-01 01:06:25,711 memoryos-agent INFO vm-0003: balloon 256 -> 247 MiB (limit 521 MiB) deflate: return 9 MiB: bound 474 MiB at 2.1% risk
+2026-12-01 01:06:25,714 memoryos-agent INFO vm-0004: balloon 30 -> 12 MiB (limit 1012 MiB) deflate: return 18 MiB: bound 920 MiB at 1.6% risk
+2026-12-01 01:06:25,714 memoryos-agent INFO tick 151 ok | host used 2316 MiB, psi 0.00 | VMs 4/4 read, limits 2762/3840 MiB (1078 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:06:35,714 memoryos-agent INFO vm-0002: balloon 701 -> 691 MiB (limit 333 MiB) deflate: return 10 MiB: bound 303 MiB at 2.6% risk
+2026-12-01 01:06:35,717 memoryos-agent INFO vm-0003: balloon 247 -> 237 MiB (limit 531 MiB) deflate: return 10 MiB: bound 482 MiB at 2.1% risk
+2026-12-01 01:06:35,719 memoryos-agent INFO vm-0004: balloon 12 -> 0 MiB (limit 1024 MiB) deflate: return 12 MiB: bound 941 MiB at 1.6% risk
+2026-12-01 01:06:35,719 memoryos-agent INFO tick 152 ok | host used 2359 MiB, psi 0.00 | VMs 4/4 read, limits 2837/3840 MiB (1003 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:06:45,730 memoryos-agent INFO vm-0001: balloon 43 -> 20 MiB (limit 1004 MiB) deflate: return 23 MiB: bound 913 MiB at 1.6% risk
+2026-12-01 01:06:45,731 memoryos-agent INFO vm-0002: balloon 691 -> 656 MiB (limit 368 MiB) deflate: return 35 MiB: bound 335 MiB at 2.6% risk
+2026-12-01 01:06:45,731 memoryos-agent INFO vm-0003: balloon 237 -> 232 MiB (limit 536 MiB) deflate: return 5 MiB: bound 487 MiB at 2.1% risk
+2026-12-01 01:06:45,731 memoryos-agent INFO tick 153 ok | host used 2394 MiB, psi 0.00 | VMs 4/4 read, limits 2869/3840 MiB (971 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:06:55,736 memoryos-agent INFO vm-0001: balloon 20 -> 18 MiB (limit 1006 MiB) deflate: return 2 MiB: bound 915 MiB at 1.6% risk
+2026-12-01 01:06:55,737 memoryos-agent INFO vm-0002: balloon 656 -> 631 MiB (limit 393 MiB) deflate: return 25 MiB: bound 357 MiB at 2.6% risk
+2026-12-01 01:06:55,740 memoryos-agent INFO vm-0003: balloon 232 -> 226 MiB (limit 542 MiB) deflate: return 6 MiB: bound 493 MiB at 2.1% risk
+2026-12-01 01:06:55,740 memoryos-agent INFO tick 154 ok | host used 2433 MiB, psi 0.00 | VMs 4/4 read, limits 2932/3840 MiB (908 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 9.9 s
+2026-12-01 01:07:05,737 memoryos-agent INFO vm-0001: balloon 18 -> 0 MiB (limit 1024 MiB) deflate: return 18 MiB: bound 936 MiB at 1.6% risk
+2026-12-01 01:07:05,737 memoryos-agent INFO vm-0002: balloon 631 -> 620 MiB (limit 404 MiB) deflate: return 11 MiB: bound 367 MiB at 2.6% risk
+2026-12-01 01:07:05,738 memoryos-agent INFO vm-0003: balloon 226 -> 214 MiB (limit 554 MiB) deflate: return 12 MiB: bound 503 MiB at 2.1% risk
+2026-12-01 01:07:05,738 memoryos-agent INFO tick 155 ok | host used 2463 MiB, psi 0.00 | VMs 4/4 read, limits 2965/3840 MiB (875 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 9.9 s
+2026-12-01 01:07:15,730 memoryos-agent INFO vm-0002: balloon 620 -> 619 MiB (limit 405 MiB) deflate: hold: bound 368 MiB at 2.6% risk
+2026-12-01 01:07:15,731 memoryos-agent INFO vm-0003: balloon 214 -> 207 MiB (limit 561 MiB) deflate: return 7 MiB: bound 510 MiB at 2.1% risk
+2026-12-01 01:07:15,731 memoryos-agent INFO tick 156 ok | host used 2495 MiB, psi 0.00 | VMs 4/4 read, limits 3006/3840 MiB (834 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:07:25,739 memoryos-agent INFO vm-0002: balloon 619 -> 595 MiB (limit 429 MiB) deflate: return 24 MiB: bound 390 MiB at 2.6% risk
+2026-12-01 01:07:25,740 memoryos-agent INFO vm-0003: balloon 207 -> 209 MiB (limit 559 MiB) inflate: reclaim 2 MiB: bound 509 MiB at 2.1% risk
+2026-12-01 01:07:25,740 memoryos-agent INFO tick 157 ok | host used 2522 MiB, psi 0.00 | VMs 4/4 read, limits 3014/3840 MiB (826 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:07:35,705 memoryos-agent INFO vm-0002: balloon 595 -> 583 MiB (limit 441 MiB) deflate: return 12 MiB: bound 401 MiB at 2.7% risk
+2026-12-01 01:07:35,705 memoryos-agent INFO tick 158 ok | host used 2553 MiB, psi 0.00 | VMs 4/4 read, limits 3036/3840 MiB (804 reclaimed) | balloons: 1 changed, 0 clamped, 3 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:07:45,713 memoryos-agent INFO vm-0002: balloon 583 -> 560 MiB (limit 464 MiB) deflate: return 23 MiB: bound 421 MiB at 2.7% risk
+2026-12-01 01:07:45,713 memoryos-agent INFO vm-0003: balloon 209 -> 202 MiB (limit 566 MiB) deflate: return 7 MiB: bound 514 MiB at 2.2% risk
+2026-12-01 01:07:45,713 memoryos-agent INFO tick 159 ok | host used 2616 MiB, psi 0.00 | VMs 4/4 read, limits 3048/3840 MiB (792 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:07:55,708 memoryos-agent INFO vm-0001: balloon 0 -> 159 MiB (limit 865 MiB) inflate: reclaim 159 MiB: bound 786 MiB at 1.7% risk
+2026-12-01 01:07:55,708 memoryos-agent INFO vm-0002: balloon 560 -> 526 MiB (limit 498 MiB) deflate: return 34 MiB: bound 452 MiB at 2.7% risk
+2026-12-01 01:07:55,708 memoryos-agent INFO vm-0003: balloon 202 -> 181 MiB (limit 587 MiB) deflate: return 21 MiB: bound 533 MiB at 2.2% risk
+2026-12-01 01:07:55,708 memoryos-agent INFO tick 160 ok | host used 2680 MiB, psi 0.00 | VMs 4/4 read, limits 3078/3840 MiB (762 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:08:05,722 memoryos-agent INFO vm-0001: balloon 159 -> 179 MiB (limit 845 MiB) inflate: reclaim 20 MiB: bound 768 MiB at 1.7% risk
+2026-12-01 01:08:05,723 memoryos-agent INFO vm-0002: balloon 526 -> 507 MiB (limit 517 MiB) deflate: return 19 MiB: bound 470 MiB at 2.7% risk
+2026-12-01 01:08:05,723 memoryos-agent INFO vm-0003: balloon 181 -> 169 MiB (limit 599 MiB) deflate: return 12 MiB: bound 544 MiB at 2.2% risk
+2026-12-01 01:08:05,723 memoryos-agent INFO vm-0004: balloon 0 -> 512 MiB (limit 512 MiB) inflate: reclaim 512 MiB (step limit): bound 366 MiB at 1.7% risk
+2026-12-01 01:08:05,723 memoryos-agent INFO tick 161 ok | host used 2718 MiB, psi 0.00 | VMs 4/4 read, limits 2974/3840 MiB (866 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:08:15,772 memoryos-agent INFO vm-0001: balloon 179 -> 184 MiB (limit 840 MiB) inflate: reclaim 5 MiB: bound 764 MiB at 1.7% risk
+2026-12-01 01:08:15,787 memoryos-agent INFO vm-0002: balloon 507 -> 461 MiB (limit 563 MiB) deflate: return 46 MiB: bound 512 MiB at 2.7% risk
+2026-12-01 01:08:15,787 memoryos-agent INFO vm-0003: balloon 169 -> 166 MiB (limit 602 MiB) deflate: return 3 MiB: bound 548 MiB at 2.2% risk
+2026-12-01 01:08:15,852 memoryos-agent INFO vm-0004: balloon 512 -> 652 MiB (limit 372 MiB) inflate: reclaim 488 MiB: bound 338 MiB at 1.7% risk
+2026-12-01 01:08:15,852 memoryos-agent INFO tick 162 ok | host used 2694 MiB, psi 0.00 | VMs 4/4 read, limits 2821/3840 MiB (1019 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 9.8 s
+2026-12-01 01:08:25,714 memoryos-agent INFO vm-0001: balloon 184 -> 185 MiB (limit 839 MiB) inflate: hold: bound 763 MiB at 1.7% risk
+2026-12-01 01:08:25,714 memoryos-agent INFO vm-0002: balloon 461 -> 435 MiB (limit 589 MiB) deflate: return 26 MiB: bound 536 MiB at 2.7% risk
+2026-12-01 01:08:25,723 memoryos-agent INFO vm-0004: balloon 652 -> 649 MiB (limit 375 MiB) inflate: reclaim 384 MiB: bound 340 MiB at 1.7% risk
+2026-12-01 01:08:25,723 memoryos-agent INFO tick 163 ok | host used 2627 MiB, psi 0.00 | VMs 4/4 read, limits 2764/3840 MiB (1076 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:08:35,719 memoryos-agent INFO vm-0001: balloon 185 -> 183 MiB (limit 841 MiB) deflate: return 2 MiB: bound 764 MiB at 1.7% risk
+2026-12-01 01:08:35,719 memoryos-agent INFO vm-0002: balloon 435 -> 419 MiB (limit 605 MiB) deflate: return 16 MiB: bound 550 MiB at 2.7% risk
+2026-12-01 01:08:35,719 memoryos-agent INFO vm-0003: balloon 166 -> 151 MiB (limit 617 MiB) deflate: return 15 MiB: bound 561 MiB at 2.2% risk
+2026-12-01 01:08:35,746 memoryos-agent INFO vm-0004: balloon 649 -> 641 MiB (limit 383 MiB) inflate: reclaim 318 MiB: bound 348 MiB at 1.7% risk
+2026-12-01 01:08:35,746 memoryos-agent INFO tick 164 ok | host used 2600 MiB, psi 0.00 | VMs 4/4 read, limits 2731/3840 MiB (1109 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:08:45,782 memoryos-agent INFO vm-0001: balloon 183 -> 186 MiB (limit 838 MiB) inflate: reclaim 3 MiB: bound 762 MiB at 1.7% risk
+2026-12-01 01:08:45,786 memoryos-agent INFO vm-0002: balloon 419 -> 442 MiB (limit 582 MiB) inflate: reclaim 23 MiB: bound 529 MiB at 2.7% risk
+2026-12-01 01:08:45,786 memoryos-agent INFO vm-0003: balloon 151 -> 167 MiB (limit 601 MiB) inflate: reclaim 16 MiB: bound 547 MiB at 2.2% risk
+2026-12-01 01:08:45,786 memoryos-agent INFO vm-0004: balloon 641 -> 649 MiB (limit 375 MiB) inflate: reclaim 250 MiB: bound 340 MiB at 1.7% risk
+2026-12-01 01:08:45,786 memoryos-agent INFO tick 165 ok | host used 2546 MiB, psi 0.00 | VMs 4/4 read, limits 2688/3840 MiB (1152 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 9.9 s
+2026-12-01 01:08:55,744 memoryos-agent INFO vm-0001: balloon 186 -> 120 MiB (limit 904 MiB) deflate: return 66 MiB: bound 822 MiB at 1.7% risk
+2026-12-01 01:08:55,747 memoryos-agent INFO vm-0002: balloon 442 -> 435 MiB (limit 589 MiB) deflate: return 7 MiB: bound 535 MiB at 2.7% risk
+2026-12-01 01:08:55,752 memoryos-agent INFO vm-0003: balloon 167 -> 175 MiB (limit 593 MiB) inflate: reclaim 8 MiB: bound 539 MiB at 2.2% risk
+2026-12-01 01:08:55,753 memoryos-agent INFO vm-0004: balloon 649 -> 641 MiB (limit 383 MiB) inflate: reclaim 204 MiB: bound 348 MiB at 1.7% risk
+2026-12-01 01:08:55,753 memoryos-agent INFO tick 166 ok | host used 2520 MiB, psi 0.00 | VMs 4/4 read, limits 2608/3840 MiB (1232 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:09:05,745 memoryos-agent INFO vm-0001: balloon 120 -> 50 MiB (limit 974 MiB) deflate: return 70 MiB: bound 886 MiB at 1.7% risk
+2026-12-01 01:09:05,747 memoryos-agent INFO vm-0002: balloon 435 -> 415 MiB (limit 609 MiB) deflate: return 20 MiB: bound 554 MiB at 2.7% risk
+2026-12-01 01:09:05,747 memoryos-agent INFO vm-0003: balloon 175 -> 477 MiB (limit 291 MiB) inflate: reclaim 302 MiB: bound 265 MiB at 2.2% risk
+2026-12-01 01:09:05,750 memoryos-agent INFO vm-0004: balloon 641 -> 648 MiB (limit 376 MiB) inflate: reclaim 178 MiB: bound 342 MiB at 1.7% risk
+2026-12-01 01:09:05,751 memoryos-agent INFO tick 167 ok | host used 2503 MiB, psi 0.00 | VMs 4/4 read, limits 2640/3840 MiB (1200 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:09:15,726 memoryos-agent INFO vm-0001: balloon 50 -> 47 MiB (limit 977 MiB) deflate: return 3 MiB: bound 888 MiB at 1.8% risk
+2026-12-01 01:09:15,727 memoryos-agent INFO vm-0002: balloon 415 -> 137 MiB (limit 887 MiB) deflate: return 278 MiB: bound 806 MiB at 2.3% risk
+2026-12-01 01:09:15,728 memoryos-agent INFO vm-0003: balloon 477 -> 511 MiB (limit 257 MiB) inflate: reclaim 72 MiB: bound 233 MiB at 2.3% risk
+2026-12-01 01:09:15,729 memoryos-agent INFO vm-0004: balloon 648 -> 640 MiB (limit 384 MiB) deflate: return 8 MiB: bound 349 MiB at 1.8% risk
+2026-12-01 01:09:15,734 memoryos-agent INFO tick 168 ok | host used 2232 MiB, psi 0.00 | VMs 4/4 read, limits 2288/3840 MiB (1552 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:09:25,723 memoryos-agent INFO vm-0001: balloon 47 -> 45 MiB (limit 979 MiB) deflate: return 2 MiB: bound 890 MiB at 1.8% risk
+2026-12-01 01:09:25,724 memoryos-agent INFO vm-0002: balloon 137 -> 218 MiB (limit 806 MiB) inflate: reclaim 81 MiB: bound 733 MiB at 1.8% risk
+2026-12-01 01:09:25,766 memoryos-agent INFO vm-0003: balloon 511 -> 481 MiB (limit 287 MiB) deflate: return 30 MiB: bound 261 MiB at 2.3% risk
+2026-12-01 01:09:25,767 memoryos-agent INFO vm-0004: balloon 640 -> 630 MiB (limit 394 MiB) deflate: return 10 MiB: bound 358 MiB at 1.8% risk
+2026-12-01 01:09:25,767 memoryos-agent INFO tick 169 ok | host used 2209 MiB, psi 0.00 | VMs 4/4 read, limits 2505/3840 MiB (1335 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 9.9 s
+2026-12-01 01:09:35,723 memoryos-agent INFO vm-0001: balloon 45 -> 27 MiB (limit 997 MiB) deflate: return 18 MiB: bound 906 MiB at 1.8% risk
+2026-12-01 01:09:35,723 memoryos-agent INFO vm-0002: balloon 218 -> 46 MiB (limit 978 MiB) deflate: return 172 MiB: bound 889 MiB at 1.8% risk
+2026-12-01 01:09:35,726 memoryos-agent INFO vm-0003: balloon 481 -> 475 MiB (limit 293 MiB) deflate: return 6 MiB: bound 267 MiB at 2.3% risk
+2026-12-01 01:09:35,729 memoryos-agent INFO vm-0004: balloon 630 -> 616 MiB (limit 408 MiB) deflate: return 14 MiB: bound 371 MiB at 1.8% risk
+2026-12-01 01:09:35,729 memoryos-agent INFO tick 170 ok | host used 2327 MiB, psi 0.00 | VMs 4/4 read, limits 2466/3840 MiB (1374 reclaimed) | balloons: 4 changed, 0 clamped, 0 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:09:45,723 memoryos-agent INFO vm-0001: balloon 27 -> 0 MiB (limit 1024 MiB) deflate: return 27 MiB: bound 943 MiB at 1.8% risk
+2026-12-01 01:09:45,723 memoryos-agent INFO vm-0002: balloon 46 -> 0 MiB (limit 1024 MiB) deflate: return 46 MiB: bound 1001 MiB at 1.3% risk
+2026-12-01 01:09:45,723 memoryos-agent INFO vm-0003: balloon 475 -> 469 MiB (limit 299 MiB) deflate: return 6 MiB: bound 272 MiB at 2.3% risk
+2026-12-01 01:09:45,723 memoryos-agent INFO tick 171 ok | host used 2412 MiB, psi 0.00 | VMs 4/4 read, limits 2676/3840 MiB (1164 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:09:55,730 memoryos-agent INFO vm-0001: balloon 0 -> 194 MiB (limit 830 MiB) inflate: reclaim 194 MiB: bound 754 MiB at 1.8% risk
+2026-12-01 01:09:55,730 memoryos-agent INFO vm-0003: balloon 469 -> 477 MiB (limit 291 MiB) inflate: reclaim 8 MiB: bound 265 MiB at 2.3% risk
+2026-12-01 01:09:55,737 memoryos-agent INFO vm-0004: balloon 616 -> 608 MiB (limit 416 MiB) deflate: return 8 MiB: bound 378 MiB at 1.8% risk
+2026-12-01 01:09:55,737 memoryos-agent INFO tick 172 ok | host used 2428 MiB, psi 0.00 | VMs 4/4 read, limits 2755/3840 MiB (1085 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:10:05,724 memoryos-agent INFO vm-0001: balloon 194 -> 210 MiB (limit 814 MiB) inflate: reclaim 16 MiB: bound 740 MiB at 1.8% risk
+2026-12-01 01:10:05,724 memoryos-agent INFO vm-0003: balloon 477 -> 482 MiB (limit 286 MiB) inflate: reclaim 5 MiB: bound 260 MiB at 2.3% risk
+2026-12-01 01:10:05,724 memoryos-agent INFO vm-0004: balloon 608 -> 526 MiB (limit 498 MiB) deflate: return 82 MiB: bound 453 MiB at 1.8% risk
+2026-12-01 01:10:05,724 memoryos-agent INFO tick 173 ok | host used 2449 MiB, psi 0.00 | VMs 4/4 read, limits 2561/3840 MiB (1279 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:10:15,727 memoryos-agent INFO vm-0001: balloon 210 -> 221 MiB (limit 803 MiB) inflate: reclaim 11 MiB: bound 730 MiB at 1.8% risk
+2026-12-01 01:10:15,734 memoryos-agent INFO vm-0003: balloon 482 -> 480 MiB (limit 288 MiB) deflate: return 2 MiB: bound 262 MiB at 2.3% risk
+2026-12-01 01:10:15,734 memoryos-agent INFO vm-0004: balloon 526 -> 439 MiB (limit 585 MiB) deflate: return 87 MiB: bound 532 MiB at 1.8% risk
+2026-12-01 01:10:15,734 memoryos-agent INFO tick 174 ok | host used 2509 MiB, psi 0.00 | VMs 4/4 read, limits 2622/3840 MiB (1218 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:10:25,725 memoryos-agent INFO vm-0001: balloon 221 -> 231 MiB (limit 793 MiB) inflate: reclaim 10 MiB: bound 721 MiB at 1.8% risk
+2026-12-01 01:10:25,726 memoryos-agent INFO vm-0003: balloon 480 -> 482 MiB (limit 286 MiB) inflate: reclaim 2 MiB: bound 260 MiB at 2.3% risk
+2026-12-01 01:10:25,734 memoryos-agent INFO vm-0004: balloon 439 -> 409 MiB (limit 615 MiB) deflate: return 30 MiB: bound 559 MiB at 1.8% risk
+2026-12-01 01:10:25,734 memoryos-agent INFO tick 175 ok | host used 2540 MiB, psi 0.00 | VMs 4/4 read, limits 2700/3840 MiB (1140 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:10:35,731 memoryos-agent INFO vm-0001: balloon 231 -> 0 MiB (limit 1024 MiB) deflate: return 231 MiB: bound 975 MiB at 1.8% risk
+2026-12-01 01:10:35,732 memoryos-agent INFO vm-0003: balloon 482 -> 480 MiB (limit 288 MiB) deflate: return 2 MiB: bound 262 MiB at 2.3% risk
+2026-12-01 01:10:35,733 memoryos-agent INFO vm-0004: balloon 409 -> 408 MiB (limit 616 MiB) deflate: return 1 MiB: bound 560 MiB at 1.8% risk
+2026-12-01 01:10:35,733 memoryos-agent INFO tick 176 ok | host used 2532 MiB, psi 0.00 | VMs 4/4 read, limits 2718/3840 MiB (1122 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:10:45,728 memoryos-agent INFO vm-0001: balloon 0 -> 135 MiB (limit 889 MiB) inflate: reclaim 135 MiB: bound 808 MiB at 1.8% risk
+2026-12-01 01:10:45,732 memoryos-agent INFO vm-0003: balloon 480 -> 512 MiB (limit 256 MiB) inflate: reclaim 32 MiB: bound 230 MiB at 2.3% risk
+2026-12-01 01:10:45,733 memoryos-agent INFO vm-0004: balloon 408 -> 442 MiB (limit 582 MiB) inflate: reclaim 34 MiB: bound 529 MiB at 1.8% risk
+2026-12-01 01:10:45,733 memoryos-agent INFO tick 177 ok | host used 2527 MiB, psi 0.00 | VMs 4/4 read, limits 2952/3840 MiB (888 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:10:55,728 memoryos-agent INFO vm-0001: balloon 135 -> 151 MiB (limit 873 MiB) inflate: reclaim 16 MiB: bound 794 MiB at 1.9% risk
+2026-12-01 01:10:55,732 memoryos-agent INFO vm-0003: balloon 512 -> 510 MiB (limit 258 MiB) deflate: return 2 MiB: bound 234 MiB at 2.4% risk
+2026-12-01 01:10:55,742 memoryos-agent INFO vm-0004: balloon 442 -> 119 MiB (limit 905 MiB) deflate: return 323 MiB: bound 823 MiB at 1.9% risk
+2026-12-01 01:10:55,742 memoryos-agent INFO tick 178 ok | host used 2613 MiB, psi 0.00 | VMs 4/4 read, limits 2751/3840 MiB (1089 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:11:05,733 memoryos-agent INFO vm-0001: balloon 151 -> 150 MiB (limit 874 MiB) deflate: hold: bound 795 MiB at 1.9% risk
+2026-12-01 01:11:05,733 memoryos-agent INFO vm-0004: balloon 119 -> 313 MiB (limit 711 MiB) inflate: reclaim 194 MiB: bound 647 MiB at 1.9% risk
+2026-12-01 01:11:05,733 memoryos-agent INFO tick 179 ok | host used 2616 MiB, psi 0.00 | VMs 4/4 read, limits 3060/3840 MiB (780 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:11:15,732 memoryos-agent INFO vm-0001: balloon 150 -> 145 MiB (limit 879 MiB) deflate: return 5 MiB: bound 799 MiB at 1.9% risk
+2026-12-01 01:11:15,732 memoryos-agent INFO vm-0003: balloon 510 -> 512 MiB (limit 256 MiB) inflate: reclaim 2 MiB: bound 232 MiB at 2.4% risk
+2026-12-01 01:11:15,735 memoryos-agent INFO vm-0004: balloon 313 -> 543 MiB (limit 481 MiB) inflate: reclaim 230 MiB: bound 437 MiB at 1.9% risk
+2026-12-01 01:11:15,735 memoryos-agent INFO tick 180 ok | host used 2614 MiB, psi 0.00 | VMs 4/4 read, limits 2867/3840 MiB (973 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:11:25,728 memoryos-agent INFO vm-0001: balloon 145 -> 181 MiB (limit 843 MiB) inflate: reclaim 36 MiB: bound 766 MiB at 1.9% risk
+2026-12-01 01:11:25,729 memoryos-agent INFO vm-0004: balloon 543 -> 170 MiB (limit 854 MiB) deflate: return 373 MiB: bound 776 MiB at 1.9% risk
+2026-12-01 01:11:25,729 memoryos-agent INFO tick 181 ok | host used 2548 MiB, psi 0.00 | VMs 4/4 read, limits 2640/3840 MiB (1200 reclaimed) | balloons: 2 changed, 0 clamped, 2 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:11:35,749 memoryos-agent INFO vm-0001: balloon 181 -> 191 MiB (limit 833 MiB) inflate: reclaim 10 MiB: bound 758 MiB at 1.9% risk
+2026-12-01 01:11:35,754 memoryos-agent INFO vm-0002: balloon 0 -> 512 MiB (limit 512 MiB) inflate: reclaim 512 MiB (step limit): bound 338 MiB at 1.4% risk
+2026-12-01 01:11:35,755 memoryos-agent INFO vm-0004: balloon 170 -> 307 MiB (limit 717 MiB) inflate: reclaim 137 MiB: bound 652 MiB at 1.9% risk
+2026-12-01 01:11:35,755 memoryos-agent INFO tick 182 ok | host used 2603 MiB, psi 0.00 | VMs 4/4 read, limits 2977/3840 MiB (863 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:11:45,738 memoryos-agent INFO vm-0001: balloon 191 -> 195 MiB (limit 829 MiB) inflate: reclaim 4 MiB: bound 754 MiB at 1.9% risk
+2026-12-01 01:11:45,738 memoryos-agent INFO vm-0002: balloon 512 -> 744 MiB (limit 280 MiB) inflate: reclaim 232 MiB: bound 254 MiB at 1.4% risk
+2026-12-01 01:11:45,741 memoryos-agent INFO vm-0004: balloon 307 -> 241 MiB (limit 783 MiB) deflate: return 66 MiB: bound 712 MiB at 1.9% risk
+2026-12-01 01:11:45,741 memoryos-agent INFO tick 183 ok | host used 2398 MiB, psi 0.00 | VMs 4/4 read, limits 2318/3840 MiB (1522 reclaimed) | balloons: 3 changed, 0 clamped, 1 unchanged, 0 skipped | next in 10.0 s
+2026-12-01 01:11:46,113 memoryos-agent INFO received signal 15, stopping after the current interval
+2026-12-01 01:11:46,114 memoryos-agent INFO stopped

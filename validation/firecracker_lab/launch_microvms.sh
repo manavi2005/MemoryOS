@@ -5,9 +5,11 @@
 #   bash launch_microvms.sh up [N]                    boot N microVMs (default 4, at most 16)
 #   bash launch_microvms.sh status                    one line per microVM: process, memory, balloon, guest view
 #   bash launch_microvms.sh balloon VM MIB            set one balloon by hand and watch it move
-#   bash launch_microvms.sh watch [SECONDS] [FILE]    append one CSV row per microVM every SECONDS (default 5)
+#   bash launch_microvms.sh watch [SECONDS] [FILE]    one CSV row per microVM every SECONDS (default 5), new FILE only
 #   bash launch_microvms.sh summary FILE              summarise a CSV written by watch
-#   bash launch_microvms.sh agent-config URL [HOST]   print a MemoryOS agent config for the running microVMs
+#   bash launch_microvms.sh agent-config URL [HOST] [FIRST-LAST]
+#                                                     print a MemoryOS agent config for the running microVMs
+#                                                     (optionally only VMs FIRST to LAST, for example 5-8)
 #   bash launch_microvms.sh down                      stop every microVM (logs are kept)
 #
 # Every microVM is set up through its own Firecracker API socket with curl --unix-socket,
@@ -20,9 +22,14 @@
 # OOM kills, workload log) goes to /srv/fc-lab/run/<vm>/serial.log.
 #
 # Settings (environment variables): LAB_DIR (default /srv/fc-lab), VCPUS (default 1),
-# VM_MEM_MIB (one size for every VM instead of the table below).
+# VM_MEM_MIB (one size for every VM instead of the table below), PAIRS (PAIRS=K makes
+# VM K+1 a copy of VM 1, K+2 of VM 2 and so on: same size, profile and seed, so
+# `PAIRS=4 bash launch_microvms.sh up 8` boots two identical groups side by side).
 #
-# This script has not been run on the author's machine yet.
+# This script was run on 1 December 2026 for the first static against MemoryOS
+# comparison: 4 microVMs on Firecracker 1.18, in a Lima Linux VM with nested
+# virtualization on an Apple M4 Pro Mac. The results, and what they do and do not
+# show, are in docs/validation/firecracker-results.md.
 
 set -euo pipefail
 
@@ -31,6 +38,7 @@ LAB_DIR=${LAB_DIR:-/srv/fc-lab}
 RUN="$LAB_DIR/run"
 VCPUS=${VCPUS:-1}
 VM_MEM_MIB=${VM_MEM_MIB:-}
+PAIRS=${PAIRS:-0}
 MAX_VMS=16
 
 die() {
@@ -54,6 +62,16 @@ need() {
 # The microVM table: index -> "memory_MiB workload_family". The family names are the
 # MemoryOS workload families, so the same word is the guest's workload profile and the
 # agent's "workload" field. Seeds are 10 + index, so a rerun repeats the same schedules.
+# The table row (and seed) a VM uses: its own index, or with PAIRS=K the VM it copies.
+spec_index() {
+  local i=$1
+  if [ "$PAIRS" -gt 0 ] && [ "$i" -gt "$PAIRS" ]; then
+    echo $(((i - 1) % PAIRS + 1))
+  else
+    echo "$i"
+  fi
+}
+
 vm_spec() {
   local i=$1 mem profile
   case $(((i - 1) % 6)) in
@@ -79,10 +97,16 @@ load_env() {
 
 ensure_kvm() {
   [ -e /dev/kvm ] || die "/dev/kvm does not exist; nested virtualization is not active (see Troubleshooting in docs/validation/firecracker-lab.md)"
-  if ! { [ -r /dev/kvm ] && [ -w /dev/kvm ]; }; then
-    note "Giving $USER read/write access to /dev/kvm again (the ACL is lost when the VM reboots)"
-    sudo setfacl -m "u:${USER}:rw" /dev/kvm
+  # Every microVM opens /dev/kvm, so access must hold for the whole launch. Only the kvm
+  # group does: systemd-logind rewrites the device's access list on any login session
+  # change (sudo included), which removes a setfacl entry between one microVM and the next.
+  if ! id -nG | tr ' ' '\n' | grep -qx kvm; then
+    die "this shell is not in the kvm group, so microVMs after the first can fail with
+       'Permission denied' on /dev/kvm. Run: sudo usermod -aG kvm \$USER, then open a new shell
+       (on the Mac first close Lima's shared SSH connection:
+        ssh -F ~/.lima/fc-lab/ssh.config -O exit lima-fc-lab)."
   fi
+  [ -r /dev/kvm ] && [ -w /dev/kvm ] || die "no read/write access to /dev/kvm even in the kvm group; check: ls -l /dev/kvm"
 }
 
 # api METHOD SOCKET PATH [JSON]: one Firecracker API call. Prints the response body.
@@ -171,10 +195,10 @@ boot_fail() {
 boot_vm() {
   local i=$1 id mem profile seed dir sock pid boot_args spec
   id=$(printf 'vm-%04d' "$i")
-  spec=$(vm_spec "$i")
+  spec=$(vm_spec "$(spec_index "$i")")
   mem=${spec% *}
   profile=${spec#* }
-  seed=$((10 + i))
+  seed=$((10 + $(spec_index "$i")))
   dir="$RUN/$id"
   sock="$dir/api.sock"
   mkdir -p "$dir"
@@ -227,29 +251,38 @@ cmd_up() {
   [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le "$MAX_VMS" ] || die "N must be 1 to $MAX_VMS, got '$n'"
   [[ "$VCPUS" =~ ^[0-9]+$ ]] && [ "$VCPUS" -ge 1 ] || die "VCPUS must be a positive whole number"
   [ -z "$VM_MEM_MIB" ] || [[ "$VM_MEM_MIB" =~ ^[0-9]+$ ]] || die "VM_MEM_MIB must be a whole number of MiB"
+  [[ "$PAIRS" =~ ^[0-9]+$ ]] || die "PAIRS must be a whole number, got '$PAIRS'"
+  [ "$PAIRS" -eq 0 ] || [ "$n" -eq $((2 * PAIRS)) ] || die "PAIRS=$PAIRS needs exactly $((2 * PAIRS)) microVMs, got $n"
   need curl jq setsid pgrep cp awk seq
   load_env
   ensure_kvm
   ! any_running || die "microVMs from the last 'up' are still running. Run: bash $0 down"
 
-  # Keep the logs of the previous run, drop its disk copies.
+  # Keep the logs of the previous run, drop its disk copies. The folder is named
+  # after the time that run started, so its logs are easy to match to its CSV.
   if [ -d "$RUN" ] && [ -n "$(ls -A "$RUN" 2>/dev/null)" ]; then
-    local keep
-    keep="$LAB_DIR/results/run-$(date -u +%Y%m%dT%H%M%SZ)"
+    local keep started
+    started=$(cat "$RUN/started_utc" 2>/dev/null || true)
+    if [ -n "$started" ]; then
+      keep="$LAB_DIR/results/run-started-$started"
+    else
+      keep="$LAB_DIR/results/run-archived-$(date -u +%Y%m%dT%H%M%SZ)"
+    fi
     mkdir -p "$keep"
     for d in "$RUN"/vm-*; do
       [ -d "$d" ] || continue
       mkdir -p "$keep/$(basename "$d")"
       cp "$d"/*.log "$keep/$(basename "$d")/" 2>/dev/null || true
     done
-    cp "$RUN/vms.txt" "$keep/" 2>/dev/null || true
+    cp "$RUN/vms.txt" "$RUN/started_utc" "$keep/" 2>/dev/null || true
     rm -rf "$RUN"
     note "Logs of the previous run were kept in $keep"
   fi
   mkdir -p "$RUN"
+  date -u +%Y%m%dT%H%M%SZ >"$RUN/started_utc"
 
   for i in $(seq 1 "$n"); do
-    spec=$(vm_spec "$i")
+    spec=$(vm_spec "$(spec_index "$i")")
     total=$((total + ${spec% *}))
   done
   avail=$(host_available_mib)
@@ -390,7 +423,14 @@ cmd_watch() {
   [[ "$every" =~ ^[0-9]+$ ]] && [ "$every" -ge 1 ] || die "SECONDS must be a whole number, 1 or more"
   [ -f "$RUN/vms.txt" ] || die "no microVMs have been started. Run: bash $0 up 4"
   mkdir -p "$(dirname "$file")"
-  [ -s "$file" ] || echo "$CSV_HEADER" >"$file"
+  # Never append: two runs in one file would be summarised as one run.
+  if [ -s "$file" ]; then
+    die "$file already has data. watch writes each run to a new file, so that two runs are
+       never mixed in one summary. Use a new name, for example:
+       bash $0 watch $every $(dirname "$file")/$(basename "$file" .csv)-$(date -u +%Y%m%dT%H%M%SZ).csv
+       (or leave FILE out to get a time-stamped name in $LAB_DIR/results/)"
+  fi
+  echo "$CSV_HEADER" >"$file"
   note "Writing one row per microVM every $every s to $file. Stop with Ctrl-C."
   trap 'note "Stopped. Summarise with: bash $0 summary $file"; exit 0' INT TERM
   while :; do
@@ -454,7 +494,12 @@ cmd_summary() {
 }
 
 cmd_agent_config() {
-  local url=${1:-} host=${2:-fc-lab} insecure=false
+  local url=${1:-} host=${2:-fc-lab} range=${3:-} first=1 last=999999 insecure=false
+  if [ -n "$range" ]; then
+    [[ "$range" =~ ^([0-9]+)-([0-9]+)$ ]] || die "the VM range must look like 5-8, got '$range'"
+    first=${BASH_REMATCH[1]}
+    last=${BASH_REMATCH[2]}
+  fi
   need jq
   [ -n "$url" ] || die "usage: $0 agent-config CONSOLE_URL [HOST_NAME], for example: $0 agent-config http://127.0.0.1:8000 fc-lab"
   [ -f "$RUN/vms.txt" ] || die "no microVMs have been started (no $RUN/vms.txt). Run: bash $0 up 4"
@@ -468,7 +513,7 @@ cmd_agent_config() {
       ;;
     *) die "CONSOLE_URL must start with http:// or https://" ;;
   esac
-  awk '{ print $1, $2, $3 }' "$RUN/vms.txt" | jq -R -s \
+  awk -v first="$first" -v last="$last" '{ i = substr($1, 4) + 0; if (i >= first && i <= last) print $1, $2, $3 }' "$RUN/vms.txt" | jq -R -s \
     --arg url "$url" --arg host "$host" --arg run "$RUN" --argjson insecure "$insecure" '
     {
       console_url: $url,

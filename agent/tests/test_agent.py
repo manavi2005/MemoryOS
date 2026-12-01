@@ -14,12 +14,14 @@ import http.server
 import json
 import os
 import shutil
+import signal
 import socket
 import socketserver
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -33,7 +35,9 @@ import memoryos_agent as ma  # noqa: E402
 KEY = "mos_TestKeyDoNotUse_0123456789abcdefghijklmnop"
 MIB = 1024 * 1024
 LOGGER = ma.LOGGER_NAME
-VM_FIELDS = {"vm_id", "workload", "allocated_mib", "demand_mib", "limit_mib", "resident_mib", "major_faults"}
+VM_INT_FIELDS = {"allocated_mib", "demand_mib", "limit_mib", "resident_mib", "major_faults"}
+VM_FIELDS = VM_INT_FIELDS | {"vm_id", "workload", "backed_mib", "instance_id"}
+FC_BIN = "/usr/local/bin/firecracker"
 
 MEMINFO = """MemTotal:       {total} kB
 MemFree:         1048576 kB
@@ -136,6 +140,7 @@ class FakeFirecracker:
         self.stats = dict(stats)
         self.deflate_on_oom = deflate_on_oom
         self.stats_error = None  # (status, fault_message) to fail GET /balloon/statistics
+        self.patch_error_after = None  # fail every PATCH after this many
         self.requests = []
         fake = self
 
@@ -171,6 +176,8 @@ class FakeFirecracker:
                 length = int(self.headers.get("Content-Length", "0"))
                 body = json.loads(self.rfile.read(length).decode("utf-8") or "null")
                 fake.requests.append(("PATCH", self.path, body))
+                if fake.patch_error_after is not None and len(fake.patches) > fake.patch_error_after:
+                    return self.reply(500, {"fault_message": "the balloon device is busy"})
                 if self.path == "/balloon" and isinstance(body, dict) and "amount_mib" in body:
                     fake.stats["target_mib"] = body["amount_mib"]
                     return self.reply(204)
@@ -223,6 +230,31 @@ def write_proc(root, total_kib=64 * 1024 * 1024, available_kib=40 * 1024 * 1024,
         os.makedirs(os.path.join(root, "pressure"), exist_ok=True)
         with open(os.path.join(root, "pressure", "memory"), "w") as handle:
             handle.write(PSI.format(some=psi_some))
+
+
+def stat_line(pid, comm, starttime):
+    """A /proc/<pid>/stat line with `starttime` as field 22."""
+    fields = ["S", "1", str(pid), str(pid)] + ["0"] * 46  # fields 3 to 52
+    fields[19] = str(starttime)
+    return f"{pid} ({comm}) {' '.join(fields)}\n"
+
+
+def write_process(proc_root, pid, args, rss_kib=None, starttime=1000, comm=None):
+    """A fake /proc/<pid>: cmdline (NUL-separated), status with VmRSS (left out when None), and stat."""
+    root = os.path.join(proc_root, str(pid))
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, "cmdline"), "wb") as handle:
+        handle.write(b"".join(os.fsencode(arg) + b"\0" for arg in args))
+    if comm is None:
+        comm = os.path.basename(args[0])[:15] if args else "kthreadd"
+    status = f"Name:\t{comm}\nState:\tS (sleeping)\nPid:\t{pid}\n"
+    if rss_kib is not None:
+        status += f"VmPeak:\t{rss_kib + 4096:>8} kB\nVmHWM:\t{rss_kib + 1:>8} kB\nVmRSS:\t{rss_kib:>8} kB\n"
+    status += "Threads:\t3\n"
+    with open(os.path.join(root, "status"), "w") as handle:
+        handle.write(status)
+    with open(os.path.join(root, "stat"), "w") as handle:
+        handle.write(stat_line(pid, comm, starttime))
 
 
 def make_config(console_url, vms, simulate=False, **extra):
@@ -323,7 +355,9 @@ class StatsConversionTests(unittest.TestCase):
         self.assertEqual(reading.balloon_target_mib, 512)
         payload = reading.to_payload()
         self.assertEqual(set(payload), VM_FIELDS)
-        self.assertTrue(all(isinstance(payload[k], int) for k in VM_FIELDS - {"vm_id", "workload"}))
+        self.assertTrue(all(isinstance(payload[k], int) for k in VM_INT_FIELDS))
+        # Balloon statistics say nothing about the host side; that comes from /proc later.
+        self.assertEqual((payload["backed_mib"], payload["instance_id"]), (None, None))
 
     def test_partial_mib_rounds_to_nearest(self):
         stats = fc_stats(total_mib=4096, available_mib=4000, free_mib=4000)
@@ -678,11 +712,16 @@ class SimulateModeTests(unittest.TestCase):
             self.assertEqual(vm["limit_mib"], spec["allocated_mib"])  # balloons start empty
             self.assertTrue(32 <= vm["demand_mib"] <= vm["allocated_mib"])
             self.assertTrue(vm["demand_mib"] <= vm["resident_mib"] <= vm["allocated_mib"])
+            # Simulated VMs have no Firecracker process, so the host side is sent as null.
+            self.assertIsNone(vm["backed_mib"])
+            self.assertIsNone(vm["instance_id"])
         output = "\n".join(logs.output)
         # Asked for 2048 MiB of reclaim; the clamp allows 1024 in the first step.
         self.assertIn("vm-0001: balloon 0 -> 1024 MiB (limit 3072 MiB) inflate", output)
         self.assertIn("tick 1 ok", output)
         self.assertIn("1 changed, 1 clamped", output)
+        self.assertIn("(0 held by balloons) |", output)  # no "backed" figure without real processes
+        self.assertNotIn("not reported", output)  # and no warning about it either
         self.assertNotIn(KEY, output)
 
     def test_main_dry_run_simulate_changes_nothing(self):
@@ -770,6 +809,13 @@ class LiveModeBase(unittest.TestCase):
         self.addCleanup(fake.close)
         return fake
 
+    def start_process(self, vm_id, pid, rss_mib, starttime, equals_form=False):
+        """A fake Firecracker process for `vm_id` in the fake /proc, as launch_microvms.sh starts it."""
+        sock = os.path.join(self.tmp, f"{vm_id}.sock")
+        sock_args = [f"--api-sock={sock}"] if equals_form else ["--api-sock", sock]
+        # 700 kB over the whole MiB, to show that backed_mib rounds down.
+        write_process(self.proc, pid, [FC_BIN, *sock_args, "--id", vm_id], rss_kib=rss_mib * 1024 + 700, starttime=starttime)
+
     def vm(self, vm_id, allocated=4096, **extra):
         entry = {
             "vm_id": vm_id,
@@ -791,6 +837,7 @@ class LiveModeBase(unittest.TestCase):
 class LiveModeTests(LiveModeBase):
     def test_interval_reads_socket_and_proc_then_patches_the_balloon(self):
         fake = self.start_vm("vm-0001", fc_stats(4096, available_mib=3000, free_mib=2500, major_faults=100))
+        self.start_process("vm-0001", pid=4242, rss_mib=1630, starttime=31337)
         self.console.limits = {"vm-0001": 2560}  # asks for 1536 MiB of reclaim
         agent = self.make_agent([self.vm("vm-0001")])
         with self.assertLogs(LOGGER, level="INFO"):
@@ -810,6 +857,8 @@ class LiveModeTests(LiveModeBase):
                 "resident_mib": 1596,
                 "limit_mib": 4096,
                 "major_faults": 0,
+                "backed_mib": 1630,
+                "instance_id": "4242:31337",
             },
         )
 
@@ -917,9 +966,278 @@ class LiveModeTests(LiveModeBase):
         self.assertEqual(self.console.requests[0]["payload"]["host"]["psi_some_avg10"], 0.0)
         self.assertEqual(sum("PSI" in line for line in logs.output), 1)
 
+    def test_an_interval_with_no_vm_read_is_not_posted(self):
+        # The Console answers an empty "vms" list with HTTP 400 ("'vms' must be a
+        # non-empty list"), which the Firecracker lab hit on its first interval.
+        agent = self.make_agent([self.vm("vm-0001"), self.vm("vm-0002")])  # neither socket exists yet
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            report = agent.run_once()
+        self.assertEqual((report.status, report.vms_read, report.vms_total), ("nothing_to_post", 0, 2))
+        self.assertEqual(self.console.requests, [])
+        self.assertEqual((agent.failures, report.attempt), (0, 0))  # not a Console failure, so no backoff
+        self.assertLessEqual(report.next_delay, 10.0)
+        skipped = [line for line in logs.output if "nothing to post" in line]
+        self.assertEqual(len(skipped), 1)
+        self.assertTrue(skipped[0].startswith("WARNING:"), skipped[0])
+        self.assertIn("none of the 2 VMs could be read", skipped[0])
+
+        # As soon as one VM answers, the next interval posts as normal.
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        self.console.limits = {"vm-0001": 3072}
+        with self.assertLogs(LOGGER, level="INFO"):
+            report = agent.run_once()
+        self.assertEqual((report.status, report.vms_read), ("ok", 1))
+        self.assertEqual(len(self.console.requests), 1)
+        self.assertEqual(fake.patches, [{"amount_mib": 1024}])
+
+
+# --------------------------------------------------------------------------
+# Host memory backing each VM: the Firecracker process in a fake /proc
+# --------------------------------------------------------------------------
+
+
+class CountingProcesses(ma.FirecrackerProcesses):
+    """Counts the scans of /proc, to show the cache and the once-per-interval limit."""
+
+    scans = 0
+
+    def _scan(self):
+        if self._scanned is None:
+            self.scans += 1
+        return super()._scan()
+
+
+class FirecrackerProcessTests(unittest.TestCase):
+    def setUp(self):
+        self.proc = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.proc, True)
+        write_proc(self.proc)  # meminfo and pressure/, which the scan must skip
+        os.makedirs(os.path.join(self.proc, "self"))
+
+    def test_cmdline_status_and_stat_parsing(self):
+        self.assertEqual(
+            ma.parse_cmdline(b"firecracker\0--api-sock\0/run/fc/a.sock\0"),
+            ["firecracker", "--api-sock", "/run/fc/a.sock"],
+        )
+        self.assertEqual(ma.parse_cmdline(b""), [])  # a kernel thread
+        status = "Name:\tfirecracker\nVmHWM:\t  400000 kB\nVmRSS:\t  314572 kB\nRssAnon:\t  300000 kB\n"
+        self.assertEqual(ma.parse_vmrss_kib(status), 314572)
+        for bad in ("Name:\tkthreadd\nThreads:\t1\n", "VmRSS:\tlots kB\n", "VmRSS:\n"):
+            with self.assertRaises(ValueError, msg=bad):
+                ma.parse_vmrss_kib(bad)
+
+    def test_starttime_is_field_22_even_when_the_command_name_has_spaces_and_parentheses(self):
+        stat = stat_line(4242, "fc vm) (1", 987654)
+        self.assertEqual(ma.parse_stat_starttime(stat), 987654)
+        self.assertNotEqual(stat.split()[21], "987654")  # a naive split would read the wrong field
+        self.assertEqual(ma.parse_stat_starttime(stat_line(7, "firecracker", 0)), 0)
+        for bad in ("4242 (firecracker) S 1 2 3\n", "no parentheses here", stat_line(7, "fc", -3)):
+            with self.assertRaises(ValueError, msg=bad):
+                ma.parse_stat_starttime(bad)
+
+    def test_finds_the_process_by_either_form_of_api_sock(self):
+        write_process(self.proc, 101, [FC_BIN, "--api-sock", "/run/fc/a.sock", "--id", "a"], rss_kib=300 * 1024 + 512, starttime=5000)
+        write_process(self.proc, 102, ["firecracker", "--api-sock=/run/fc/b.sock"], rss_kib=40 * 1024, starttime=5100)
+        # Processes that mention a socket without serving it.
+        write_process(self.proc, 103, ["bash", "-c", "firecracker --api-sock /run/fc/a.sock"], rss_kib=4096)
+        write_process(self.proc, 104, ["pgrep", "-f", "--", "--api-sock /run/fc/a.sock( |$)"], rss_kib=2048)
+        write_process(self.proc, 2, [], rss_kib=None)  # a kernel thread: empty cmdline, no VmRSS
+        processes = ma.FirecrackerProcesses(self.proc)
+        a = processes.read("/run/fc/a.sock")
+        self.assertEqual((a.pid, a.backed_mib, a.instance_id), (101, 300, "101:5000"))
+        b = processes.read("/run/fc//b.sock")  # the configured path is normalised before comparing
+        self.assertEqual((b.pid, b.backed_mib, b.instance_id), (102, 40, "102:5100"))
+        with self.assertRaises(ma.BackingUnavailable) as caught:
+            processes.read("/run/fc/c.sock")
+        self.assertIn("--api-sock /run/fc/c.sock", str(caught.exception))
+
+    def test_a_process_serving_another_socket_is_ignored(self):
+        write_process(self.proc, 201, ["firecracker", "--api-sock", "/run/fc/a.sock.old"], rss_kib=1024)
+        write_process(self.proc, 202, ["firecracker", "--api-sock", "/run/fc/a"], rss_kib=1024)
+        write_process(self.proc, 203, ["firecracker", "--api-sock", "/other/run/fc/a.sock"], rss_kib=1024)
+        write_process(self.proc, 204, ["firecracker", "--api-sock"], rss_kib=1024)  # no value at all
+        with self.assertRaises(ma.BackingUnavailable):
+            ma.FirecrackerProcesses(self.proc).read("/run/fc/a.sock")
+
+    def test_the_cached_pid_is_checked_every_interval_and_rescanned_after_pid_reuse(self):
+        write_process(self.proc, 300, ["firecracker", "--api-sock", "/run/fc/a.sock"], rss_kib=100 * 1024, starttime=7000)
+        processes = CountingProcesses(self.proc)
+        first = processes.read("/run/fc/a.sock")
+        processes.begin_interval()
+        again = processes.read("/run/fc/a.sock")
+        self.assertEqual(processes.scans, 1)  # the cached pid still served the socket: no new scan
+        self.assertEqual((first.instance_id, again.instance_id), ("300:7000", "300:7000"))
+
+        # The microVM is restarted: its old pid now belongs to an unrelated
+        # process, and a new Firecracker serves the same socket.
+        write_process(self.proc, 300, ["sleep", "60"], rss_kib=512, starttime=9000)
+        write_process(self.proc, 301, ["firecracker", "--api-sock", "/run/fc/a.sock"], rss_kib=20 * 1024, starttime=9001)
+        processes.begin_interval()
+        restarted = processes.read("/run/fc/a.sock")
+        self.assertEqual((restarted.pid, restarted.backed_mib, restarted.instance_id), (301, 20, "301:9001"))
+        self.assertEqual(processes.scans, 2)
+
+        # The pid is reused by a new Firecracker for the same socket: the start
+        # time still tells the two instances apart.
+        write_process(self.proc, 301, ["firecracker", "--api-sock", "/run/fc/a.sock"], rss_kib=30 * 1024, starttime=9500)
+        processes.begin_interval()
+        self.assertEqual(processes.read("/run/fc/a.sock").instance_id, "301:9500")
+
+    def test_proc_is_scanned_at_most_once_per_interval(self):
+        processes = CountingProcesses(self.proc)
+        for sock in ("/run/fc/x.sock", "/run/fc/y.sock", "/run/fc/x.sock"):
+            with self.assertRaises(ma.BackingUnavailable):
+                processes.read(sock)
+        self.assertEqual(processes.scans, 1)
+        processes.begin_interval()
+        write_process(self.proc, 310, ["firecracker", "--api-sock", "/run/fc/x.sock"], rss_kib=8 * 1024)
+        self.assertEqual(processes.read("/run/fc/x.sock").pid, 310)  # a process that started since is found
+        self.assertEqual(processes.scans, 2)
+
+    def test_a_wrapper_and_the_firecracker_it_started_resolve_to_firecracker(self):
+        write_process(self.proc, 700, ["timeout", "900", FC_BIN, "--api-sock", "/run/fc/a.sock"], rss_kib=2 * 1024, starttime=100)
+        write_process(self.proc, 650, [FC_BIN, "--api-sock", "/run/fc/a.sock"], rss_kib=200 * 1024, starttime=101)
+        write_process(self.proc, 800, ["sudo", "firecracker", "--api-sock", "/run/fc/b.sock"], rss_kib=6 * 1024, starttime=300)
+        write_process(self.proc, 801, ["firecracker", "--api-sock", "/run/fc/b.sock"], rss_kib=90 * 1024, starttime=301)
+        processes = ma.FirecrackerProcesses(self.proc)
+        self.assertEqual(processes.read("/run/fc/a.sock").pid, 650)
+        self.assertEqual(processes.read("/run/fc/b.sock").pid, 801)
+
+    def test_the_jailer_layout_matches_by_id_inside_the_chroot(self):
+        write_process(
+            self.proc, 400, ["firecracker", "--id", "vm-7", "--start-time-us", "1", "--api-sock", "/run/firecracker.socket"],
+            rss_kib=50 * 1024, starttime=1,
+        )
+        # Started by the jailer without --api-sock: Firecracker's default path inside the chroot.
+        write_process(self.proc, 401, ["firecracker", "--id", "vm-8", "--start-time-us", "1"], rss_kib=60 * 1024, starttime=2)
+        processes = ma.FirecrackerProcesses(self.proc)
+        self.assertEqual(processes.read("/srv/jailer/firecracker/vm-7/root/run/firecracker.socket").pid, 400)
+        self.assertEqual(processes.read("/srv/jailer/firecracker/vm-8/root/run/firecracker.socket").pid, 401)
+        with self.assertRaises(ma.BackingUnavailable):
+            processes.read("/srv/jailer/firecracker/vm-9/root/run/firecracker.socket")
+        with self.assertRaises(ma.BackingUnavailable):
+            processes.read("/srv/jailer/firecracker/xvm-7/root/run/firecracker.socket")
+
+    def test_an_unreadable_process_raises_backing_unavailable(self):
+        write_process(self.proc, 900, ["firecracker", "--api-sock", "/run/fc/a.sock"], rss_kib=None)  # exiting: no VmRSS
+        processes = ma.FirecrackerProcesses(self.proc)
+        with self.assertRaises(ma.BackingUnavailable) as caught:
+            processes.read("/run/fc/a.sock")
+        self.assertIn("cannot read process 900", str(caught.exception))
+        with self.assertRaises(ma.BackingUnavailable) as caught:
+            ma.FirecrackerProcesses(os.path.join(self.proc, "missing")).read("/run/fc/a.sock")
+        self.assertIn("cannot list", str(caught.exception))
+
+
+class BackingReportTests(LiveModeBase):
+    """backed_mib and instance_id in the agent's report, against a fake /proc."""
+
+    def test_rows_carry_backed_mib_and_instance_id(self):
+        self.start_vm("vm-0001", fc_stats(1024, 600, 500))
+        self.start_vm("vm-0002", fc_stats(1024, 600, 500))
+        self.start_process("vm-0001", pid=4242, rss_mib=612, starttime=123456)
+        self.start_process("vm-0002", pid=4243, rss_mib=200, starttime=123460, equals_form=True)
+        agent = self.make_agent([self.vm("vm-0001", allocated=1024), self.vm("vm-0002", allocated=1024)])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            report = agent.run_once()
+        rows = {row["vm_id"]: row for row in self.console.requests[0]["payload"]["vms"]}
+        self.assertEqual((rows["vm-0001"]["backed_mib"], rows["vm-0001"]["instance_id"]), (612, "4242:123456"))
+        self.assertEqual((rows["vm-0002"]["backed_mib"], rows["vm-0002"]["instance_id"]), (200, "4243:123460"))
+        self.assertEqual((report.backed_total_mib, report.backed_vms), (812, 2))
+        output = "\n".join(logs.output)
+        self.assertIn("(0 held by balloons), backed 812 MiB |", output)
+        self.assertIn("vm-0001: Firecracker process 4242 found, 612 MiB resident (instance 4242:123456)", output)
+        self.assertNotIn("WARNING", output)
+
+    def test_a_missing_process_sends_null_and_warns_once_until_it_is_found(self):
+        self.start_vm("vm-0001", fc_stats(1024, 600, 500))
+        agent = self.make_agent([self.vm("vm-0001", allocated=1024)])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            first = agent.run_once()
+            agent.run_once()
+        self.assertEqual(first.status, "ok")  # the VM's row still goes out
+        for request in self.console.requests:
+            row = request["payload"]["vms"][0]
+            self.assertEqual((row["backed_mib"], row["instance_id"]), (None, None))
+        warnings = [line for line in logs.output if "not reported" in line]
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(warnings[0].startswith("WARNING:"), warnings[0])
+        self.assertIn("vm-0001: host memory backing not reported (backed_mib and instance_id sent as null)", warnings[0])
+        summaries = [line for line in logs.output if line.startswith(f"INFO:{LOGGER}:tick ")]
+        self.assertEqual(len(summaries), 2)
+        self.assertFalse(any("backed" in line for line in summaries), summaries)
+
+        self.start_process("vm-0001", pid=77, rss_mib=300, starttime=10)
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+        row = self.console.requests[-1]["payload"]["vms"][0]
+        self.assertEqual((row["backed_mib"], row["instance_id"]), (300, "77:10"))
+        self.assertIn("vm-0001: Firecracker process 77 found", "\n".join(logs.output))
+
+        # It goes away: one new warning, however many intervals it stays away.
+        shutil.rmtree(os.path.join(self.proc, "77"))
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+            agent.run_once()
+        self.assertEqual(sum("not reported" in line for line in logs.output), 1)
+
+        # It comes back as a new process: the restart is named.
+        self.start_process("vm-0001", pid=78, rss_mib=40, starttime=20)
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+        self.assertEqual(self.console.requests[-1]["payload"]["vms"][0]["instance_id"], "78:20")
+        self.assertIn("(instance 78:20, was 77:10: the microVM was restarted)", "\n".join(logs.output))
+
+    def test_a_restart_between_two_intervals_is_logged_without_a_warning(self):
+        self.start_vm("vm-0001", fc_stats(1024, 600, 500))
+        self.start_process("vm-0001", pid=500, rss_mib=300, starttime=10)
+        agent = self.make_agent([self.vm("vm-0001", allocated=1024)])
+        with self.assertLogs(LOGGER, level="INFO"):
+            agent.run_once()
+        shutil.rmtree(os.path.join(self.proc, "500"))
+        self.start_process("vm-0001", pid=501, rss_mib=35, starttime=90)
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+        self.assertEqual(self.console.requests[-1]["payload"]["vms"][0]["instance_id"], "501:90")
+        self.assertIn("was 500:10: the microVM was restarted", "\n".join(logs.output))
+        self.assertFalse(any(line.startswith("WARNING:") for line in logs.output), logs.output)
+
+    def test_only_some_vms_backed_is_shown_as_a_share(self):
+        self.start_vm("vm-0001", fc_stats(1024, 600, 500))
+        self.start_vm("vm-0002", fc_stats(1024, 600, 500))
+        self.start_process("vm-0001", pid=61, rss_mib=300, starttime=1)
+        agent = self.make_agent([self.vm("vm-0001", allocated=1024), self.vm("vm-0002", allocated=1024)])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+        self.assertIn("backed 300 MiB (1 of 2 VMs) |", "\n".join(logs.output))
+
+    def test_an_unexpected_error_reading_the_process_never_drops_the_row(self):
+        self.start_vm("vm-0001", fc_stats(1024, 600, 500))
+        agent = self.make_agent([self.vm("vm-0001", allocated=1024)])
+
+        def broken(vm):
+            raise RuntimeError("something nobody expected")
+
+        agent.fleet.read_backing = broken
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            report = agent.run_once()
+        self.assertEqual((report.status, report.vms_read), ("ok", 1))
+        row = self.console.requests[0]["payload"]["vms"][0]
+        self.assertEqual((row["backed_mib"], row["instance_id"]), (None, None))
+        self.assertIn("something nobody expected", "\n".join(logs.output))
+
+    def test_summary_says_held_by_balloons_not_reclaimed(self):
+        report = ma.IterationReport(
+            status="ok", vms_total=2, vms_read=2, tick=7, allocated_total_mib=2048, limit_total_mib=1024,
+        )
+        line = report.summary()
+        self.assertIn("limits 1024/2048 MiB (1024 held by balloons) |", line)
+        self.assertNotIn("reclaimed", line)
+        self.assertNotIn("backed", line)
+
 
 class FailsafeTests(LiveModeBase):
-    STARVING = fc_stats(3072, available_mib=64, free_mib=32, target_mib=1024, actual_mib=1024)
+    STARVING =fc_stats(3072, available_mib=64, free_mib=32, target_mib=1024, actual_mib=1024)
 
     def test_deflates_a_starving_guest_after_the_console_goes_quiet(self):
         fake = self.start_vm("vm-0001", self.STARVING)
@@ -967,6 +1285,425 @@ class FailsafeTests(LiveModeBase):
             report = agent.run_once()
         self.assertEqual(report.failsafe_deflated, 0)
         self.assertEqual(fake.patches, [])
+
+
+# --------------------------------------------------------------------------
+# Stopping safely: the deflate on exit and signal handling
+# --------------------------------------------------------------------------
+
+
+class FakeBalloonClient:
+    """Stands in for the fleet during the deflate on exit and records every call.
+
+    `failing` maps a vm_id to the exception its call raises. Each call moves
+    the one-item list `clock` on by `seconds_per_call`, to imitate a slow VM.
+    """
+
+    def __init__(self, failing=None, clock=None, seconds_per_call=0.0):
+        self.calls = []
+        self.failing = dict(failing or {})
+        self.clock = clock
+        self.seconds_per_call = seconds_per_call
+
+    def set_balloon(self, vm, amount_mib):
+        self.calls.append((vm["vm_id"], amount_mib))
+        if self.clock is not None:
+            self.clock[0] += self.seconds_per_call
+        if vm["vm_id"] in self.failing:
+            raise self.failing[vm["vm_id"]]
+
+
+EXIT_VMS = [{"vm_id": f"vm-000{i}", "api_socket": f"/run/fc/vm-000{i}.sock"} for i in range(1, 5)]
+
+
+class ExitDeflateTests(unittest.TestCase):
+    def test_every_vm_given_is_deflated_to_zero_and_logged(self):
+        client = FakeBalloonClient()
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            deflated, failed = ma.deflate_balloons_on_exit(EXIT_VMS[:3], client)
+        self.assertEqual(client.calls, [("vm-0001", 0), ("vm-0002", 0), ("vm-0003", 0)])
+        self.assertEqual((deflated, failed), (["vm-0001", "vm-0002", "vm-0003"], []))
+        output = "\n".join(logs.output)
+        for vm_id in deflated:
+            self.assertIn(f"{vm_id}: balloon deflated to 0 MiB on exit", output)
+        self.assertIn("exit: all 3 balloons deflated", output)
+
+    def test_a_failing_vm_does_not_stop_the_others(self):
+        client = FakeBalloonClient(
+            failing={
+                "vm-0002": ConnectionRefusedError(61, "Connection refused", "/run/fc/vm-0002.sock"),
+                "vm-0003": RuntimeError("something nobody expected"),
+            }
+        )
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            deflated, failed = ma.deflate_balloons_on_exit(EXIT_VMS, client)
+        self.assertEqual([vm_id for vm_id, _ in client.calls], ["vm-0001", "vm-0002", "vm-0003", "vm-0004"])
+        self.assertTrue(all(amount == 0 for _, amount in client.calls))
+        self.assertEqual((deflated, failed), (["vm-0001", "vm-0004"], ["vm-0002", "vm-0003"]))
+        output = "\n".join(logs.output)
+        self.assertIn("vm-0002: could not deflate the balloon on exit: nothing is listening", output)
+        self.assertIn("vm-0003: could not deflate the balloon on exit: something nobody expected", output)
+        self.assertIn("2 of 4 balloons were not deflated and stay at their last size: vm-0002, vm-0003", output)
+
+    def test_dry_run_deflates_nothing(self):
+        client = FakeBalloonClient()
+        self.assertEqual(ma.deflate_balloons_on_exit(EXIT_VMS, client, dry_run=True), ([], []))
+        self.assertEqual(ma.deflate_balloons_on_exit([], client), ([], []))
+        self.assertEqual(client.calls, [])
+
+    def test_vms_not_reached_before_the_deadline_are_left_and_named(self):
+        now = [0.0]
+        client = FakeBalloonClient(clock=now, seconds_per_call=15.0)
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            deflated, failed = ma.deflate_balloons_on_exit(
+                EXIT_VMS, client, deadline_seconds=20.0, clock=lambda: now[0]
+            )
+        # Calls start at 0 s and 15 s; by 30 s the deadline has passed.
+        self.assertEqual(client.calls, [("vm-0001", 0), ("vm-0002", 0)])
+        self.assertEqual((deflated, failed), (["vm-0001", "vm-0002"], ["vm-0003", "vm-0004"]))
+        self.assertIn("not reached: vm-0003, vm-0004", "\n".join(logs.output))
+
+
+class ExitDeflateLiveTests(LiveModeBase):
+    """The agent's record of what it moved, against fake Firecracker APIs on real Unix sockets."""
+
+    def test_a_hold_does_not_stop_a_balloon_that_is_still_inflating(self):
+        # The balloon is on its way from 300 to 800 MiB. The Console holds: it sends back the
+        # limit it was shown (allocated minus actual). The agent must not PATCH it to 300.
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500, target_mib=800, actual_mib=300))
+        self.console.limits = {"vm-0001": 4096 - 300}
+        agent = self.make_agent([self.vm("vm-0001")])
+        with self.assertLogs(LOGGER, level="INFO"):
+            report = agent.run_once()
+        self.assertEqual((report.changed, report.unchanged), (0, 1))
+        self.assertEqual(fake.patches, [])
+
+    def test_only_the_vms_the_agent_moved_are_deflated(self):
+        moved = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        never_targeted = self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        already_there = self.start_vm("vm-0003", fc_stats(3584, 3000, 2500, target_mib=512, actual_mib=512))
+        self.console.limits = {"vm-0001": 3072, "vm-0003": 3584}  # vm-0003 is already at that limit
+        agent = self.make_agent([self.vm("vm-0001"), self.vm("vm-0002"), self.vm("vm-0003")])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            report = agent.run_once()
+            self.assertEqual((report.changed, report.unchanged), (1, 1))
+            self.assertEqual([vm["vm_id"] for vm in agent.moved_vms()], ["vm-0001"])
+            deflated, failed = agent.deflate_on_exit()
+        self.assertEqual((deflated, failed), (["vm-0001"], []))
+        self.assertEqual(moved.patches, [{"amount_mib": 1024}, {"amount_mib": 0}])
+        self.assertEqual(never_targeted.patches, [])
+        self.assertEqual(already_there.patches, [])
+        self.assertIn("vm-0001: balloon deflated to 0 MiB on exit", "\n".join(logs.output))
+
+    def test_a_vm_whose_api_went_away_does_not_stop_the_others(self):
+        fakes = {vm_id: self.start_vm(vm_id, fc_stats(4096, 3000, 2500)) for vm_id in ("vm-0001", "vm-0002", "vm-0003")}
+        self.console.limits = {vm_id: 3072 for vm_id in fakes}
+        agent = self.make_agent([self.vm(vm_id) for vm_id in fakes])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            agent.run_once()
+            fakes["vm-0002"].close()  # the VM's API stops answering before the agent exits
+            deflated, failed = agent.deflate_on_exit()
+        self.assertEqual((deflated, failed), (["vm-0001", "vm-0003"], ["vm-0002"]))
+        self.assertEqual(fakes["vm-0001"].patches, [{"amount_mib": 1024}, {"amount_mib": 0}])
+        self.assertEqual(fakes["vm-0003"].patches, [{"amount_mib": 1024}, {"amount_mib": 0}])
+        self.assertIn("vm-0002: could not deflate the balloon on exit", "\n".join(logs.output))
+
+    def test_a_vm_that_does_not_answer_cannot_hold_up_the_exit(self):
+        hung_path = os.path.join(self.tmp, "hung.sock")
+        hung = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(hung.close)
+        hung.bind(hung_path)
+        hung.listen(8)  # takes connections into its backlog and never answers
+        good = self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        vms = [self.vm("vm-0001", api_socket=hung_path), self.vm("vm-0002")]
+        client = ma.FirecrackerFleet(proc_root=self.proc, socket_timeout=0.2)
+        started = time.monotonic()
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            deflated, failed = ma.deflate_balloons_on_exit(vms, client)
+        self.assertLess(time.monotonic() - started, 5.0)
+        self.assertEqual((deflated, failed), (["vm-0002"], ["vm-0001"]))
+        self.assertEqual(good.patches, [{"amount_mib": 0}])
+        self.assertIn("vm-0001: could not deflate the balloon on exit: timed out", "\n".join(logs.output))
+
+    def test_dry_run_moves_nothing_and_deflates_nothing(self):
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        self.console.limits = {"vm-0001": 3072}
+        agent = self.make_agent([self.vm("vm-0001")], dry_run=True)
+        client = FakeBalloonClient()
+        with self.assertLogs(LOGGER, level="INFO"):
+            self.assertEqual(agent.run_once().changed, 1)  # would change
+        self.assertEqual(agent.moved_vms(), [])
+        self.assertEqual(agent.deflate_on_exit(client), ([], []))
+        self.assertEqual(client.calls, [])
+        self.assertEqual(fake.patches, [])
+
+    def test_a_balloon_the_failsafe_moved_is_deflated_too(self):
+        starving = fc_stats(3072, available_mib=64, free_mib=32, target_mib=1024, actual_mib=1024)
+        fake = self.start_vm("vm-0001", starving)
+        now = [0.0]
+        agent = self.make_agent([self.vm("vm-0001")], console_url=closed_port_url(), clock=lambda: now[0])
+        now[0] = 3600.0
+        with self.assertLogs(LOGGER, level="INFO"):
+            self.assertEqual(agent.run_once().failsafe_deflated, 1)
+            agent.deflate_on_exit()
+        self.assertEqual(fake.patches, [{"amount_mib": 768}, {"amount_mib": 0}])
+
+
+class FakeStoppable:
+    """The part of Agent that StopSignals uses. Records which thread called stop()."""
+
+    def __init__(self):
+        self.stop_event = threading.Event()
+        self.stopped_from = None
+
+    def stop(self):
+        self.stopped_from = threading.current_thread()
+        self.stop_event.set()
+
+
+def stop_signal_numbers():
+    """The signals the agent should handle on this platform."""
+    return [signal.SIGINT, signal.SIGTERM] + ([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])
+
+
+class StopSignalsTests(unittest.TestCase):
+    def test_first_signal_stops_after_the_current_interval(self):
+        agent = FakeStoppable()
+        signals = ma.StopSignals(agent)
+        signals.interruptible = True
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            signals.handle(signal.SIGTERM)
+        self.assertTrue(signals.stop_requested)
+        self.assertTrue(agent.stop_event.wait(5))  # set from a helper thread, so wait for it
+        self.assertIsNot(agent.stopped_from, threading.current_thread())
+        self.assertIn("received SIGTERM, stopping after the current interval", "\n".join(logs.output))
+
+    def test_the_handler_never_takes_the_stop_events_lock(self):
+        # Event.wait holds the Event's lock while it checks the flag. A signal
+        # landing there must not try to take that lock again on the same thread.
+        agent = FakeStoppable()
+        lock = getattr(agent.stop_event, "_cond", None)
+        if lock is None:
+            self.skipTest("this Python's threading.Event has no _cond to hold")
+        signals = ma.StopSignals(agent)
+        returned = threading.Event()
+
+        def signal_lands_inside_event_wait():
+            with lock:
+                signals.handle(signal.SIGTERM)
+                returned.set()
+
+        with self.assertLogs(LOGGER, level="INFO"):
+            worker = threading.Thread(target=signal_lands_inside_event_wait, daemon=True)
+            worker.start()
+            worker.join(5)
+            self.assertTrue(returned.is_set(), "the signal handler blocked on the stop Event's lock")
+            self.assertTrue(agent.stop_event.wait(5))  # set once the lock was released
+        self.assertIsNot(agent.stopped_from, worker)
+
+    def test_second_signal_interrupts_the_interval_only_once(self):
+        agent = FakeStoppable()
+        signals = ma.StopSignals(agent)
+        signals.interruptible = True
+        with self.assertLogs(LOGGER, level="INFO"):
+            signals.handle(signal.SIGINT)
+            with self.assertRaises(KeyboardInterrupt):
+                signals.handle(signal.SIGINT)
+            signals.handle(signal.SIGINT)  # a third one must not cut the clean-up short
+        self.assertFalse(signals.interruptible)
+
+    def test_signals_during_the_deflate_are_only_logged(self):
+        agent = FakeStoppable()
+        signals = ma.StopSignals(agent)
+        signals.interruptible = True
+        agent.stop()
+        signals.exiting = True
+        with self.assertLogs(LOGGER, level="WARNING") as logs:
+            signals.handle(signal.SIGTERM)
+            signals.handle(signal.SIGINT)
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("while deflating balloons", logs.output[0])
+
+    def test_install_handles_sigint_sigterm_and_sighup_and_restore_puts_them_back(self):
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers can only be installed from the main thread")
+        numbers = stop_signal_numbers()
+        self.assertEqual(set(ma.StopSignals.SIGNALS), set(numbers))
+        before = [signal.getsignal(signum) for signum in numbers]
+        signals = ma.StopSignals(FakeStoppable()).install()
+        try:
+            for signum in numbers:
+                self.assertEqual(signal.getsignal(signum), signals.handle, signum)
+        finally:
+            signals.restore()
+        self.assertEqual([signal.getsignal(signum) for signum in numbers], before)
+
+    def test_sighup_ignored_under_nohup_stays_ignored(self):
+        if not hasattr(signal, "SIGHUP"):
+            self.skipTest("no SIGHUP on this platform")
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers can only be installed from the main thread")
+        previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        try:
+            signals = ma.StopSignals(FakeStoppable()).install()
+            try:
+                self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+            finally:
+                signals.restore()
+            self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+        finally:
+            signal.signal(signal.SIGHUP, previous)
+
+
+class MainExitTests(LiveModeBase):
+    """main() in live mode: what happens to the balloons when the agent exits."""
+
+    def write_config(self, vms):
+        path = os.path.join(self.tmp, "agent.json")
+        raw = {
+            "console_url": self.console.url,
+            "host_name": "fc-test",
+            "interval_seconds": 1,
+            "proc_root": self.proc,
+            "vms": vms,
+        }
+        with open(path, "w") as handle:
+            json.dump(raw, handle)
+        return path
+
+    def main(self, *flags):
+        path = self.write_config([self.vm("vm-0001"), self.vm("vm-0002")])
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            code = ma.main(["--config", path, *flags], environ={ma.API_KEY_ENV: KEY})
+        return code, "\n".join(logs.output)
+
+    def test_once_deflates_its_step_on_exit(self):
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        untouched = self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        self.console.limits = {"vm-0001": 3072}
+        code, output = self.main("--once")
+        self.assertEqual(code, ma.EXIT_OK)
+        self.assertEqual(fake.patches, [{"amount_mib": 1024}, {"amount_mib": 0}])
+        self.assertEqual(untouched.patches, [])
+        self.assertIn("vm-0001: balloon deflated to 0 MiB on exit", output)
+
+    def test_keep_balloons_on_exit_leaves_them_where_they_are(self):
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        self.console.limits = {"vm-0001": 3072}
+        code, output = self.main("--once", "--keep-balloons-on-exit")
+        self.assertEqual(code, ma.EXIT_OK)
+        self.assertEqual(fake.patches, [{"amount_mib": 1024}])
+        self.assertIn("--keep-balloons-on-exit: leaving 1 balloon at the size last set: vm-0001", output)
+
+    def test_dry_run_never_patches_even_on_exit(self):
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        self.console.limits = {"vm-0001": 3072}
+        code, output = self.main("--once", "--dry-run")
+        self.assertEqual(code, ma.EXIT_OK)
+        self.assertEqual(fake.patches, [])
+        self.assertNotIn("on exit", output)
+
+    def test_once_with_no_vm_read_posts_nothing_and_returns_1(self):
+        code, output = self.main("--once")  # no fake VM is listening
+        self.assertEqual(code, ma.EXIT_ITERATION_FAILED)
+        self.assertEqual(self.console.requests, [])
+        self.assertIn("nothing to post", output)
+
+    def stop_with_signal_during_first_interval(self, signum):
+        """Run the loop, send `signum` during its first interval, and check the clean stop."""
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers can only be installed from the main thread")
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        untouched = self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        self.console.limits = {"vm-0001": 3072}
+        answer = self.console.default_responder
+
+        def responder(payload):
+            if len(self.console.requests) == 1:  # the stop arrives during the first interval
+                os.kill(os.getpid(), signum)
+            return answer(payload)
+
+        self.console.responder = responder
+        numbers = stop_signal_numbers()
+        before = [signal.getsignal(n) for n in numbers]
+        code, output = self.main()
+        self.assertEqual(code, ma.EXIT_OK)
+        self.assertEqual(len(self.console.requests), 1)
+        self.assertEqual(fake.patches, [{"amount_mib": 1024}, {"amount_mib": 0}])
+        self.assertEqual(untouched.patches, [])
+        self.assertEqual([signal.getsignal(n) for n in numbers], before)
+        self.assertIn(f"received {signal.Signals(signum).name}, stopping after the current interval", output)
+        self.assertIn("vm-0001: balloon deflated to 0 MiB on exit", output)
+
+    def test_sigterm_stops_the_loop_then_deflates_what_it_moved(self):
+        self.stop_with_signal_during_first_interval(signal.SIGTERM)
+
+    def test_sighup_stops_the_loop_then_deflates_what_it_moved(self):
+        # The terminal or SSH session running the agent went away.
+        if not hasattr(signal, "SIGHUP"):
+            self.skipTest("this platform has no SIGHUP")
+        self.stop_with_signal_during_first_interval(signal.SIGHUP)
+
+    def test_a_failed_deflate_on_exit_makes_the_exit_code_1(self):
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        fake.patch_error_after = 1  # the inflate works, the deflate on exit does not
+        self.console.limits = {"vm-0001": 3072}
+        code, output = self.main("--once")
+        self.assertEqual(code, ma.EXIT_ITERATION_FAILED)
+        self.assertEqual(fake.patches, [{"amount_mib": 1024}, {"amount_mib": 0}])
+        self.assertIn("vm-0001: could not deflate the balloon on exit", output)
+        self.assertIn("exiting with code 1 because 1 balloon could not be deflated", output)
+
+    def test_kept_balloons_are_not_a_failed_deflate(self):
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        fake.patch_error_after = 1
+        self.console.limits = {"vm-0001": 3072}
+        code, output = self.main("--once", "--keep-balloons-on-exit")
+        self.assertEqual(code, ma.EXIT_OK)
+        self.assertEqual(fake.patches, [{"amount_mib": 1024}])
+        self.assertNotIn("exiting with code", output)
+
+    def test_second_sigint_cuts_a_hung_interval_short_and_still_deflates(self):
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers can only be installed from the main thread")
+        fake = self.start_vm("vm-0001", fc_stats(4096, 3000, 2500))
+        self.start_vm("vm-0002", fc_stats(4096, 3000, 2500))
+        self.console.limits = {"vm-0001": 3072}
+        answer = self.console.default_responder
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.console.server.handle_error = lambda request, client_address: None  # the agent hangs up on purpose
+        main_thread = threading.main_thread().ident
+
+        def responder(payload):
+            if len(self.console.requests) == 2:  # the second interval's Console request hangs
+                signal.pthread_kill(main_thread, signal.SIGINT)
+                time.sleep(0.2)
+                signal.pthread_kill(main_thread, signal.SIGINT)
+                release.wait(10)
+            return answer(payload)
+
+        self.console.responder = responder
+        started = time.monotonic()
+        code, output = self.main()
+        self.assertLess(time.monotonic() - started, 5.0)
+        self.assertEqual(code, ma.EXIT_OK)
+        self.assertEqual(fake.patches, [{"amount_mib": 1024}, {"amount_mib": 0}])
+        self.assertIn("received SIGINT again, interrupting the current interval", output)
+        self.assertIn("vm-0001: balloon deflated to 0 MiB on exit", output)
+
+    def test_help_and_docstring_document_keep_balloons_on_exit(self):
+        help_text = " ".join(ma.build_arg_parser().format_help().split())
+        self.assertIn("--keep-balloons-on-exit", help_text)
+        self.assertIn("back to 0 MiB", help_text)
+        self.assertIn("SIGHUP", help_text)
+        self.assertIn("exits with code 1", help_text)
+        self.assertIn("--keep-balloons-on-exit", ma.__doc__)
+        self.assertIn("SIGHUP", ma.__doc__)
 
 
 # --------------------------------------------------------------------------

@@ -39,9 +39,10 @@
     <div class="kpi-note">{% if used_gib is not None %}{{ used_gib }} GiB used by guests{% else %}No telemetry yet{% endif %}</div>
   </div>
   <div class="card kpi kpi-accent">
-    <div class="kpi-label">Reclaimed now</div>
+    <div class="kpi-label">Held by balloons</div>
     <div class="kpi-value">{{ host.reclaimed_gib }}<small>GiB</small></div>
     <div class="kpi-note">{{ host.reclaimed_pct }}% of allocation</div>
+    <div class="kpi-note">Allocation minus limits. On a lazily-backed host such as Firecracker, only memory the guest had touched frees host RAM.</div>
   </div>
   <div class="card kpi {% if latest.squeezed_vms %}kpi-bad{% else %}kpi-good{% endif %}">
     <div class="kpi-label">Squeezed VMs now</div>
@@ -50,12 +51,28 @@
   </div>
 </div>
 
+{% if show_backed %}
+<div class="grid grid-2 section">
+  <div class="card kpi">
+    <div class="kpi-label">Host memory backing VMs</div>
+    <div class="kpi-value">{{ backed_gib }}<small>GiB</small></div>
+    <div class="kpi-note">Firecracker process RSS: what the host really spends on these VMs.</div>
+    {% if backed_vm_count != vms|length %}<div class="kpi-note">Reported for {{ backed_vm_count }} of {{ vms|length }} VMs.</div>{% endif %}
+  </div>
+  <div class="card kpi kpi-good">
+    <div class="kpi-label">Allocated but not backed</div>
+    <div class="kpi-value">{{ unbacked_gib }}<small>GiB</small></div>
+    <div class="kpi-note">Allocation the host is not spending right now: pages a guest never touched or a balloon already freed. Reclaiming it again saves the host nothing.</div>
+  </div>
+</div>
+{% endif %}
+
 <div class="grid grid-2 section">
   <div class="card">
-    <div class="card-head"><h3>Controller</h3>{% if policy %}<span class="badge badge-ok">Reclaiming</span>{% else %}<span class="badge badge-warn">Static</span>{% endif %}</div>
+    <div class="card-head"><h3>Controller</h3>{% if policy %}<span class="badge badge-ok">Policy active</span>{% else %}<span class="badge badge-warn">Static</span>{% endif %}</div>
     <dl class="stat-list">
       <dt>Active policy</dt>
-      <dd>{% if policy %}<a href="{{ policy.get_absolute_url }}">{{ policy.name }}</a>{% else %}None. <a href="{% url 'policies:list' %}">Activate a policy</a> to start reclaiming.{% endif %}</dd>
+      <dd>{% if policy %}<a href="{{ policy.get_absolute_url }}">{{ policy.name }}</a>{% else %}None. <a href="{% url 'policies:list' %}">Activate a policy</a> to start resizing balloons.{% endif %}</dd>
       <dt>Risk budget</dt><dd>{% if policy %}{{ policy.risk_budget|as_pct:2 }}% of intervals may run short{% else %}n/a{% endif %}</dd>
       <dt>Forecaster</dt><dd>{{ controller_label }}</dd>
       <dt>Next tick</dt><dd>{{ host.sim_tick }}</dd>
@@ -76,7 +93,7 @@
 
 <section class="section card">
   <div class="card-head"><h2>Memory</h2>{% if is_twin %}<span class="badge badge-info">Simulated</span>{% endif %}</div>
-  <p class="card-sub">Allocated is what VMs asked for. Committed limits is what the host has promised after reclaim. Used is what guests actually hold.</p>
+  <p class="card-sub">Allocated is what VMs asked for. Committed limits is the most each guest can use after ballooning. Used is what guests actually hold. A Firecracker host also keeps every page a guest touched and later freed, so host memory can sit above Used and well below Committed limits.</p>
   {{ memory_spec|json_script:"host-memory-spec" }}
   <div class="chart" data-vega-spec="host-memory-spec"></div>
   <h3 class="mt-2">Squeezed VMs per interval</h3>
@@ -103,7 +120,7 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
   {% if stopped_vms %}<p class="card-sub">{{ stopped_vms }} more microVM{{ stopped_vms|pluralize }} stopped reporting over {{ stale_vm_minutes }} minutes ago. They are left out of this table, the totals above, policy CI and the risk dial until they report again.</p>{% endif %}
   <div class="table-wrap">
     <table class="table table-compact">
-      <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">Reclaimed</th><th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>
+      <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">Ballooned</th>{% if show_backed %}<th class="num" title="Host memory backing this VM: Firecracker process RSS">Backed</th>{% endif %}<th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>
       <tbody>
         {% for vm in vms %}
           <tr>
@@ -112,6 +129,7 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
             <td class="num">{{ vm.allocated_mib }} MiB</td>
             <td class="num">{{ vm.current_limit_mib }} MiB</td>
             <td class="num {% if vm.reclaimed %}text-ok{% endif %}">{{ vm.reclaimed }} MiB</td>
+            {% if show_backed %}<td class="num">{% if vm.backed_mib is not None %}{{ vm.backed_mib }} MiB{% else %}<span class="faint">n/a</span>{% endif %}</td>{% endif %}
             <td><progress class="meter" value="{{ vm.current_limit_mib }}" max="{{ vm.allocated_mib }}">{{ vm.limit_pct }}%</progress></td>
             <td>{% if vm.latency_critical %}<span class="badge badge-accent">Latency critical</span>{% endif %}</td>
             <td class="num">{% if vm.last_squeeze is not None %}<span class="text-warn">t{{ vm.last_squeeze }}</span>{% else %}<span class="faint">never</span>{% endif %}</td>
@@ -139,7 +157,7 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
             <td class="small">{{ d.reason }}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="5" class="muted">No decisions yet. Static allocation never moves a limit; activate a policy to see reclaim decisions.</td></tr>
+          <tr><td colspan="5" class="muted">No decisions yet. Static allocation never moves a limit; activate a policy to see balloon decisions.</td></tr>
         {% endfor %}
       </tbody>
     </table>

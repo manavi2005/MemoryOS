@@ -1,0 +1,982 @@
+{
+  "verdict": {
+    "verdict": "INVALID",
+    "reasons": [
+      "In Phase 1 meanM/meanS was 0.6679, 0.3321 away from 1 (the limit is 0.05): the groups were not matched."
+    ],
+    "reduction": 0.24994746574766746,
+    "phase1_ratio": 0.6678810245833984,
+    "best_achievable_reduction": 0.33668560234606293,
+    "rule": "reduction = 1 - meanM/meanS over Phase 2 (sample means). VALIDITY first: if in Phase 1 |meanM/meanS - 1| > 0.05 the groups were not matched and the verdict is INVALID (still report everything). If any S VM had an OOM kill or killed step in Phase 2, verdict INVALID (the workload itself broke). Otherwise: SUCCESS if reduction >= 0.15 and M had zero guest OOM kills and zero killed steps in Phase 2; PARTIAL if reduction >= 0.05 (with or without kills in M) and not SUCCESS; FAILURE if reduction < 0.05, or if the Linux VM's host_available_mib fell below 256 MiB at any Phase 2 sample.",
+    "applied_order": [
+      "INVALID if Phase 1 or Phase 2 has no complete sample, because the means cannot be compared.",
+      "INVALID if the Phase 1 ratio meanM/meanS is more than 0.05 away from 1.",
+      "INVALID if any S VM had a guest OOM kill or a killed workload step in Phase 2.",
+      "FAILURE if the Linux VM's host_available_mib was below 256 MiB in any row recorded in Phase 2, or if reduction < 0.05.",
+      "SUCCESS if reduction >= 0.15 and the M VMs had no guest OOM kill and no killed step in Phase 2.",
+      "PARTIAL otherwise (reduction >= 0.05, with or without kills in M)."
+    ]
+  },
+  "inputs": {
+    "first_sample_epoch": 1796112603,
+    "first_sample_utc": "2026-12-01T08:10:03Z",
+    "live_start_epoch": 1796114321.0,
+    "live_start_utc": "2026-12-01T08:38:41Z",
+    "live_minutes": 60.0,
+    "live_end_epoch": 1796117921.0,
+    "live_end_utc": "2026-12-01T09:38:41Z",
+    "static_vms": [
+      "vm-0001",
+      "vm-0002",
+      "vm-0003",
+      "vm-0004"
+    ],
+    "managed_vms": [
+      "vm-0005",
+      "vm-0006",
+      "vm-0007",
+      "vm-0008"
+    ],
+    "csv": "docs/validation/firecracker/run-c/run-c.csv",
+    "serial_dir": "docs/validation/firecracker/run-c/serial",
+    "agent_log": "docs/validation/firecracker/run-c/agent/agent-c-managed-phase2.log"
+  },
+  "samples": {
+    "sample_times": 883,
+    "complete": 883,
+    "dropped": 0,
+    "dropped_missing_rows": 0,
+    "dropped_missing_rss": 0,
+    "duplicate_rows": 0
+  },
+  "phases": {
+    "phase1": {
+      "start_epoch": 1796112603,
+      "end_epoch": 1796114321.0,
+      "start_utc": "2026-12-01T08:10:03Z",
+      "end_utc": "2026-12-01T08:38:41Z",
+      "planned_minutes": 28.633333333333333,
+      "covered_minutes": 28.616666666666667,
+      "complete_samples": 260
+    },
+    "phase2": {
+      "start_epoch": 1796114321.0,
+      "end_epoch": 1796117921.0,
+      "start_utc": "2026-12-01T08:38:41Z",
+      "end_utc": "2026-12-01T09:38:41Z",
+      "planned_minutes": 60.0,
+      "covered_minutes": 59.93333333333333,
+      "complete_samples": 618
+    }
+  },
+  "groups": {
+    "S": {
+      "vms": [
+        "vm-0001",
+        "vm-0002",
+        "vm-0003",
+        "vm-0004"
+      ],
+      "overhead_sum_mib": 133.0,
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 1700.803846153846,
+          "time_weighted_mean": 1768.4737914967968,
+          "peak": 2435.0,
+          "min": 301.0
+        },
+        "balloon_actual": {
+          "samples": 260,
+          "mean": 0.0,
+          "time_weighted_mean": 0.0,
+          "peak": 0.0,
+          "min": 0.0
+        },
+        "in_use": {
+          "samples": 260,
+          "mean": 1491.0346153846153,
+          "time_weighted_mean": 1554.4283634245778,
+          "peak": 2284.0,
+          "min": 249.0
+        },
+        "floor": {
+          "samples": 260,
+          "mean": 1624.0346153846153,
+          "time_weighted_mean": 1687.4283634245778,
+          "peak": 2417.0,
+          "min": 382.0
+        },
+        "oom_kills": 0,
+        "killed_steps": 0,
+        "major_faults": 1976,
+        "lateness": {
+          "steps": 21,
+          "mean_s": 495.7319047619048,
+          "p95_s": 873.41,
+          "max_s": 1216.37
+        }
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 2772.116504854369,
+          "time_weighted_mean": 2758.5959877403175,
+          "peak": 2961.0,
+          "min": 2437.0
+        },
+        "balloon_actual": {
+          "samples": 618,
+          "mean": 0.0,
+          "time_weighted_mean": 0.0,
+          "peak": 0.0,
+          "min": 0.0
+        },
+        "in_use": {
+          "samples": 618,
+          "mean": 1780.2653721682848,
+          "time_weighted_mean": 1805.0130955697966,
+          "peak": 2645.0,
+          "min": 988.0
+        },
+        "floor": {
+          "samples": 618,
+          "mean": 1913.2653721682848,
+          "time_weighted_mean": 1938.0130955697966,
+          "peak": 2778.0,
+          "min": 1121.0
+        },
+        "oom_kills": 0,
+        "killed_steps": 0,
+        "major_faults": 0,
+        "lateness": {
+          "steps": 350,
+          "mean_s": 930.4101142857143,
+          "p95_s": 3272.4055000000003,
+          "max_s": 3747.31
+        }
+      }
+    },
+    "M": {
+      "vms": [
+        "vm-0005",
+        "vm-0006",
+        "vm-0007",
+        "vm-0008"
+      ],
+      "overhead_sum_mib": 124.0,
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 1135.9346153846154,
+          "time_weighted_mean": 1188.610658124636,
+          "peak": 1824.0,
+          "min": 226.0
+        },
+        "balloon_actual": {
+          "samples": 260,
+          "mean": 0.0,
+          "time_weighted_mean": 0.0,
+          "peak": 0.0,
+          "min": 0.0
+        },
+        "in_use": {
+          "samples": 260,
+          "mean": 978.2192307692308,
+          "time_weighted_mean": 1025.351776354106,
+          "peak": 1669.0,
+          "min": 196.0
+        },
+        "floor": {
+          "samples": 260,
+          "mean": 1102.2192307692308,
+          "time_weighted_mean": 1149.351776354106,
+          "peak": 1793.0,
+          "min": 320.0
+        },
+        "oom_kills": 0,
+        "killed_steps": 0,
+        "major_faults": 1976,
+        "lateness": {
+          "steps": 6,
+          "mean_s": 367.34999999999997,
+          "p95_s": 1073.1999999999998,
+          "max_s": 1081.34
+        }
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 2079.233009708738,
+          "time_weighted_mean": 2070.2425466703817,
+          "peak": 2622.0,
+          "min": 1770.0
+        },
+        "balloon_actual": {
+          "samples": 618,
+          "mean": 523.1650485436893,
+          "time_weighted_mean": 493.3496795764837,
+          "peak": 1266.0,
+          "min": 0.0
+        },
+        "in_use": {
+          "samples": 618,
+          "mean": 1714.784789644013,
+          "time_weighted_mean": 1702.3361660629703,
+          "peak": 2223.0,
+          "min": 1090.0
+        },
+        "floor": {
+          "samples": 618,
+          "mean": 1838.784789644013,
+          "time_weighted_mean": 1826.3361660629703,
+          "peak": 2347.0,
+          "min": 1214.0
+        },
+        "oom_kills": 0,
+        "killed_steps": 0,
+        "major_faults": 55,
+        "lateness": {
+          "steps": 102,
+          "mean_s": 2957.725588235295,
+          "p95_s": 4655.507,
+          "max_s": 4833.19
+        }
+      }
+    }
+  },
+  "pairs": [
+    {
+      "profile": "web",
+      "static_vm": "vm-0001",
+      "managed_vm": "vm-0005",
+      "static_mean_rss_mib": 757.65857605178,
+      "managed_mean_rss_mib": 680.0631067961165,
+      "reduction": 0.10241482338921015
+    },
+    {
+      "profile": "batch",
+      "static_vm": "vm-0002",
+      "managed_vm": "vm-0006",
+      "static_mean_rss_mib": 773.8754045307444,
+      "managed_mean_rss_mib": 532.8640776699029,
+      "reduction": 0.31143427669339574
+    },
+    {
+      "profile": "agent_sandbox",
+      "static_vm": "vm-0003",
+      "managed_vm": "vm-0007",
+      "static_mean_rss_mib": 540.4692556634304,
+      "managed_mean_rss_mib": 448.0242718446602,
+      "reduction": 0.17104577707254276
+    },
+    {
+      "profile": "ci_build",
+      "static_vm": "vm-0004",
+      "managed_vm": "vm-0008",
+      "static_mean_rss_mib": 700.1132686084143,
+      "managed_mean_rss_mib": 418.28155339805824,
+      "reduction": 0.4025515982157303
+    }
+  ],
+  "vms": {
+    "vm-0001": {
+      "group": "S",
+      "allocated_mib": 1024.0,
+      "overhead_raw_mib": 33.0,
+      "overhead_mib": 33.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0001.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 550.2307692307693,
+          "time_weighted_mean": 570.3284799068142,
+          "peak": 756.0,
+          "min": 80.0
+        },
+        "min_guest_available_mib": 264.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 757.65857605178,
+          "time_weighted_mean": 757.5137921426581,
+          "peak": 760.0,
+          "min": 756.0
+        },
+        "min_guest_available_mib": 266.0,
+        "major_faults": 0,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      }
+    },
+    "vm-0002": {
+      "group": "S",
+      "allocated_mib": 1024.0,
+      "overhead_raw_mib": 31.0,
+      "overhead_mib": 31.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0002.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 438.1576923076923,
+          "time_weighted_mean": 458.58270238788583,
+          "peak": 679.0,
+          "min": 80.0
+        },
+        "min_guest_available_mib": 337.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 773.8754045307444,
+          "time_weighted_mean": 768.1518528838117,
+          "peak": 868.0,
+          "min": 680.0
+        },
+        "min_guest_available_mib": 149.0,
+        "major_faults": 0,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      }
+    },
+    "vm-0003": {
+      "group": "S",
+      "allocated_mib": 768.0,
+      "overhead_raw_mib": 27.0,
+      "overhead_mib": 27.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0003.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 318.1576923076923,
+          "time_weighted_mean": 331.5,
+          "peak": 488.0,
+          "min": 75.0
+        },
+        "min_guest_available_mib": 273.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 540.4692556634304,
+          "time_weighted_mean": 539.4196154917804,
+          "peak": 549.0,
+          "min": 489.0
+        },
+        "min_guest_available_mib": 217.0,
+        "major_faults": 0,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      }
+    },
+    "vm-0004": {
+      "group": "S",
+      "allocated_mib": 1024.0,
+      "overhead_raw_mib": 42.0,
+      "overhead_mib": 42.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0004.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 394.2576923076923,
+          "time_weighted_mean": 408.06260920209667,
+          "peak": 512.0,
+          "min": 66.0
+        },
+        "min_guest_available_mib": 513.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 700.1132686084143,
+          "time_weighted_mean": 693.5107272220674,
+          "peak": 784.0,
+          "min": 512.0
+        },
+        "min_guest_available_mib": 241.0,
+        "major_faults": 0,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      }
+    },
+    "vm-0005": {
+      "group": "M",
+      "allocated_mib": 1024.0,
+      "overhead_raw_mib": 32.0,
+      "overhead_mib": 32.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0005.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 404.58846153846156,
+          "time_weighted_mean": 422.31188118811883,
+          "peak": 584.0,
+          "min": 63.0
+        },
+        "min_guest_available_mib": 436.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 680.0631067961165,
+          "time_weighted_mean": 677.7594037336305,
+          "peak": 757.0,
+          "min": 553.0
+        },
+        "min_guest_available_mib": 91.0,
+        "major_faults": 0,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 43,
+          "reversals": 18,
+          "inflated_mib": 999.0,
+          "deflated_mib": 711.0
+        },
+        "balloon_actual": {
+          "changes": 183,
+          "reversals": 8,
+          "inflated_mib": 841.0,
+          "deflated_mib": 631.0
+        },
+        "rows_without_rss": 0
+      }
+    },
+    "vm-0006": {
+      "group": "M",
+      "allocated_mib": 1024.0,
+      "overhead_raw_mib": 31.0,
+      "overhead_mib": 31.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0006.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 322.79615384615386,
+          "time_weighted_mean": 339.6607454863133,
+          "peak": 546.0,
+          "min": 61.0
+        },
+        "min_guest_available_mib": 470.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 532.8640776699029,
+          "time_weighted_mean": 540.550849818891,
+          "peak": 718.0,
+          "min": 196.0
+        },
+        "min_guest_available_mib": 3.0,
+        "major_faults": 42,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 39,
+          "reversals": 17,
+          "inflated_mib": 559.0,
+          "deflated_mib": 146.0
+        },
+        "balloon_actual": {
+          "changes": 171,
+          "reversals": 1,
+          "inflated_mib": 526.0,
+          "deflated_mib": 113.0
+        },
+        "rows_without_rss": 0
+      }
+    },
+    "vm-0007": {
+      "group": "M",
+      "allocated_mib": 768.0,
+      "overhead_raw_mib": 28.0,
+      "overhead_mib": 28.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0007.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 226.80384615384617,
+          "time_weighted_mean": 237.58211997670355,
+          "peak": 373.0,
+          "min": 49.0
+        },
+        "min_guest_available_mib": 389.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 448.0242718446602,
+          "time_weighted_mean": 447.62663694622455,
+          "peak": 541.0,
+          "min": 338.0
+        },
+        "min_guest_available_mib": 15.0,
+        "major_faults": 13,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 76,
+          "reversals": 16,
+          "inflated_mib": 1293.0,
+          "deflated_mib": 856.0
+        },
+        "balloon_actual": {
+          "changes": 229,
+          "reversals": 6,
+          "inflated_mib": 712.0,
+          "deflated_mib": 463.0
+        },
+        "rows_without_rss": 0
+      }
+    },
+    "vm-0008": {
+      "group": "M",
+      "allocated_mib": 1024.0,
+      "overhead_raw_mib": 33.0,
+      "overhead_mib": 33.0,
+      "overhead_samples": 260,
+      "serial": {
+        "file": "docs/validation/firecracker/run-c/serial/vm-0008.log",
+        "mapping": "mapped: wall time = first sample's epoch + guest uptime (one workload start line)"
+      },
+      "phase1": {
+        "rss": {
+          "samples": 260,
+          "mean": 181.74615384615385,
+          "time_weighted_mean": 189.0559114735003,
+          "peak": 321.0,
+          "min": 53.0
+        },
+        "min_guest_available_mib": 695.0,
+        "major_faults": 494,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "balloon_actual": {
+          "changes": 0,
+          "reversals": 0,
+          "inflated_mib": 0.0,
+          "deflated_mib": 0.0
+        },
+        "rows_without_rss": 0
+      },
+      "phase2": {
+        "rss": {
+          "samples": 618,
+          "mean": 418.28155339805824,
+          "time_weighted_mean": 404.3056561716356,
+          "peak": 834.0,
+          "min": 175.0
+        },
+        "min_guest_available_mib": 89.0,
+        "major_faults": 0,
+        "oom_kills_balloon_stats": 0,
+        "oom_kills_recorder_serial": 0,
+        "oom_kills_serial_log": 0,
+        "oom_kills_serial_log_whole_file": null,
+        "oom_kills": 0,
+        "killed_steps_recorder": 0,
+        "killed_steps_serial_log": 0,
+        "killed_steps_serial_log_whole_file": null,
+        "killed_steps": 0,
+        "balloon_target": {
+          "changes": 18,
+          "reversals": 9,
+          "inflated_mib": 318.0,
+          "deflated_mib": 318.0
+        },
+        "balloon_actual": {
+          "changes": 91,
+          "reversals": 3,
+          "inflated_mib": 304.0,
+          "deflated_mib": 304.0
+        },
+        "rows_without_rss": 0
+      }
+    }
+  },
+  "host": {
+    "phase1": {
+      "min_available_mib_all_rows": 9167.0,
+      "min_available_mib_complete_samples": 9167.0
+    },
+    "phase2": {
+      "min_available_mib_all_rows": 7816.0,
+      "min_available_mib_complete_samples": 7816.0
+    }
+  },
+  "agent_log": {
+    "alignment": "converted with the given offset (log clock = UTC-6 h)",
+    "utc_offset_hours": -6.0,
+    "vms": {
+      "vm-0005": {
+        "phase2": {
+          "changes": 43,
+          "reversals": 18,
+          "inflated_mib": 999.0,
+          "deflated_mib": 711.0
+        },
+        "whole_log": {
+          "changes": 45,
+          "reversals": 19,
+          "inflated_mib": 1001.0,
+          "deflated_mib": 1001.0
+        }
+      },
+      "vm-0006": {
+        "phase2": {
+          "changes": 39,
+          "reversals": 17,
+          "inflated_mib": 559.0,
+          "deflated_mib": 146.0
+        },
+        "whole_log": {
+          "changes": 41,
+          "reversals": 17,
+          "inflated_mib": 559.0,
+          "deflated_mib": 559.0
+        }
+      },
+      "vm-0007": {
+        "phase2": {
+          "changes": 76,
+          "reversals": 16,
+          "inflated_mib": 1293.0,
+          "deflated_mib": 856.0
+        },
+        "whole_log": {
+          "changes": 78,
+          "reversals": 17,
+          "inflated_mib": 1293.0,
+          "deflated_mib": 1293.0
+        }
+      },
+      "vm-0008": {
+        "phase2": {
+          "changes": 18,
+          "reversals": 9,
+          "inflated_mib": 318.0,
+          "deflated_mib": 318.0
+        },
+        "whole_log": {
+          "changes": 18,
+          "reversals": 9,
+          "inflated_mib": 318.0,
+          "deflated_mib": 318.0
+        }
+      }
+    }
+  },
+  "warnings": [
+    "vm-0001: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+    "vm-0002: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+    "vm-0003: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+    "vm-0004: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+    "vm-0005: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+    "vm-0006: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+    "vm-0007: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings.",
+    "vm-0008: the first CSV row already had guest readings, so recording may have started after boot, so the uptime mapping places serial lines late by up to the time between boot and the first sample; the verdict uses the recorder columns when they have readings."
+  ]
+}

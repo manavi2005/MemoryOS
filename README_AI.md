@@ -22,7 +22,11 @@ host agent or digital twin -> VM working-set estimates (every 10 s)
      realized misses drift (Gibbs and Candes, 2021)
   -> MemoryOS strategy (engine/memoryos_strategy.py): limit = bound x (1 + headroom),
      never below the VM's floor, latency-critical VMs untouched, reclaim at most
-     max_step per tick, back off after any squeeze
+     max_step per tick, back off after any squeeze; never lower a limit, in one
+     decision, by more than the memory the host has backed and the guest is not
+     using (from each VM's Firecracker RSS), with hysteresis that is slow to take
+     memory and quick to give it back (a limit drops only after its target has
+     stayed more than 64 MiB below it for 3 ticks in a row; rises apply at once)
   -> balloon target per VM -> ControllerDecision rows with a reason -> console
 ```
 
@@ -39,7 +43,8 @@ miss rate tracks the budget, whatever the model's own errors are.
 287,600 rows from five simulated fleet types; evaluated on 287,600 rows from
 different random seeds. Lower pinball loss is a better 90th-percentile forecast.
 "Memory reserved" is the calibrated bound as a fraction of allocation at a 2% risk
-budget (lower means more memory can be reclaimed at the same risk).
+budget (lower means a tighter bound at the same risk, which leaves more room to
+overcommit).
 
 | Forecaster | Pinball loss | Miss rate after calibration (target 2%) | Memory reserved |
 |---|---|---|---|
@@ -106,11 +111,26 @@ token counts, latency, and verification result.
 
 ## Known limitations
 
-- All forecasting results come from the digital twin's synthetic workloads. Real
-  telemetry will differ; the conformal layer is designed to absorb that, but it has
-  not been measured on a live fleet.
+- Most forecasting results come from the digital twin's synthetic workloads. On
+  five working-set traces recorded from real programs on a real Linux kernel, the
+  calibrated bounds stayed within the 2%, 5% and 10% budgets on every trace, and
+  closed-loop misses in that lab pooled 2.28% at a 2% budget
+  (`docs/validation/README.md`). It has not been measured on a production fleet.
+- On real Firecracker microVMs (Run B, one 15-minute live run, 1 December 2026) the
+  controller caused no guest OOM kills (though guests fell to 15 to 51 MiB
+  available) but saved no host memory on average. Its
+  20-second horizon, limit = bound x 1.10 and no dwell time made each balloon
+  reverse direction 24 to 43 times in 15 minutes, handing back about 2.7 GiB that
+  was then faulted in again, and it inflated balloons over memory the host had
+  never backed. The fixes are implemented: the controller never lowers a limit, in
+  one decision, by more than the memory the host has backed and the guest is not
+  using (from each VM's Firecracker RSS), with hysteresis that is slow to take
+  memory and quick to give it back, and it resets a VM's history when its guest
+  reboots. They are first tested in Run C, 4 static and 4 managed microVMs side by
+  side; result pending (`docs/validation/firecracker-results.md`).
 - The risk budget holds on average over long runs. In short windows (40 minutes)
-  a single VM's miss rate was measured as high as 5 to 7.5% at a 2% budget.
+  a single VM's miss rate was measured as high as 5.8% (web_mix) to 7.9%
+  (drifting) at a 2% budget.
 - After a large burst, calibration keeps a VM near its full allocation for 20 to 40
   minutes, which costs reclaim.
 - The Claude integration is tested against the SDK's request and response shapes

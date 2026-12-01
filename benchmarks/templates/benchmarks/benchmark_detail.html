@@ -52,6 +52,7 @@
       {% else %}
         No baseline to compare with.
       {% endif %}
+      All figures are simulated.
     </p>
     <div class="grid grid-4">
       <div class="kpi">
@@ -84,7 +85,7 @@
     <h2>Results by strategy</h2>
     <span class="badge badge-info">Simulated</span>
   </div>
-  <p class="card-sub">Density and latency are measured against static allocation on a host that never runs short. GiB values are averages over the run unless marked peak.</p>
+  <p class="card-sub">Density and latency are measured against static allocation without overcommit, on a host that never runs short. On a lazily-backed hypervisor such as Firecracker, untouched memory already costs the host nothing, so read the density gains as upper bounds. GiB values are averages over the run unless marked peak.</p>
   <div class="table-wrap">
     <table class="table">
       <thead>
@@ -130,7 +131,7 @@
   <div class="card section">
     {{ specs.committed|json_script:"spec-committed" }}
     <div class="chart chart-tall" data-vega-spec="spec-committed"></div>
-    <p class="legend-note small muted">Committed memory is what the host has promised to VMs. Lower lines leave more room for extra VMs.</p>
+    <p class="legend-note small muted">Committed memory is what the host has promised to VMs. In the twin's model, lower lines leave more room for extra VMs.</p>
   </div>
   <div class="grid grid-2 section">
     <div class="card">

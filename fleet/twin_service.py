@@ -4,6 +4,7 @@ These are the only functions in the fleet app that call the engine. Views,
 the demo builder, and the ingest API go through them.
 """
 
+import logging
 import math
 import re
 
@@ -20,6 +21,8 @@ from engine.workloads import demand_matrix
 
 from .models import STALE_VM_TICKS, Alert, ControllerDecision, Host, HostSample, MicroVM, VMSample
 
+logger = logging.getLogger(__name__)
+
 MAX_DECISIONS_PER_CALL = 1500
 MAX_INGEST_VMS = 512
 # VMs an agent host may keep on record. Room for a full report plus VMs that
@@ -28,7 +31,9 @@ MAX_VMS_PER_HOST = 2 * MAX_INGEST_VMS
 MAX_MIB = 4 * 1024 * 1024  # 4 TiB, far above any real microVM
 VM_ID_MAX = 64
 VM_ID_RE = re.compile(r"[A-Za-z0-9._:-]+")  # ASCII only, so ids cannot imitate each other
+INSTANCE_ID_MAX = 64
 PRUNE_EVERY_TICKS = 360  # agent hosts drop old telemetry once an hour of reports
+REASON_GUEST_REBOOTED = "guest rebooted: history reset"
 
 
 class TwinError(Exception):
@@ -431,6 +436,17 @@ def validate_ingest_payload(payload):
         demand = _whole_mib(row.get("demand_mib"), "demand_mib", vm_id)
         limit = _whole_mib(row.get("limit_mib", allocated), "limit_mib", vm_id)
         resident = _whole_mib(row.get("resident_mib", demand), "resident_mib", vm_id)
+        backed = row.get("backed_mib")
+        backed = None if backed is None else _whole_mib(backed, "backed_mib", vm_id)
+        instance_id = row.get("instance_id")
+        if instance_id is not None and (
+            not isinstance(instance_id, str)
+            or not 1 <= len(instance_id) <= INSTANCE_ID_MAX
+            or not instance_id.isprintable()
+        ):
+            raise TwinError(
+                f"'instance_id' for VM {vm_id} must be null or a string of 1 to {INSTANCE_ID_MAX} printable characters."
+            )
         workload = row.get("workload")
         workload = workload if isinstance(workload, str) and workload in WORKLOAD_FAMILIES else "web"
         clean.append(
@@ -441,6 +457,8 @@ def validate_ingest_payload(payload):
                 "demand_mib": demand,
                 "limit_mib": min(limit, allocated),
                 "resident_mib": resident,
+                "backed_mib": backed,
+                "instance_id": instance_id,
             }
         )
     return {"used_mib": used, "psi_some_avg10": psi}, clean
@@ -448,15 +466,19 @@ def validate_ingest_payload(payload):
 
 # Per-VM fields of a saved MemoryOS state (engine/memoryos_strategy.py get_state).
 _CONFORMAL_PER_VM = ("alpha_t", "scores", "scale", "misses", "checks")
+# Optional per-VM lists at the top level of the state, with the value a new VM starts from.
+# States saved before a key existed simply do not have it.
+_OPTIONAL_PER_VM = (("inflate_streak", 0), ("inflate_streak_max", None))
 
 
-def remap_strategy_state(state, old_ids, new_ids):
+def remap_strategy_state(state, old_ids, new_ids, fresh=()):
     """
     A saved MemoryOS state for `old_ids`, rearranged for `new_ids` by vm_id.
 
-    VMs that are new start fresh (no residuals, no pending bounds, no back-off).
-    Returns None when the state cannot be read, so the controller just starts
-    learning again instead of failing the report.
+    VMs that are new start fresh (no residuals, no pending bounds, no back-off,
+    no inflate streak), and so do the vm_ids in `fresh` (a guest that rebooted
+    under the same name). Returns None when the state cannot be read, so the
+    controller just starts learning again instead of failing the report.
     """
     try:
         if not isinstance(state, dict) or not state or not isinstance(old_ids, list):
@@ -464,7 +486,8 @@ def remap_strategy_state(state, old_ids, new_ids):
         n_old = len(old_ids)
         if int(state.get("n", -1)) != n_old or len(set(old_ids)) != n_old:
             return None
-        index = {vm_id: i for i, vm_id in enumerate(old_ids)}
+        fresh = set(fresh)
+        index = {vm_id: i for i, vm_id in enumerate(old_ids) if vm_id not in fresh}
         pick = [index.get(vm_id) for vm_id in new_ids]
 
         def take(values, default):
@@ -489,6 +512,9 @@ def remap_strategy_state(state, old_ids, new_ids):
         ]
         out["recent"] = [{**row, "estimate": take(row["estimate"], None)} for row in state.get("recent", [])]
         out["backoff_until"] = take(state["backoff_until"], 0)  # 0: no back-off at any tick
+        for key, default in _OPTIONAL_PER_VM:
+            if key in state:
+                out[key] = take(state[key], default)
         return out
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         return None
@@ -519,6 +545,9 @@ def _keep_absent_vms(current, current_ids, saved, saved_ids, absent_ids):
             if alpha_t is not None:
                 merged["conformal"]["alpha_t"][j] = float(alpha_t) * ratio
             merged["backoff_until"][j] = previous["backoff_until"][j]
+            for key, _default in _OPTIONAL_PER_VM:
+                if key in merged and key in previous:
+                    merged[key][j] = previous[key][j]
     except (KeyError, TypeError, ValueError, IndexError):
         return current_ids, current
     return ids, merged
@@ -566,6 +595,7 @@ def controller_step_from_ingest(host, payload):
         existing = _make_room(host, existing, rows, tick)
         next_index = max([vm.sim_index for vm in existing.values()], default=-1) + 1
         vms = []
+        rebooted = []  # VMs whose guest restarted under the same name since the last report
         for row in rows:
             vm = existing.get(row["vm_id"])
             if vm is None:
@@ -578,6 +608,7 @@ def controller_step_from_ingest(host, payload):
                     current_limit_mib=max(min(256, row["allocated_mib"]), row["limit_mib"]) or row["allocated_mib"],
                     sim_index=next_index,
                     last_seen_tick=tick,
+                    instance_id=row["instance_id"] or "",
                 )
                 next_index += 1
                 vm.save()
@@ -591,6 +622,15 @@ def controller_step_from_ingest(host, payload):
                 if vm.current_limit_mib != limit:
                     vm.current_limit_mib = limit or vm.allocated_mib
                     changed.append("current_limit_mib")
+                instance_id = row["instance_id"]
+                if instance_id is not None and instance_id != vm.instance_id:
+                    if vm.instance_id:
+                        # Same name, new guest: what the old guest's history taught the controller no longer holds.
+                        vm.history_start_tick = tick
+                        changed.append("history_start_tick")
+                        rebooted.append(vm)
+                    vm.instance_id = instance_id
+                    changed.append("instance_id")
                 if changed:
                     vm.save(update_fields=changed)
             vms.append(vm)
@@ -605,26 +645,46 @@ def controller_step_from_ingest(host, payload):
         critical = np.array([s.latency_critical for s in specs], dtype=bool)
         demand = np.array([r["demand_mib"] for r in rows], dtype=np.float64)
         limits = np.array([min(r["limit_mib"], vm.allocated_mib) for r, vm in zip(rows, vms)], dtype=np.float64)
+        # Host memory backing each VM (Firecracker process RSS); NaN where the agent did not report it.
+        backed = np.array(
+            [np.nan if r["backed_mib"] is None else float(r["backed_mib"]) for r in rows], dtype=np.float64
+        )
         squeezed = demand > limits + 1.0
         shortfall = np.where(squeezed, demand - limits, 0.0)
 
         # History: the last HISTORY_TICKS - 1 stored demand values per VM, then this sample.
+        # Samples from before a VM's history_start_tick belong to a guest that has since rebooted.
         k = HISTORY_TICKS - 1
         history = np.full((k, n), np.nan)
         if tick > 0:
             index = {vm.pk: j for j, vm in enumerate(vms)}
+            starts = {vm.pk: int(vm.history_start_tick or 0) for vm in vms}
             for vm_id, t, value in VMSample.objects.filter(
                 vm__in=vms, tick__gte=max(0, tick - k), tick__lt=tick
             ).values_list("vm_id", "tick", "demand_mib"):
                 row_i = k - (tick - t)
-                if 0 <= row_i < k:
+                if 0 <= row_i < k and t >= starts[vm_id]:
                     history[row_i, index[vm_id]] = float(value)
         history = np.vstack([history, demand[None, :]])
         history = np.where(np.isfinite(history), history, demand[None, :])
 
         policy = active_policy_for(host)
         targets = []
-        decision_rows = []
+        # Reboots go first, so the decision log reads the reset before the controller's first call on the new guest.
+        decision_rows = [
+            ControllerDecision(
+                vm=vm,
+                policy=policy,
+                tick=tick,
+                action=ControllerDecision.Action.HOLD,
+                delta_mib=0,
+                new_limit_mib=int(vm.current_limit_mib),
+                reason=REASON_GUEST_REBOOTED,
+            )
+            for vm in rebooted
+        ]
+        for vm in rebooted:
+            logger.info("Host %s VM %s: %s at tick %d", host.pk, vm.vm_id, REASON_GUEST_REBOOTED, tick)
         forecast = [None] * n
         if policy is None:
             for vm in vms:
@@ -648,7 +708,14 @@ def controller_step_from_ingest(host, payload):
             state = None
             if same_controller:
                 # Keyed by vm_id: a VM that skipped a report or a new order of VMs keeps everyone's calibration.
-                state = remap_strategy_state(saved.get("state"), saved_ids, vm_ids)
+                # A rebooted guest starts fresh, as if it were a new VM: one that rebooted now, or one that
+                # rebooted after the saved state was last updated (while no policy was active, say).
+                fresh = {vm.vm_id for vm in rebooted}
+                saved_state = saved.get("state") if isinstance(saved.get("state"), dict) else {}
+                last_tick = saved_state.get("last_tick")
+                if isinstance(last_tick, int) and not isinstance(last_tick, bool):
+                    fresh |= {vm.vm_id for vm in vms if vm.history_start_tick > last_tick}
+                state = remap_strategy_state(saved.get("state"), saved_ids, vm_ids, fresh=fresh)
             prepare_strategy(strategy, specs, host_cfg, state)
             obs = Observation(
                 tick=tick,
@@ -662,6 +729,7 @@ def controller_step_from_ingest(host, payload):
                 shortfall_mib=shortfall,
                 host_pressure=float(host_part["psi_some_avg10"]),
                 capacity_mib=capacity,
+                backed_mib=backed,
             )
             decision = strategy.decide(obs)
             target = np.asarray(decision.target_limit, dtype=np.float64).reshape(-1)
@@ -743,6 +811,7 @@ def controller_step_from_ingest(host, payload):
                     limit_mib=int(limits[j]),
                     resident_mib=r["resident_mib"],
                     forecast_upper_mib=forecast[j],
+                    backed_mib=r["backed_mib"],
                     squeezed=bool(squeezed[j]),
                 )
                 for j, (vm, r) in enumerate(zip(vms, rows))

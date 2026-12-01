@@ -523,7 +523,11 @@ def summary(results):
     for scenario in d["settings"]["scenarios"]:
         rows = {r["strategy"]: r for r in d["rows"] if r["scenario"] == scenario}
         if "memoryos" in rows and "static" in rows:
-            others_text = ", ".join(f"{label(k)} {v['max_vms']}" for k, v in rows.items() if k not in ("memoryos",))
+            others_text = ", ".join(
+                f"{label(k)} {v['max_vms']}"
+                + (" (no overcommit: every allocation must fit in RAM; see section 5)" if k == "static" else "")
+                for k, v in rows.items() if k not in ("memoryos",)
+            )
             headlines.append(
                 f"Density on a {d['settings']['host_gib']} GiB host ({scenario}): MemoryOS fit"
                 f" {rows['memoryos']['max_vms']} VMs under the SLO; {others_text}."

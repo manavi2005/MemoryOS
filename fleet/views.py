@@ -93,6 +93,15 @@ def _with_recent_activity(queryset):
     )
 
 
+def _latest_backed_mib(vm, since_tick):
+    """Newest backed_mib a VM's agent reported from `since_tick` on (its current guest), as a values() queryset."""
+    return (
+        VMSample.objects.filter(vm=vm, tick__gte=since_tick, backed_mib__isnull=False)
+        .order_by("-tick")
+        .values("backed_mib")[:1]
+    )
+
+
 def _decorate_host(host):
     host.allocated_gib = gib(host.allocated_mib)
     host.limit_gib = gib(host.limit_mib)
@@ -165,12 +174,12 @@ def dashboard(request):
         "mark": {"type": "area", "interpolate": "monotone", "line": True},
         "encoding": {
             "x": {"field": "minute", "type": "quantitative", "title": "Simulated minutes"},
-            "y": {"field": "reclaimed_gib", "type": "quantitative", "title": "Reclaimed (GiB)", "stack": "zero"},
+            "y": {"field": "reclaimed_gib", "type": "quantitative", "title": "Held by balloons (GiB)", "stack": "zero"},
             "color": {"field": "host", "type": "nominal", "title": "Host"},
             "tooltip": [
                 {"field": "host", "title": "Host"},
                 {"field": "minute", "title": "Minute", "format": ".1f"},
-                {"field": "reclaimed_gib", "title": "Reclaimed GiB", "format": ".2f"},
+                {"field": "reclaimed_gib", "title": "Ballooned GiB", "format": ".2f"},
                 {"field": "used_gib", "title": "Used GiB", "format": ".2f"},
             ],
         },
@@ -325,7 +334,10 @@ class HostDetailView(WorkspaceMixin, DetailView):
         pressure_class, pressure_label = pressure_badge(host.pressure)
         vms = list(
             host.vms.filter(reporting_vm_q())
-            .annotate(last_squeeze=Max("samples__tick", filter=Q(samples__squeezed=True)))
+            .annotate(
+                last_squeeze=Max("samples__tick", filter=Q(samples__squeezed=True)),
+                backed_mib=Subquery(_latest_backed_mib(OuterRef("pk"), OuterRef("history_start_tick"))),
+            )
             .order_by("sim_index", "vm_id")
         )
         stopped_vms = host.vms.count() - len(vms)
@@ -333,6 +345,10 @@ class HostDetailView(WorkspaceMixin, DetailView):
             vm.reclaimed = vm.allocated_mib - vm.current_limit_mib
             vm.limit_pct = round(100.0 * vm.current_limit_mib / vm.allocated_mib, 1) if vm.allocated_mib else 100.0
             vm.workload_label = WORKLOAD_FAMILIES.get(vm.workload, vm.workload)
+        backed_vms = [vm for vm in vms if vm.backed_mib is not None]
+        backed_mib = sum(vm.backed_mib for vm in backed_vms)
+        # Allocation the host is not spending: what a guest never touched, or what a balloon already freed.
+        unbacked_mib = sum(max(0, vm.allocated_mib - vm.backed_mib) for vm in backed_vms)
         series_url = reverse("fleet_api:host_timeseries", args=[host.pk])
         memory_spec = _line_spec(
             series_url, y_field="gib", y_title="GiB", color_title="Series",
@@ -362,6 +378,10 @@ class HostDetailView(WorkspaceMixin, DetailView):
                 "used_gib": gib(latest.used_mib) if latest else None,
                 "capacity_gib": gib(host.usable_memory_mib),
                 "vms": vms,
+                "show_backed": bool(backed_vms),
+                "backed_vm_count": len(backed_vms),
+                "backed_gib": gib(backed_mib),
+                "unbacked_gib": gib(unbacked_mib),
                 "policy": policy,
                 "controller_label": _controller_label(policy, forecaster_label),
                 "stopped_vms": stopped_vms,
@@ -418,9 +438,9 @@ def host_advance(request, pk):
     messages.success(
         request,
         f"Simulated {ADVANCE_CHOICES[ticks].lstrip('+')} under {controller}: {summary['reclaimed_gib_now']} GiB "
-        f"reclaimed now, {summary['squeezed_intervals']} squeezed VM intervals, {summary['oom_kills']} OOM kills, "
-        f"{summary.get('emergency_deflates', 0)} emergency deflates (guests that pulled memory back to avoid an "
-        f"OOM kill), {summary['decisions']} controller decisions.",
+        f"held by balloons now, {summary['squeezed_intervals']} squeezed VM intervals, "
+        f"{summary['oom_kills']} OOM kills, {summary.get('emergency_deflates', 0)} emergency deflates (guests that "
+        f"pulled memory back to avoid an OOM kill), {summary['decisions']} controller decisions.",
     )
     return redirect(host.get_absolute_url())
 
@@ -609,9 +629,17 @@ class VMDetailView(WorkspaceMixin, DetailView):
                 },
             ],
         }
+        backed = (
+            VMSample.objects.filter(vm=vm, tick__gte=vm.history_start_tick, backed_mib__isnull=False)
+            .order_by("-tick")
+            .values_list("tick", "backed_mib")
+            .first()
+        )
         context.update(
             {
                 "host": vm.host,
+                "backed_tick": backed[0] if backed else None,
+                "backed_mib": backed[1] if backed else None,
                 "stats": stats,
                 "reclaimed": vm.allocated_mib - vm.current_limit_mib,
                 "limit_pct": round(100.0 * vm.current_limit_mib / vm.allocated_mib, 1) if vm.allocated_mib else 100.0,

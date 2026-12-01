@@ -3,8 +3,8 @@
 `engine/` is pure Python with numpy (and scikit-learn for forecasting). It has no
 Django imports, so it can be tested, benchmarked and run offline on its own.
 This file covers the digital twin: workloads, simulator, baselines, metrics,
-policy CI (replay) and density search. The forecaster, conformal layer and
-MemoryOS strategy are described in their own modules.
+policy CI (replay) and density search, plus the reclaim rules of the MemoryOS
+strategy. The forecaster and conformal layer are described in their own modules.
 
 Every number below is a **modelling assumption**, chosen to be plausible for
 Firecracker microVMs on a Linux/KVM host. None of them is a measurement. They
@@ -92,22 +92,26 @@ tick, vectorised over VMs:
    balloon needs the room. Resident memory is working set plus cache, so a
    balloon reclaims cache cheaply while free page reporting, which only learns
    about pages the guest freed, counts the cache as held.
-6. **Host pressure** (0 to 100, read like PSI "some avg10"):
+6. **Lazy backing** (only with `host.lazy_backing`): the host memory backing each
+   VM is updated from resident memory; see [Lazy host backing](#lazy-host-backing).
+7. **Host pressure** (0 to 100, read like PSI "some avg10"):
    `min(100, 100 * (overflow_ratio / 0.10) * 0.7 + 100 * mean(shortfall / d))`.
    An overflow of 10% of capacity alone gives 70; the mean relative shortfall
    across VMs adds the rest.
-6. **Observation.** `demand_estimate = max(0, d * (1 + N(0, wss_noise)))`
+8. **Observation.** `demand_estimate = max(0, d * (1 + N(0, wss_noise)))`
    (DAMON or idle page tracking error), up to 36 ticks of history, and for
-   squeezed VMs `shortfall_mib = max(0, estimate - L)`.
-7. **Actuation.** `strategy.decide(obs)` returns targets. They are clipped to
+   squeezed VMs `shortfall_mib = max(0, estimate - L)`. With `host.lazy_backing`,
+   `backed_mib` is each VM's backed memory plus `host.backed_overhead_mib`, the way
+   Firecracker's VmRSS includes the VMM process itself; otherwise it is None.
+9. **Actuation.** `strategy.decide(obs)` returns targets. They are clipped to
    `[min_mib, allocated]`, then rate limited: a limit falls by at most
    `inflate_rate_mib` and rises by at most `deflate_rate_mib` per tick (the
    balloon inflates slowly and deflates fast). Non-finite targets mean "hold".
-8. **Capacity allocator** (enforcing strategies, `host.enforce_capacity`): if
-   the next limits sum above capacity, every limit's part above its minimum is
-   scaled by one common factor so the sum equals capacity; if the minimums
-   alone do not fit, every VM gets its minimum. This is emergency reclaim and
-   is not rate limited. It also applies to the initial limits.
+10. **Capacity allocator** (enforcing strategies, `host.enforce_capacity`): if
+    the next limits sum above capacity, every limit's part above its minimum is
+    scaled by one common factor so the sum equals capacity; if the minimums
+    alone do not fit, every VM gets its minimum. This is emergency reclaim and
+    is not rate limited. It also applies to the initial limits.
 
 All simulator noise (base latency, latency noise, estimate noise) is drawn up
 front from `rng_seed`, independent of the strategy. Strategies compared with
@@ -137,6 +141,48 @@ initial_history=..., resume=True)`. The result carries `final_limits`,
 to feed into the next call. With `resume=False` (default) simulate calls
 `strategy.reset(specs, host)` itself.
 
+### Lazy host backing
+
+`HostConfig.lazy_backing` (off by default, so earlier results are unchanged)
+makes the twin track, per VM, the guest memory the host has backed, the way
+Firecracker does: the host backs a page the first time the guest touches it and
+keeps it backed until the balloon takes it. Every `simulate()` call starts from a
+fresh boot, with nothing backed; backing is not carried across resumed chunks.
+Each tick, per VM:
+
+```
+backed = max(min(max(previous, resident), visible), resident)
+```
+
+`resident` is working set plus page cache. `visible` is the memory the guest can
+see: the limit in force for balloon strategies (the guest's working set when it
+deflates its balloon on OOM that tick), and the bookkeeping limit for free page
+reporting, whose reported pages the host also takes back. So backing follows the
+most the guest has held, a limit lowered below the backed memory takes the backing
+down to the limit, and backing never drops below what the guest holds now. Static's
+limit is its allocation, so its backed memory is the running maximum of its
+resident memory: the lazy-static cost.
+
+The model is pessimistic for ballooning: an inflating balloon is assumed to take
+never-backed free pages first, so lowering a limit that is still above everything
+the guest ever touched frees no host memory at all. A Linux guest tends to hand
+the balloon recently freed (backed) pages first, so on a real host backing falls
+sooner after an inflation. For the same reason the MemoryOS backed-memory cap
+(below) is weaker in the twin than on a real host: here it slows the descent of a
+limit over never-backed memory but does not stop it.
+
+What it reports:
+
+* `Observation.backed_mib` (n,): backed memory plus `backed_overhead_mib` (default
+  32 MiB, the VMM process itself; Firecracker's VmRSS includes about 30 MiB of
+  fixed overhead). On a live host it is the agent's Firecracker RSS per VM, NaN
+  where unknown; None when the hypervisor reports nothing (and always None in the
+  twin with `lazy_backing` off).
+* `SimResult.backed_mib` (ticks,): backed memory summed over VMs, without the
+  per-VM overhead; `SimResult.vm_backed_mib` (ticks, n) per VM when
+  `record_vm_series` is on. Both are None with `lazy_backing` off.
+* `mean_backed_mib` and `peak_backed_mib` in the summary (see [Metrics](#metrics-metricspy)).
+
 ### Host constants (`types.HostConfig` defaults)
 
 | Constant | Default | Meaning |
@@ -152,6 +198,11 @@ to feed into the next call. With `resume=False` (default) simulate calls
 | `host_oom_threshold` | 0.05 | overflow / capacity above this triggers the host OOM killer |
 | `wss_noise` | 0.02 | relative error of the working-set estimate |
 | `enforce_capacity` | True | run the capacity allocator |
+| `deflate_on_oom` | True | a guest about to OOM takes memory back from its balloon instead of losing a process |
+| `page_cache_fill` | 0.5 | page cache fills this fraction of memory the guest can see but is not using |
+| `page_cache_growth` | 0.01 | page cache growth per tick, as a fraction of the allocation |
+| `lazy_backing` | False | track the host memory backing each VM and report it (`Observation.backed_mib`, `SimResult.backed_mib`) |
+| `backed_overhead_mib` | 32 | fixed host memory per VM added to `Observation.backed_mib` (the VMM process) |
 
 Simulator constants: `SQUEEZE_TOLERANCE_MIB = 1`, `OOM_COOLDOWN_TICKS = 30`,
 `GUEST_OOM_GRACE_TICKS = 0`, `BASE_LATENCY_SIGMA = 0.2`, pressure scale 0.10
@@ -180,13 +231,93 @@ Baselines (`baselines.py`, defaults in `BASELINE_DEFAULTS`):
   squeezed, raise by `1.5 * (shortfall + 128)` and pause for 12 ticks.
   Latency-critical VMs keep their allocation.
 
+### MemoryOS strategy: reclaim rules (`memoryos_strategy.py`)
+
+`MemoryOSStrategy` forecasts each VM's peak working set over the next 2 ticks
+(20 seconds), calibrates that forecast to the risk budget with adaptive conformal
+inference, and turns the bound into a balloon limit. Its other defaults:
+`risk_budget=0.02`, `headroom_pct=10`, `min_vm_mib=256`, `max_step_mib=512`,
+`backoff_ticks=6`, latency-critical VMs protected. Three parameters control how
+it takes memory:
+
+| Parameter | Default | Rule |
+|---|---|---|
+| `inflate_dwell_ticks` | 3 | a lower target must persist for this many decisions in a row before the limit falls (3 ticks is 30 seconds). 1 lowers at once |
+| `min_reclaim_mib` | 64 | deadband: a target less than this far below the limit holds the limit. Raising is never delayed |
+| `backed_overhead_mib` | 32 | fixed host memory in `Observation.backed_mib` that is not guest memory (about 30 MiB for Firecracker), subtracted before the backed-memory cap |
+
+Each decision, per VM, in this order (`limit` is the limit in force, `estimate`
+the working-set estimate):
+
+1. **Bound.** `target = min(max(upper * (1 + headroom_pct / 100), floor), allocated)`,
+   where `upper` is the calibrated bound and `floor = min(max(min_vm_mib, VM
+   minimum), allocated)`.
+2. **Back-off.** For `backoff_ticks` ticks after a squeeze the target is at least
+   the limit, and for a VM squeezed this tick at least
+   `max(estimate, limit + shortfall) * (1 + headroom_pct / 100)`.
+3. **Backed-memory cap.** Where `Observation.backed_mib` is given and finite:
+   `reclaimable = max(0, max(backed_mib, 0) - backed_overhead_mib - estimate)` and
+   `target = max(target, limit - reclaimable)`. One decision never lowers a limit
+   by more than the memory the host has backed and the guest is not using (page
+   cache counts as not in use). Where `backed_mib` is None or NaN there is no cap;
+   in the twin the cap is therefore active only with `host.lazy_backing` on.
+4. **Hysteresis**, slow to take and fast to give, on the capped target:
+   * `target > limit`: applied at once, and the VM's streak is cleared.
+   * `limit - min_reclaim_mib <= target <= limit`: the limit holds, and the
+     streak is cleared.
+   * `target < limit - min_reclaim_mib`: the decision is counted in the VM's
+     streak, which also remembers the highest target seen in it. On the
+     `inflate_dwell_ticks`-th such decision in a row the limit falls to that
+     highest target and the streak is cleared; before that the limit holds.
+   * Protected latency-critical VMs never build a streak.
+5. **Step cap.** `target = max(target, limit - max_step_mib)`. Because the streak
+   restarts after every drop, a reclaim larger than `max_step_mib` proceeds one
+   step every `inflate_dwell_ticks` decisions (512 MiB every 30 seconds with the
+   defaults).
+6. **Protection.** Latency-critical VMs get their allocation (when
+   `protect_latency_critical` is on), and no target exceeds the allocation.
+
+The simulator's balloon rate limits then apply as usual. A `decide()` call for
+the same tick as the previous one is a retry: the streaks are restored to where
+they were before that decision, so nothing is counted twice. `get_state()` saves
+the streaks (`inflate_streak`, `inflate_streak_max`); a state saved before they
+existed restores with every streak at zero. `inflate_dwell_ticks=1` with
+`min_reclaim_mib=0` reproduces the behaviour before hysteresis. Each decision's
+reason says which rule applied, for example `wait 2/3: forecast low, ...`,
+`reclaim 512 MiB (limited to unused host memory): ...` or
+`hold: host never allocated this memory (host RSS ...)`. Resetting a VM's
+history when its guest reboots is done by the Console
+(`fleet/twin_service.py`, from the instance id the agent reports), not by the
+engine.
+
+Effect in the twin, from runs on seeds 101 to 103 with 32 VMs, 720 ticks and the
+trained forecaster. These are the twin's numbers, not measurements. "Before" is
+the controller's earlier defaults, "now" the current ones. Host memory saved is
+measured with `lazy_backing` on, against static's backed memory (static's mean
+backed memory: 64.19 GiB on `ai_sandboxes`, 67.15 GiB on `web_mix`).
+
+| Scenario | Defaults | Mean reclaimed (limits) | Balloon reversals per VM | Host memory saved, lazy backing |
+|---|---|---|---|---|
+| `ai_sandboxes` | before | 46.52 GiB | 236.6 | 31.1 GiB |
+| `ai_sandboxes` | now | 44.21 GiB | 25.2 | 29.2 GiB |
+| `web_mix` | before | 46.85 GiB | 324.0 | 26.6 GiB |
+| `web_mix` | now | 45.18 GiB | 35.9 | 25.5 GiB |
+
+On `ai_sandboxes`, p99 inflation went from 2.84% to 2.52% and emergency deflates
+from 205 to 189; both settings met the SLO at 3 of 3 seeds with 0 OOM kills. So
+the new defaults cut balloon reversals about ninefold for 3.6% (`web_mix`) to
+5.0% (`ai_sandboxes`) less reclaimed memory, and 4.1% to 6.1% less host memory
+saved under lazy backing.
+
 ## Metrics (`metrics.py`)
 
 `summarize(result, capacity_mib=..., static_p99_ms=..., static_peak_committed_mib=...)`
-returns exactly the fields of `benchmarks.BenchmarkResult` (without
-`timeseries`): `strategy, mean_reclaimed_mib, peak_committed_mib,
-effective_density, density_gain_pct, p99_latency_ms, p99_inflation_pct,
-oom_kills, squeeze_rate, host_overflow_ticks, forecast_miss_rate, slo_met`.
+returns a dict with the keys of `metrics.SUMMARY_KEYS`: `strategy,
+mean_reclaimed_mib, peak_committed_mib, effective_density, density_gain_pct,
+p99_latency_ms, p99_inflation_pct, oom_kills, squeeze_rate, host_overflow_ticks,
+emergency_deflates, forecast_miss_rate, slo_met, mean_backed_mib,
+peak_backed_mib`. All but the last two are fields of `benchmarks.BenchmarkResult`
+(which also has `timeseries`); the benchmark model does not store backed memory.
 
 * `effective_density = n_vms * capacity / peak_committed`, and
   `density_gain_pct` compares it with static allocation.
@@ -196,6 +327,11 @@ oom_kills, squeeze_rate, host_overflow_ticks, forecast_miss_rate, slo_met`.
   enforcing strategy would report static's peak. The mean reclaimed memory
   still includes the ramp.
 * `squeeze_rate` is the fraction of VM-ticks with demand above the limit.
+* `mean_backed_mib` and `peak_backed_mib` are the mean and the maximum over
+  every tick (the cold-start ramp included) of `SimResult.backed_mib`: host
+  memory backing the guests, summed over VMs, without the per-VM overhead. They
+  are None unless the run used `host.lazy_backing`. Static's `mean_backed_mib`
+  is the lazy-static cost of the fleet.
 * `slo_met` means no OOM kills, no host overflow ticks and p99 latency within
   the latency budget (default 5%) of the reference.
 
@@ -259,5 +395,16 @@ These are known simplifications. They matter when reading results.
 * **Latency is synthetic**: a lognormal per-request model with multiplicative
   penalties. It ranks strategies; it does not predict a real service's p99.
 * **Resuming in chunks is not identical to one long run**: simulator noise is
-  drawn per call from `rng_seed`, and OOM cooldowns are not carried over.
+  drawn per call from `rng_seed`, OOM cooldowns are not carried over, and with
+  `lazy_backing` each call starts with nothing backed.
+* **Host memory is modelled as limits unless `lazy_backing` is on.** By
+  default static is charged its full allocation and a balloon limit counts as
+  freed host memory (`reclaimed_mib = sum(allocated) - committed_mib`), and
+  effective density is computed from committed memory. Firecracker (and QEMU
+  without preallocation) backs only pages a guest has touched, so on such hosts
+  static costs less and ballooning untouched memory saves nothing
+  (`docs/validation/firecracker-results.md`). With `lazy_backing` on, the twin
+  reports backed memory (see [Lazy host backing](#lazy-host-backing)), whose
+  model is pessimistic for ballooning, but the published evaluation does not yet
+  use it: the lazy-static baseline there is still to do.
 * No NUMA, huge pages, swap, KSM, memory bandwidth or CPU contention.

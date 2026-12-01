@@ -34,7 +34,9 @@ ENGINE_NOTE = (
     "Results come from the MemoryOS digital twin, a simulation of a Firecracker host. "
     "Workloads are generated from the seed; latency, squeeze and OOM behaviour follow the "
     "documented model constants in engine/README.md, not measurements on real hardware. "
-    "The latency and density reference is static allocation on a host that never runs short."
+    "The latency and density reference is static allocation without overcommit (every VM's full "
+    "allocation in RAM) on a host that never runs short; on a lazily-backed hypervisor such as "
+    "Firecracker, read density gains as upper bounds."
 )
 
 CSV_COLUMNS = [
@@ -198,7 +200,9 @@ def chart_specs(run):
     }
     return {
         "committed": committed,
-        "density": _bar_spec(results_url, "density_gain_pct", "Density gain versus static", "Density gain (%)"),
+        "density": _bar_spec(
+            results_url, "density_gain_pct", "Simulated density gain vs static, no overcommit", "Density gain (%)"
+        ),
         "p99": _bar_spec(results_url, "p99_inflation_pct", "p99 latency change versus static", "p99 inflation (%)"),
     }
 

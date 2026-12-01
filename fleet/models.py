@@ -103,6 +103,16 @@ class MicroVM(models.Model):
     last_seen_tick = models.PositiveIntegerField(
         null=True, blank=True, help_text="Last tick a host agent reported this VM. Empty for digital-twin VMs."
     )
+    instance_id = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="Identity of the running guest as the agent reports it (for Firecracker, pid and start time). "
+        "A new value means the guest rebooted under the same name.",
+    )
+    history_start_tick = models.PositiveIntegerField(
+        default=0, help_text="The controller ignores this VM's telemetry before this tick (set when the guest reboots)."
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -222,6 +232,12 @@ class VMSample(models.Model):
     limit_mib = models.PositiveIntegerField()
     resident_mib = models.PositiveIntegerField()
     forecast_upper_mib = models.PositiveIntegerField(null=True, blank=True)
+    backed_mib = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Host memory backing this VM as the hypervisor reports it (Firecracker process RSS). "
+        "Empty when unknown, and always for digital-twin VMs.",
+    )
     squeezed = models.BooleanField(default=False)
     latency_ms = models.FloatField(default=0.0)
 

@@ -34,4 +34,6 @@ memory other people's workloads get.
 - SQLite is fine for a demo and a small team; a fleet with many real agents posting
   every 10 seconds needs PostgreSQL and a time-series retention policy.
 - The host agent talks to Firecracker over local Unix sockets and must run with
-  permission to read them; it has been tested in simulate mode only.
+  permission to read them; it has been tested in simulate mode and once against
+  real Firecracker microVMs in a lab (`docs/validation/firecracker-results.md`),
+  not on a production host.

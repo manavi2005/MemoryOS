@@ -30,6 +30,8 @@ SUMMARY_KEYS = (
     "emergency_deflates",
     "forecast_miss_rate",
     "slo_met",
+    "mean_backed_mib",
+    "peak_backed_mib",
 )
 
 
@@ -80,7 +82,9 @@ def summarize(
     ramp included. p99_latency_ms is 0.0 when there are no latency samples
     (zero ticks or zero VMs). p99_inflation_pct is relative to static_p99_ms
     (0.0 when missing). slo_met requires no OOM kills, no host overflow ticks and p99
-    inflation within latency_budget_pct.
+    inflation within latency_budget_pct. mean_backed_mib and peak_backed_mib
+    are the host memory actually backing guests (summed over VMs, every tick)
+    when the run used host.lazy_backing, and None otherwise.
     """
     committed = np.asarray(result.committed_mib, dtype=np.float64)
     skip = default_warmup_ticks(result) if warmup_ticks is None else int(warmup_ticks)
@@ -109,6 +113,9 @@ def summarize(
         miss_rate = None
     oom = int(result.oom_kills)
     overflow = int(result.host_overflow_ticks)
+    backed = getattr(result, "backed_mib", None)
+    backed = None if backed is None else np.asarray(backed, dtype=np.float64)
+    has_backed = backed is not None and backed.size > 0
     return {
         "strategy": result.strategy,
         "mean_reclaimed_mib": float(np.mean(result.reclaimed_mib)) if result.ticks else 0.0,
@@ -123,6 +130,8 @@ def summarize(
         "emergency_deflates": int(getattr(result, "emergency_deflates", 0)),
         "forecast_miss_rate": miss_rate,
         "slo_met": bool(oom == 0 and inflation <= latency_budget_pct and overflow == 0),
+        "mean_backed_mib": float(np.mean(backed)) if has_backed else None,
+        "peak_backed_mib": float(np.max(backed)) if has_backed else None,
     }
 
 

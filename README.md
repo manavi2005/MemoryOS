@@ -1,13 +1,19 @@
 # MemoryOS
 
-**Pack more microVMs per host, at a risk level you choose, proven on your own history before it goes live.**
+**Pack more microVMs per host, at a risk level you choose, checked against your own history before it goes live.**
 
 MemoryOS is a memory control plane for Linux/KVM hosts running Firecracker
-microVMs. Most VMs touch a fraction of the RAM they reserve. MemoryOS forecasts
-each VM's working set, reclaims the rest through the balloon device, and holds a
-stated miss rate (the **risk budget**) with online conformal calibration. Policy
-changes are certified by replaying the host's own recorded telemetry in a digital
-twin before they can be activated.
+microVMs. Firecracker backs only the guest pages a VM has touched, so operators
+can already promise more memory than a host has. What they cannot see is how far
+that is safe to go, or when tenants' bursts will coincide, and, unless free page
+reporting is turned on, Firecracker on its own never hands back a page a guest
+touched once and no longer uses. MemoryOS forecasts each VM's working set at a
+stated miss rate (the **risk budget**, held with online conformal calibration),
+uses those forecasts to set each VM's balloon limit and, in the digital twin, to
+estimate how many VMs a host can hold at that risk (not yet tested on a real
+overcommitted host), and uses the balloon device to return memory a guest touched
+and no longer needs. Policy CI checks every policy change by replaying the host's
+own recorded telemetry in a digital twin before it can be activated.
 
 See [docs/product-scope.md](docs/product-scope.md) for the problem, users, and
 features, and [docs/architecture.md](docs/architecture.md) for how it works.
@@ -22,7 +28,8 @@ features, and [docs/architecture.md](docs/architecture.md) for how it works.
    free page reporting, and PSI-driven feedback, with verified AI summaries and
    CSV/JSON exports.
 4. **Risk dial**: on any host, replay its own recorded traffic at risk budgets from
-   0.5% to 10% and see memory reclaimed against latency cost before choosing one.
+   0.5% to 10% and see simulated memory reclaimed against latency cost before
+   choosing one.
 
 ## Results in the digital twin
 
@@ -32,20 +39,43 @@ From `python manage.py evaluate_ai` on held-out seeds the forecaster never saw
 | Claim | Measured |
 |---|---|
 | The risk budget is what you get | Asking for 1%, 2%, 5% gave 1.00%, 2.00%, 5.02% realised miss rates on web fleets, 0.95%, 1.91%, 4.95% on drifting ones |
-| Safe under the latency SLO | MemoryOS met the 5% p99 budget in 15 of 15 closed-loop runs with 0 OOM kills and a 0.25% squeeze rate; reactive balloon and PSI feedback each met it in 12 of 15 |
-| More VMs per host where it matters | 64 GiB host of AI agent sandboxes: 57 VMs under the SLO, against 23 with static allocation, 30 with free page reporting, and 2 with the reactive balloon |
-| Policy CI catches bad policies | The default policy passes certification; an aggressive one (10% risk, no headroom) fails on latency |
+| Safe under the latency SLO | With the current controller defaults (a limit drops only after its target has stayed more than 64 MiB below it for 3 ticks; the backed-memory cap does not act in these runs because the twin's lazy backing is off), MemoryOS met the 5% p99 budget in 15 of 15 closed-loop runs with 0 OOM kills, 1.48% p99 inflation and a 0.24% squeeze rate; reactive balloon and PSI feedback each met it in 12 of 15 |
+| More VMs per host where it matters | 64 GiB host of AI agent sandboxes: 57 VMs under the SLO if balloon limits become host memory, against 23 with static allocation and no overcommit, 25 to 29 with static allocation on a lazily-backed host such as Firecracker (a one-off check in the same twin, quoted in the evaluation's density caveat but not yet computed by `evaluate_ai`, so a fair gain of about 2.0x to 2.3x), 30 with free page reporting, and 2 with the reactive balloon. Simulated only: not yet reproduced on real hardware, and the first real Firecracker test saved no host memory on average (below) |
+| Policy CI checks every policy before it goes live | The default policy (2% risk, 10% headroom) passes every required gate on a replayed sandbox host (p99 +2.38%). The test that expected an aggressive policy (10% risk, no headroom) to fail now sees it pass: the gentler controller defaults kept its replayed p99 at +4.72%, under the 5% budget (it was +5.70% and failed before), so 9 of 10 realistic tests behaved as expected. The test was not retuned |
 | Language features fail safe | Prompt injection reported and never applied, out-of-range values refused, 60 of 60 invented numbers caught |
 
 Where it loses (also in the write-up): on calm web fleets a tuned reactive balloon
 reclaims slightly more; bursty sandboxes still cause emergency deflates; a single
-VM's 40-minute miss rate can reach 7.9% at a 2% budget; and the explanation check
-does not catch a real number attached to the wrong strategy.
+VM's 40-minute miss rate can reach 7.9% at a 2% budget; certification no longer
+rejects the aggressive policy its test expected it to reject; and the explanation
+check does not catch a real number attached to the wrong strategy.
 
-**How we know these are not just simulator artifacts:** see
-[docs/validation/README.md](docs/validation/README.md), which separates what is
-proven, what is simulated, what was measured on a real Linux kernel with real
-programs, and what has not been tested yet.
+## Results on real systems
+
+**Real Firecracker microVMs, Runs A and B (1 December 2026).** The agent ran live against four
+Firecracker 1.18 microVMs (nested virtualization in a Lima Linux VM on an Apple M4
+Pro Mac), 15 minutes static and then 15 minutes under a policy certified by Policy
+CI, with zero guest OOM kills and zero killed workload steps, though guests were
+squeezed to 15 to 51 MiB available. It saved no host memory on average: mean summed Firecracker
+RSS was 1,717 MiB against 1,669 MiB static (+2.9%), a failure under the 15% target
+written before the runs, because Firecracker backs only touched pages, so much of
+what the balloons held had never cost the host anything, and the controller
+reversed direction so often that about 2.7 GiB was handed back and faulted in
+again; where a balloon did land on touched memory, the host got it back. Full
+write-up, including why the pair was not like-for-like:
+[docs/validation/firecracker-results.md](docs/validation/firecracker-results.md).
+
+**Real programs on a real Linux kernel (cgroup lab).** On five working-set traces
+recorded from real programs, the calibrated bounds stayed within the 2%, 5% and 10%
+risk budgets on every trace, with a forecaster trained only on simulated data. In
+the closed loop, forecast misses pooled 2.28% at a 2% budget over three seeds, and
+MemoryOS caused 3.5x to 13x less kernel memory-stall time than a reactive balloon.
+It also slowed some programs (ETL jobs about 5x at p95 at two of three seeds, a
+page-cache-heavy reader 4x to 5x).
+
+[docs/validation/README.md](docs/validation/README.md) separates what is proven,
+what is simulated, what was measured on real systems, and what has not been tested
+yet.
 
 ## Quick start
 
@@ -98,5 +128,13 @@ python -m unittest discover -s agent/tests -t .           # host agent
 
 ## Status
 
-See [docs/roadmap.md](docs/roadmap.md). All results come from the digital twin;
-the host agent has been tested in simulate mode, not on a live Firecracker host.
+See [docs/roadmap.md](docs/roadmap.md). Most results come from the digital twin.
+The host agent has also run live against real Firecracker microVMs: it worked end
+to end with no OOM kills but saved no host memory on average
+([docs/validation/firecracker-results.md](docs/validation/firecracker-results.md)).
+The controller changes that result called for are implemented: MemoryOS never
+lowers a limit, in one decision, by more than the memory the host has backed and
+the guest is not using (from each VM's Firecracker RSS), with hysteresis that is
+slow to take memory and quick to give it back, and it resets a VM's history when
+its guest reboots. Their first real test, Run C (4 static and 4 managed microVMs
+side by side), started on 1 December 2026; its result is pending.

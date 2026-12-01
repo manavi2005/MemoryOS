@@ -4,7 +4,10 @@
 Every interval the agent:
 
 1. reads host memory use (/proc/meminfo) and memory pressure (/proc/pressure/memory),
-2. reads each microVM's balloon statistics over its Firecracker API socket,
+2. reads each microVM's balloon statistics over its Firecracker API socket, and
+   the resident memory (VmRSS) of the Firecracker process behind that socket,
+   which is the host memory the VM really costs, since Firecracker backs only
+   the guest pages that have been touched,
 3. posts the readings to the MemoryOS Console (POST /api/v1/ingest/),
 4. applies the memory limits the Console sends back by resizing each VM's balloon
    (PATCH /balloon), through a local safety clamp the Console cannot override.
@@ -12,6 +15,23 @@ Every interval the agent:
 If the Console cannot be reached for a while, a local fail-safe may deflate the
 balloon of a VM that is running out of memory, but only when the host has room.
 The agent never inflates a balloon without an answer from the Console.
+
+If an interval reads no VM at all, nothing is posted (the Console rejects a
+report with no VMs). The agent logs one warning and tries again next interval.
+
+When the agent exits (SIGINT, SIGTERM, SIGHUP, the end of the loop or of
+--once, a rejected key, or an unexpected error), it deflates every balloon it
+resized in this process back to 0 MiB, one PATCH /balloon per VM with short
+timeouts, and logs each one, so a stopped agent does not leave guests squeezed
+with nothing watching them. A VM that does not answer is logged and left as it
+is, and the exit code is then 1 instead of 0. SIGKILL cannot be caught, so it
+still leaves balloons at their last size.
+The first SIGINT, SIGTERM or SIGHUP stops the loop after the current interval;
+a second one cuts that interval short; signals that arrive during the deflate
+are only logged, and the agent exits once every VM has answered or timed out.
+SIGHUP is included because closing the terminal or losing the SSH session that
+runs the agent sends it. Pass --keep-balloons-on-exit to leave the balloons
+where they are. A --dry-run or --simulate run has no real balloon to deflate.
 
 Standard library only, so it runs with the system python3 on a minimal host.
 See agent/README.md for what it reads and sends, permissions, and a systemd unit.
@@ -61,6 +81,12 @@ DEFAULT_SOCKET_TIMEOUT_SECONDS = 2.0
 BACKOFF_CAP_SECONDS = 60.0
 MAX_RETRY_AFTER_SECONDS = 600.0
 MAX_RESPONSE_BYTES = 1024 * 1024
+
+# The deflate on exit uses short timeouts so a VM that does not answer cannot
+# hold up a stop: each Firecracker call gets at most this many seconds...
+EXIT_DEFLATE_SOCKET_TIMEOUT_SECONDS = 1.0
+# ...and VMs not reached within this many seconds are left as they are and named in the log.
+EXIT_DEFLATE_DEADLINE_SECONDS = 20.0
 
 EXIT_OK = 0
 EXIT_ITERATION_FAILED = 1
@@ -139,6 +165,10 @@ class FirecrackerError(AgentError):
         self.status = status
         self.fault_message = fault_message
         super().__init__(f"Firecracker API HTTP {status}: {fault_message}")
+
+
+class BackingUnavailable(AgentError):
+    """A VM's Firecracker process could not be found or read in /proc."""
 
 
 # --------------------------------------------------------------------------
@@ -251,6 +281,216 @@ def read_host_from_proc(proc_root="/proc"):
 
 
 # --------------------------------------------------------------------------
+# Host memory backing each VM (the Firecracker process in /proc/<pid>)
+# --------------------------------------------------------------------------
+
+# Where Firecracker puts its API socket when it is started without --api-sock,
+# as the jailer does: the path is then inside the VM's chroot.
+FIRECRACKER_DEFAULT_API_SOCK = "/run/firecracker.socket"
+
+
+def parse_cmdline(raw):
+    """Split the bytes of /proc/<pid>/cmdline (NUL-separated) into arguments."""
+    args = os.fsdecode(raw).split("\0")
+    if args and args[-1] == "":
+        args.pop()
+    return args
+
+
+def _is_firecracker_program(args):
+    return bool(args) and os.path.basename(args[0]).startswith("firecracker")
+
+
+def _cmdline_option(args, name):
+    """The value of `name` given as "name value" or "name=value", or None."""
+    prefix = name + "="
+    for index, arg in enumerate(args):
+        if arg == name:
+            return args[index + 1] if index + 1 < len(args) else None
+        if arg.startswith(prefix):
+            return arg[len(prefix):]
+    return None
+
+
+def api_socket_from_cmdline(args):
+    """The API socket a Firecracker command line serves, or None.
+
+    That is the argument after "--api-sock", or the value of "--api-sock=<path>".
+    A Firecracker program started without --api-sock (the jailer does this)
+    serves Firecracker's default path. Other programs are not Firecracker, so
+    for them the answer is None unless --api-sock is a separate argument.
+    """
+    sock = _cmdline_option(args, "--api-sock")
+    if sock:
+        return sock
+    if _is_firecracker_program(args):
+        return FIRECRACKER_DEFAULT_API_SOCK
+    return None
+
+
+def parse_vmrss_kib(status_text):
+    """Return VmRSS in kB from the text of /proc/<pid>/status.
+
+    Raises ValueError when there is no VmRSS line (a kernel thread, or a process
+    that is exiting) or its value is not a whole number.
+    """
+    for line in status_text.splitlines():
+        if line.startswith("VmRSS:"):
+            parts = line.split()
+            value = int(parts[1]) if len(parts) >= 2 else -1
+            if value < 0:
+                raise ValueError(f"VmRSS is not a valid size: {_one_line(line, 80)!r}")
+            return value
+    raise ValueError("no VmRSS line in the process status")
+
+
+def parse_stat_starttime(stat_text):
+    """Return field 22 of /proc/<pid>/stat: when the process started, in clock ticks after boot.
+
+    Field 2 is the command name in parentheses, and it may itself contain spaces
+    and parentheses, so the fields are counted from the last ")". The text after
+    it starts at field 3, which puts field 22 at index 19.
+    """
+    _, sep, rest = stat_text.rpartition(")")
+    fields = rest.split()
+    if not sep or len(fields) < 20:
+        raise ValueError("the process stat line is too short")
+    value = int(fields[19])
+    if value < 0:
+        raise ValueError(f"the process start time is negative: {value}")
+    return value
+
+
+@dataclass
+class ProcessBacking:
+    """What the host backs for one VM: its Firecracker process's resident memory."""
+
+    pid: int
+    backed_mib: int  # VmRSS, including about 30 MiB of Firecracker's own
+    instance_id: str  # "<pid>:<starttime>", which changes when the VM's process is replaced
+
+
+_Candidate = namedtuple("_Candidate", "pid args sock fc_id")
+
+
+class FirecrackerProcesses:
+    """Finds the Firecracker process behind each API socket and reads its memory.
+
+    Firecracker backs only the guest pages a guest has touched, so the resident
+    set (VmRSS) of its process is the host memory that VM costs, plus about
+    30 MiB of Firecracker's own. A process belongs to a socket when its command
+    line names that socket: "--api-sock <path>" or "--api-sock=<path>". Under
+    the jailer the path on the command line is inside the VM's chroot, so a
+    configured socket that ends in "/<id>/root<path>", where <id> is the
+    process's --id, matches too.
+
+    The pid found for a socket is remembered. Each interval its command line is
+    checked again, and /proc is scanned again (at most once per interval) when
+    it no longer names the socket, for example after the VM was restarted and
+    its old pid was reused. `proc_root` is normally /proc; tests use a fake tree.
+    """
+
+    def __init__(self, proc_root="/proc"):
+        self.proc_root = proc_root
+        self._pids = {}  # configured socket path -> pid found for it
+        self._scanned = None  # this interval's scan: a list of _Candidate
+
+    def begin_interval(self):
+        """Forget the last scan, so a process that started since then can be found."""
+        self._scanned = None
+
+    def read(self, socket_path):
+        """Return a ProcessBacking for the VM served at `socket_path`.
+
+        Raises BackingUnavailable when no process serves it or the process
+        cannot be read.
+        """
+        wanted = os.path.normpath(socket_path)
+        pid = self._pids.get(wanted)
+        if pid is not None and not self._serves(self._candidate(pid), wanted):
+            # The process exited, or its pid now belongs to another process.
+            del self._pids[wanted]
+            pid = None
+        if pid is None:
+            pid = self._find(wanted)
+            if pid is None:
+                raise BackingUnavailable(f"no process in {self.proc_root} has --api-sock {socket_path}")
+            self._pids[wanted] = pid
+        try:
+            start = parse_stat_starttime(self._read_text(pid, "stat"))
+            rss_kib = parse_vmrss_kib(self._read_text(pid, "status"))
+        except (OSError, ValueError) as err:
+            self._pids.pop(wanted, None)
+            raise BackingUnavailable(f"cannot read process {pid}: {_describe_error(err)}") from None
+        return ProcessBacking(pid=pid, backed_mib=rss_kib // 1024, instance_id=f"{pid}:{start}")
+
+    def _path(self, pid, name):
+        return os.path.join(self.proc_root, str(pid), name)
+
+    def _read_text(self, pid, name):
+        with open(self._path(pid, name), encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+
+    def _candidate(self, pid):
+        """The _Candidate for `pid`, or None when it is gone or serves no API socket."""
+        try:
+            with open(self._path(pid, "cmdline"), "rb") as handle:
+                args = parse_cmdline(handle.read(65536))
+        except OSError:
+            return None
+        sock = api_socket_from_cmdline(args)
+        if not sock:
+            return None
+        return _Candidate(pid, args, os.path.normpath(sock), _cmdline_option(args, "--id"))
+
+    @staticmethod
+    def _serves(candidate, wanted):
+        if candidate is None:
+            return False
+        if candidate.sock == wanted:
+            return True
+        # The jailer: <chroot base>/<exec name>/<id>/root/<path inside the chroot>.
+        return bool(
+            candidate.fc_id
+            and os.path.isabs(candidate.sock)
+            and wanted.endswith(f"/{candidate.fc_id}/root{candidate.sock}")
+        )
+
+    def _scan(self):
+        if self._scanned is None:
+            try:
+                names = os.listdir(self.proc_root)
+            except OSError as err:
+                raise BackingUnavailable(f"cannot list {self.proc_root}: {_describe_error(err)}") from None
+            found = []
+            for name in names:
+                if name.isascii() and name.isdigit():
+                    candidate = self._candidate(int(name))
+                    if candidate is not None:
+                        found.append(candidate)
+            self._scanned = found
+        return self._scanned
+
+    def _find(self, wanted):
+        matches = [c for c in self._scan() if self._serves(c, wanted)]
+        if not matches:
+            return None
+        if len(matches) == 1:
+            return matches[0].pid
+        # More than one process names the socket, for example "sudo firecracker
+        # --api-sock ..." and the Firecracker it started. Prefer a program
+        # called firecracker, then the newest process, which is the child.
+        def rank(candidate):
+            try:
+                start = parse_stat_starttime(self._read_text(candidate.pid, "stat"))
+            except (OSError, ValueError):
+                start = -1
+            return (_is_firecracker_program(candidate.args), start, candidate.pid)
+
+        return max(matches, key=rank).pid
+
+
+# --------------------------------------------------------------------------
 # VM readings (Firecracker balloon statistics)
 # --------------------------------------------------------------------------
 
@@ -307,6 +547,8 @@ class VMReading:
     balloon_target_mib: int
     balloon_actual_mib: int
     major_faults_total: int | None = None  # the guest's cumulative counter, kept for the next delta
+    backed_mib: int | None = None  # host memory backing the VM (Firecracker VmRSS); None when unknown
+    instance_id: str | None = None  # "<pid>:<starttime>" of the VM's Firecracker process; None when unknown
 
     def to_payload(self):
         """One entry of the "vms" list of the ingest request."""
@@ -318,6 +560,8 @@ class VMReading:
             "limit_mib": self.limit_mib,
             "resident_mib": self.resident_mib,
             "major_faults": self.major_faults,
+            "backed_mib": self.backed_mib,
+            "instance_id": self.instance_id,
         }
 
 
@@ -670,18 +914,28 @@ class FirecrackerFleet:
 
     Every fleet offers begin_interval(), read_host(), read_vm(vm) returning
     (balloon statistics, deflate_on_oom) and set_balloon(vm, amount_mib).
+    A fleet may also offer read_backing(vm), returning a ProcessBacking, or
+    None when it has no host memory figure to report.
     """
 
     def __init__(self, proc_root="/proc", socket_timeout=DEFAULT_SOCKET_TIMEOUT_SECONDS):
         self.proc_root = proc_root
         self.socket_timeout = socket_timeout
         self._deflate_on_oom = {}
+        self.processes = FirecrackerProcesses(proc_root)
 
     def begin_interval(self):
-        """Nothing to prepare: real readings are taken when asked for."""
+        """Real readings are taken when asked for; only the /proc scan is reset."""
+        self.processes.begin_interval()
 
     def read_host(self):
         return read_host_from_proc(self.proc_root)
+
+    def read_backing(self, vm):
+        """The VM's Firecracker process and its VmRSS. Raises BackingUnavailable."""
+        if not vm.get("api_socket"):
+            return None
+        return self.processes.read(vm["api_socket"])
 
     def read_vm(self, vm):
         client = FirecrackerClient(vm["api_socket"], timeout=self.socket_timeout)
@@ -846,6 +1100,10 @@ class SimulatedFleet:
     def read_vm(self, vm):
         return self._vms[vm["vm_id"]].stats(), False
 
+    def read_backing(self, vm):
+        """No Firecracker process exists, so backed_mib and instance_id are sent as null."""
+        return None
+
     def set_balloon(self, vm, amount_mib):
         self._vms[vm["vm_id"]].balloon_target = int(amount_mib)
 
@@ -859,13 +1117,15 @@ class SimulatedFleet:
 class IterationReport:
     """What one interval did. summary() is the one line logged per interval."""
 
-    status: str  # ok, rate_limited, console_unavailable, console_rejected, host_unreadable
+    status: str  # ok, rate_limited, console_unavailable, console_rejected, host_unreadable, nothing_to_post
     vms_total: int = 0
     vms_read: int = 0
     tick: int | None = None
     host: HostReading | None = None
     allocated_total_mib: int = 0
     limit_total_mib: int = 0
+    backed_total_mib: int = 0  # summed Firecracker VmRSS of the VMs whose process was read
+    backed_vms: int = 0
     changed: int = 0
     clamped: int = 0
     unchanged: int = 0
@@ -890,11 +1150,18 @@ class IterationReport:
         if self.host is not None:
             psi = "n/a" if self.host.psi_some_avg10 is None else f"{self.host.psi_some_avg10:.2f}"
             parts.append(f"host used {self.host.used_mib} MiB, psi {psi}")
-        reclaimed = self.allocated_total_mib - self.limit_total_mib
-        parts.append(
+        # Allocation minus limits is what the balloons hold, not host memory
+        # saved: on Firecracker a balloon over untouched memory saves nothing.
+        held = self.allocated_total_mib - self.limit_total_mib
+        vms = (
             f"VMs {self.vms_read}/{self.vms_total} read, limits {self.limit_total_mib}/"
-            f"{self.allocated_total_mib} MiB ({reclaimed} reclaimed)"
+            f"{self.allocated_total_mib} MiB ({held} held by balloons)"
         )
+        if self.backed_vms:
+            vms += f", backed {self.backed_total_mib} MiB"
+            if self.backed_vms < self.vms_read:
+                vms += f" ({self.backed_vms} of {self.vms_read} VMs)"
+        parts.append(vms)
         if self.status == "ok":
             verb = "would change" if self.dry_run else "changed"
             label = "balloons (dry run)" if self.dry_run else "balloons"
@@ -946,11 +1213,31 @@ class Agent:
         self.last_contact = clock()
         self._previous_faults = {}
         self._vm_errors = {}
+        self._backing_missing = set()  # VMs whose missing Firecracker process was already logged
+        self._instances = {}  # vm_id -> the instance_id last reported
         self._psi_warned = False
+        # Every VM whose balloon this process asked Firecracker to resize, in
+        # the order of the first request. These are deflated on exit.
+        self._moved = {}
 
     def stop(self):
         """Ask the loop to stop after the current interval."""
         self.stop_event.set()
+
+    def moved_vms(self):
+        """Config entries of the VMs whose balloon this process has resized (never in a dry run)."""
+        return [self.vm_by_id[vm_id] for vm_id in self._moved]
+
+    def _resize(self, vm, amount):
+        # Recorded before the call: a call that fails or times out may still
+        # have reached Firecracker, so its VM is deflated on exit too.
+        self._moved[vm["vm_id"]] = True
+        self.fleet.set_balloon(vm, amount)
+
+    def deflate_on_exit(self, balloon_client=None, **kwargs):
+        """Deflate every balloon this process moved back to 0 MiB. See deflate_balloons_on_exit."""
+        client = self.fleet if balloon_client is None else balloon_client
+        return deflate_balloons_on_exit(self.moved_vms(), client, dry_run=self.dry_run, **kwargs)
 
     # -- one interval ------------------------------------------------------
 
@@ -984,8 +1271,46 @@ class Agent:
                 log.info("%s: readings are back", vm_id)
                 del self._vm_errors[vm_id]
             self._previous_faults[vm_id] = reading.major_faults_total
+            reading.backed_mib, reading.instance_id = self._read_backing(vm)
             readings.append(reading)
         return host, readings
+
+    def _read_backing(self, vm):
+        """Return (backed_mib, instance_id) for one VM, or (None, None) when unknown.
+
+        A VM whose Firecracker process cannot be found or read is logged once,
+        then again only after it has been found, and its row still goes out
+        with null for both fields. Nothing here can drop the VM's row.
+        """
+        reader = getattr(self.fleet, "read_backing", None)
+        if reader is None:
+            return None, None
+        vm_id = vm["vm_id"]
+        try:
+            backing = reader(vm)
+        except Exception as err:  # the balloon reading must still be sent
+            if vm_id not in self._backing_missing:
+                log.warning(
+                    "%s: host memory backing not reported (backed_mib and instance_id sent as null): %s",
+                    vm_id, _describe_error(err),
+                )
+                self._backing_missing.add(vm_id)
+            else:
+                log.debug("%s: Firecracker process still not found: %s", vm_id, _describe_error(err))
+            return None, None
+        if backing is None:
+            return None, None
+        previous = self._instances.get(vm_id)
+        restarted = previous is not None and previous != backing.instance_id
+        if vm_id in self._backing_missing or previous is None or restarted:
+            self._backing_missing.discard(vm_id)
+            log.info(
+                "%s: Firecracker process %d found, %d MiB resident (instance %s%s)",
+                vm_id, backing.pid, backing.backed_mib, backing.instance_id,
+                f", was {previous}: the microVM was restarted" if restarted else "",
+            )
+        self._instances[vm_id] = backing.instance_id
+        return backing.backed_mib, backing.instance_id
 
     def _vm_failed(self, vm_id, message, exc_info=False):
         # Log a failure once, then only when it changes, so a stopped VM does
@@ -1018,8 +1343,22 @@ class Agent:
 
         report.host = host
         report.vms_read = len(readings)
+        if not readings:
+            # The Console rejects a report with no VMs (HTTP 400), so there is
+            # nothing to post. This is not a Console failure: the backoff is
+            # left alone, and so is the fail-safe clock, since no answer came.
+            report.status = "nothing_to_post"
+            count = len(self.vms)
+            report.detail = (
+                f"none of the {count} VM{'' if count == 1 else 's'} could be read, so this interval was not posted"
+            )
+            report.next_delay = max(0.0, self.interval - (self.clock() - started))
+            log.warning("%s", report.summary())
+            return report
         report.allocated_total_mib = sum(r.allocated_mib for r in readings)
         report.limit_total_mib = sum(r.limit_mib for r in readings)
+        backed = [r.backed_mib for r in readings if r.backed_mib is not None]
+        report.backed_total_mib, report.backed_vms = sum(backed), len(backed)
         payload = {"host": host.to_payload(), "vms": [r.to_payload() for r in readings]}
 
         try:
@@ -1125,6 +1464,12 @@ class Agent:
                     int(round(limit)),
                     note,
                 )
+            if amount == reading.balloon_actual_mib and amount != reading.balloon_target_mib:
+                # A hold: the Console sent back the limit it was shown (allocated minus the
+                # balloon's actual size) while the balloon is still moving toward its last
+                # target. Leave that target alone instead of stopping the balloon where it is.
+                report.unchanged += 1
+                continue
             if amount == reading.balloon_target_mib:
                 report.unchanged += 1
                 continue
@@ -1137,7 +1482,7 @@ class Agent:
                 )
                 continue
             try:
-                self.fleet.set_balloon(vm, amount)
+                self._resize(vm, amount)
             except (OSError, ValueError, http.client.HTTPException, AgentError) as err:
                 report.skipped += 1
                 log.warning("%s: could not resize the balloon: %s", vm_id, _describe_error(err))
@@ -1191,7 +1536,7 @@ class Agent:
                 )
             else:
                 try:
-                    self.fleet.set_balloon(vm, amount)
+                    self._resize(vm, amount)
                 except (OSError, ValueError, http.client.HTTPException, AgentError) as err:
                     log.warning("fail-safe: could not deflate %s: %s", reading.vm_id, _describe_error(err))
                     continue
@@ -1234,6 +1579,148 @@ def auth_failure_message(err):
         f"The Console {what}{detail}. The key may be wrong, revoked, or issued for another host. "
         f"Issue a new key for this host in the Console, put it in {API_KEY_ENV}, and restart. Stopping."
     )
+
+
+# --------------------------------------------------------------------------
+# Stopping safely: signals and the deflate on exit
+# --------------------------------------------------------------------------
+
+
+def deflate_balloons_on_exit(
+    vms,
+    balloon_client,
+    *,
+    dry_run=False,
+    deadline_seconds=EXIT_DEFLATE_DEADLINE_SECONDS,
+    clock=time.monotonic,
+):
+    """Deflate the balloon of every VM in `vms` to 0 MiB before the agent exits.
+
+    A stopped agent no longer watches its guests, so a balloon left inflated
+    can squeeze a guest whose demand grows later. `vms` are the config entries
+    of the VMs this process resized (Agent.moved_vms()). `balloon_client` is
+    anything with set_balloon(vm, amount_mib), normally a FirecrackerFleet with
+    short socket timeouts. Each VM is tried once and logged. A VM that fails or
+    does not answer is logged and skipped, so it cannot stop the others. VMs not
+    reached within `deadline_seconds` are left as they are and named in the log.
+    In a dry run nothing was resized, so nothing is touched.
+
+    Returns (ids deflated, ids left at their last size).
+    """
+    vms = list(vms)
+    if dry_run or not vms:
+        return [], []
+    total = len(vms)
+    log.info(
+        "deflating the %d balloon%s this agent resized back to 0 MiB before exiting",
+        total, "" if total == 1 else "s",
+    )
+    started = clock()
+    deflated, failed = [], []
+    for index, vm in enumerate(vms):
+        vm_id = vm["vm_id"]
+        if clock() - started >= deadline_seconds:
+            rest = [entry["vm_id"] for entry in vms[index:]]
+            log.warning("exit: stopped trying after %g s; not reached: %s", deadline_seconds, ", ".join(rest))
+            failed.extend(rest)
+            break
+        try:
+            balloon_client.set_balloon(vm, 0)
+        except Exception as err:  # one VM must not stop the others
+            log.warning("%s: could not deflate the balloon on exit: %s", vm_id, _describe_error(err))
+            failed.append(vm_id)
+            continue
+        log.info("%s: balloon deflated to 0 MiB on exit", vm_id)
+        deflated.append(vm_id)
+    if failed:
+        log.warning(
+            "exit: %d of %d balloons were not deflated and stay at their last size: %s. "
+            'Deflate them by hand with PATCH /balloon {"amount_mib": 0} on each VM\'s API socket.',
+            len(failed), total, ", ".join(failed),
+        )
+    else:
+        log.info("exit: all %d balloon%s deflated", total, "" if total == 1 else "s")
+    return deflated, failed
+
+
+def _signal_name(signum):
+    try:
+        return signal.Signals(signum).name
+    except ValueError:
+        return f"signal {signum}"
+
+
+class StopSignals:
+    """How the agent answers SIGINT (Ctrl-C), SIGTERM (systemctl stop) and SIGHUP.
+
+    SIGHUP arrives when the terminal or SSH session running the agent goes
+    away. Left to Python's default it would kill the agent with no clean-up,
+    so it is treated like SIGTERM where the platform has it.
+
+    - The first signal asks the loop to stop after the current interval.
+    - A second one, while that interval is still running, interrupts it by
+      raising KeyboardInterrupt, so a slow Console or VM cannot hold up the stop.
+      It is raised at most once, so the clean-up after it cannot be cut short.
+    - Once `exiting` is set (the deflate on exit has started), signals are only
+      logged. The deflate uses short timeouts and ends on its own; breaking it
+      off would leave guests squeezed.
+
+    The handler never takes the lock inside the agent's stop Event: the signal
+    may land while the main thread itself holds that lock (in Event.wait), and
+    taking it again would hang the agent for good. The request is recorded in
+    the plain attribute `stop_requested`, which decides first or second signal,
+    and the Event is set from a short-lived thread.
+    """
+
+    SIGNALS = tuple(
+        signum for signum in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None)) if signum is not None
+    )
+
+    def __init__(self, agent):
+        self.agent = agent
+        self.interruptible = False  # True while an interval may be cut short
+        self.exiting = False
+        self.stop_requested = False
+        self._previous = {}
+
+    def install(self):
+        """Handle SIGINT, SIGTERM and SIGHUP. Python allows this only in the main thread."""
+        if threading.current_thread() is threading.main_thread():
+            for signum in self.SIGNALS:
+                if signum == getattr(signal, "SIGHUP", None) and signal.getsignal(signum) == signal.SIG_IGN:
+                    continue  # started under nohup: keep ignoring hangups
+                self._previous[signum] = signal.signal(signum, self.handle)
+        return self
+
+    def restore(self):
+        """Put back the handlers that were there before install()."""
+        for signum, previous in self._previous.items():
+            if previous is not None:
+                signal.signal(signum, previous)
+        self._previous.clear()
+
+    def handle(self, signum, frame=None):
+        name = _signal_name(signum)
+        if self.exiting:
+            log.warning(
+                "received %s while deflating balloons; exiting as soon as each VM has answered or timed out", name
+            )
+            return
+        if not self.stop_requested:
+            self.stop_requested = True
+            log.info("received %s, stopping after the current interval (send it again to cut the interval short)", name)
+            try:
+                threading.Thread(target=self.agent.stop, name="memoryos-agent-stop", daemon=True).start()
+            except RuntimeError:
+                # No new thread can be started (at interpreter shutdown, or out
+                # of threads). Setting the Event here is the only way left.
+                self.agent.stop()
+            return
+        if self.interruptible:
+            self.interruptible = False
+            log.info("received %s again, interrupting the current interval", name)
+            raise KeyboardInterrupt
+        log.info("received %s again; already stopping", name)
 
 
 def _describe_error(err):
@@ -1477,14 +1964,25 @@ def build_arg_parser():
     parser = argparse.ArgumentParser(
         prog="memoryos_agent.py",
         description=(
-            "MemoryOS host agent: reads Firecracker balloon statistics and host memory pressure, "
-            "posts them to the MemoryOS Console, and applies the memory limits it sends back. "
+            "MemoryOS host agent: reads Firecracker balloon statistics, the resident memory of each "
+            "Firecracker process, and host memory pressure, posts them to the MemoryOS Console, and "
+            "applies the memory limits it sends back. "
             f"The agent key is read from the {API_KEY_ENV} environment variable."
         ),
     )
     parser.add_argument("--config", required=True, help="path to the JSON config file")
     parser.add_argument("--once", action="store_true", help="run a single interval and exit")
     parser.add_argument("--dry-run", action="store_true", help="post readings but never resize a balloon")
+    parser.add_argument(
+        "--keep-balloons-on-exit",
+        action="store_true",
+        help=(
+            "leave balloons at their last size when the agent exits. By default, on SIGINT, SIGTERM, "
+            "SIGHUP, the end of the loop or of --once, the agent deflates every balloon it resized back "
+            "to 0 MiB so no guest stays squeezed with nothing watching it, and exits with code 1 if "
+            "any of them could not be deflated"
+        ),
+    )
     parser.add_argument(
         "--simulate",
         action="store_true",
@@ -1550,7 +2048,7 @@ def main(argv=None, environ=None):
     agent = Agent(config, console, fleet, dry_run=args.dry_run, rng=random.Random(args.seed))
 
     log.info(
-        "memoryos-agent %s starting: host %s, %d VMs, console %s, every %g s%s%s",
+        "memoryos-agent %s starting: host %s, %d VMs, console %s, every %g s%s%s%s",
         AGENT_VERSION,
         config["host_name"],
         len(config["vms"]),
@@ -1558,11 +2056,40 @@ def main(argv=None, environ=None):
         config["interval_seconds"],
         ", simulated VMs" if args.simulate else "",
         ", dry run (balloons are never resized)" if args.dry_run else "",
+        ", balloons kept on exit" if args.keep_balloons_on_exit and not args.dry_run else "",
     )
 
-    previous_handler = _install_stop_handler(agent)
+    signals = StopSignals(agent).install()
     try:
-        if args.once:
+        try:
+            code = _run_agent(agent, args.once, signals)
+        except KeyboardInterrupt:
+            # The one interrupt StopSignals allows landed just outside _run_agent's own handler.
+            log.info("stopped")
+            code = EXIT_OK
+    finally:
+        # Also runs when the loop dies of an unexpected error, before that error propagates.
+        signals.exiting = True
+        try:
+            left_inflated = _exit_balloons(agent, config, args)
+        finally:
+            signals.restore()
+    if left_inflated and code == EXIT_OK:
+        # A clean stop that left guests squeezed is not a success: say so to
+        # whatever checks the exit code (a script, or systemd's unit state).
+        log.error(
+            "exiting with code %d because %d balloon%s could not be deflated",
+            EXIT_ITERATION_FAILED, len(left_inflated), "" if len(left_inflated) == 1 else "s",
+        )
+        code = EXIT_ITERATION_FAILED
+    return code
+
+
+def _run_agent(agent, once, signals):
+    """Run one interval (--once) or the loop. Returns the exit code."""
+    signals.interruptible = True
+    try:
+        if once:
             try:
                 report = agent.run_once()
             except AuthError as err:
@@ -1574,20 +2101,31 @@ def main(argv=None, environ=None):
         log.info("stopped")
         return EXIT_OK
     finally:
-        if previous_handler is not None:
-            signal.signal(signal.SIGTERM, previous_handler)
+        signals.interruptible = False
 
 
-def _install_stop_handler(agent):
-    """Stop cleanly on SIGTERM (systemctl stop). Returns the previous handler, or None."""
-    if threading.current_thread() is not threading.main_thread():
-        return None
+def _exit_balloons(agent, config, args):
+    """On exit, deflate the balloons this process resized, unless told to keep them.
 
-    def handle(signum, frame):
-        log.info("received signal %d, stopping after the current interval", signum)
-        agent.stop()
-
-    return signal.signal(signal.SIGTERM, handle)
+    Returns the ids of the VMs whose deflate failed or was not reached in time
+    (empty when there was nothing to do, or when the balloons were kept on purpose).
+    """
+    if args.simulate or args.dry_run:
+        return []  # simulated balloons are not real, and a dry run resizes nothing
+    moved = agent.moved_vms()
+    if not moved:
+        return []
+    if args.keep_balloons_on_exit:
+        log.warning(
+            "--keep-balloons-on-exit: leaving %d balloon%s at the size last set: %s",
+            len(moved), "" if len(moved) == 1 else "s", ", ".join(vm["vm_id"] for vm in moved),
+        )
+        return []
+    timeout = min(config["socket_timeout_seconds"], EXIT_DEFLATE_SOCKET_TIMEOUT_SECONDS)
+    _, failed = deflate_balloons_on_exit(
+        moved, FirecrackerFleet(proc_root=config["proc_root"], socket_timeout=timeout)
+    )
+    return failed
 
 
 if __name__ == "__main__":

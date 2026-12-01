@@ -160,7 +160,7 @@
       </div>
 
       <div class="grid grid-4">
-        <div class="kpi"><div class="kpi-label">Reclaimed</div><div class="kpi-value">{{ cert.reclaimed_mib|gib }}<small>GiB</small></div><div class="kpi-note">vs {{ cert.baseline_reclaimed_mib|gib }} GiB for {{ cert.report.baseline_label|default:"baseline"|lower }}</div></div>
+        <div class="kpi"><div class="kpi-label">Reclaimed (simulated)</div><div class="kpi-value">{{ cert.reclaimed_mib|gib }}<small>GiB</small></div><div class="kpi-note">vs {{ cert.baseline_reclaimed_mib|gib }} GiB for {{ cert.report.baseline_label|default:"baseline"|lower }}</div></div>
         <div class="kpi {% if cert.oom_kills %}kpi-bad{% endif %}"><div class="kpi-label">OOM kills</div><div class="kpi-value">{{ cert.oom_kills }}</div><div class="kpi-note">recorded demand</div></div>
         <div class="kpi"><div class="kpi-label">Squeeze rate</div><div class="kpi-value">{{ cert.squeeze_rate|as_pct:2 }}<small>%</small></div><div class="kpi-note">of VM intervals</div></div>
         <div class="kpi"><div class="kpi-label">Forecast misses</div><div class="kpi-value">{% if cert.miss_rate is not None %}{{ cert.miss_rate|as_pct:2 }}<small>%</small>{% else %}n/a{% endif %}</div><div class="kpi-note">budget {{ policy.risk_budget|as_pct:2 }}%</div></div>

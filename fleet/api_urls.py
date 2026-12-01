@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import api, risk_dial
+from . import lab
 
 app_name = "fleet_api"
 
@@ -11,4 +12,5 @@ urlpatterns = [
     path("vms/<int:pk>/timeseries/", api.vm_timeseries, name="vm_timeseries"),
     path("hosts/<int:pk>/risk-dial/", risk_dial.risk_dial_api, name="host_risk_dial"),
     path("public/stats/", api.public_stats, name="public_stats"),
+    path("lab/live/", lab.lab_live_api, name="lab_live"),
 ]
