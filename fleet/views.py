@@ -1,6 +1,7 @@
 """Fleet pages: overview, hosts, microVMs, agent keys, and alerts. Every query is workspace scoped."""
 
 import logging
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -11,6 +12,7 @@ from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.decorators.http import require_POST
@@ -41,6 +43,119 @@ logger = logging.getLogger(__name__)
 NEW_KEY_SESSION = "fleet_new_agent_key"
 LAST_HOUR_TICKS = 360
 TICK_MINUTES = 10 / 60
+
+# An agent host silent for longer than this is left off the overview and out of the default alert list.
+# Digital twins never "report": they move only when someone advances them, so they always count.
+STALE_HOST_AFTER = timedelta(days=1)
+
+# Host.platform values the pages know. A host without the field, or with an unknown value, reads as Firecracker.
+PLATFORM_FIRECRACKER = "firecracker"
+PLATFORM_CONTAINERS = "containers"
+PLATFORM_SIMULATED = "simulated"
+
+# Short labels that depend on what a host's limit is. Firecracker (and the twin, which models it) uses balloons;
+# containers use cgroup v2 memory.high, where a lower limit takes page cache and headroom, not freed host RAM,
+# so their labels never say "held by balloons" or "reclaimed".
+PLATFORM_LABELS = {
+    PLATFORM_FIRECRACKER: {
+        "taken_back": "Held by balloons",
+        "kpi_taken_back": "Memory taken back by balloons",
+        "taken_back_vm": "Held by balloon",
+        "taken_back_col": "Ballooned",
+        "taken_back_share": "Share ballooned",
+        "taken_back_aria": "Share of allocation held by balloons",
+        "taken_back_note": "Allocation minus limits. On a lazily-backed host such as Firecracker, only memory the "
+        "guest had touched frees host RAM.",
+        "limits": "Committed limits",
+        "limit_vm": "Current limit",
+        "backed": "Host memory backing VMs",
+        "backed_note": "Firecracker process RSS: what the host really spends on these VMs.",
+        "backed_col": "Backed",
+        "backed_col_title": "Host memory backing this VM: Firecracker process RSS",
+        "backed_vm": "Backed by host",
+        "unbacked": "Allocated but not backed",
+        "unbacked_note": "Allocation the host is not spending right now: pages a guest never touched or a balloon "
+        "already freed. Reclaiming it again saves the host nothing.",
+        "actuator": "resizing balloons",
+        "inflate": "Inflate",
+        "deflate": "Deflate",
+    },
+    PLATFORM_CONTAINERS: {
+        "taken_back": "Limits lowered by",
+        "kpi_taken_back": "Container limits lowered by",
+        "taken_back_vm": "Limit lowered by",
+        "taken_back_col": "Below allocation",
+        "taken_back_share": "Share below allocation",
+        "taken_back_aria": "Share of allocation below the memory.high limit",
+        "taken_back_note": "Allocation minus limits (memory.high). On containers this is headroom and page cache the "
+        "programs did not need, not host memory set free.",
+        "limits": "Limits (memory.high)",
+        "limit_vm": "Limit (memory.high)",
+        "backed": "Container memory in use",
+        "backed_note": "Container memory in use (memory.current), summed over the containers. It counts page cache.",
+        "backed_col": "In use",
+        "backed_col_title": "Container memory in use (memory.current)",
+        "backed_vm": "Container memory in use",
+        "unbacked": "Allocated but not in use",
+        "unbacked_note": "Allocation the containers are not using right now (allocation minus memory.current). "
+        "Containers never hold their whole allocation, so this is headroom, not memory a limit set free.",
+        "actuator": "setting memory.high limits",
+        "inflate": "Lower limit",
+        "deflate": "Raise limit",
+    },
+}
+# Labels for a page that mixes platforms: plain words that are true for every kind of limit.
+MIXED_LABELS = dict(
+    PLATFORM_LABELS[PLATFORM_FIRECRACKER],
+    taken_back="Limits below allocation",
+    kpi_taken_back="Limits below allocation",
+    taken_back_col="Below allocation",
+    taken_back_share="Share below allocation",
+    taken_back_aria="Share of allocation below the current limit",
+    taken_back_note="Allocation minus current limits, over every host. On Firecracker only memory a guest had "
+    "touched frees host RAM; on containers it is headroom and page cache.",
+)
+
+
+def host_platform(host):
+    """The host's platform, 'firecracker' when the field is missing or empty."""
+    value = getattr(host, "platform", "") or PLATFORM_FIRECRACKER
+    return value if isinstance(value, str) else PLATFORM_FIRECRACKER
+
+
+def is_simulated_agent(host):
+    """An agent host fed by `memoryos_agent.py --simulate`: real agent, made-up VMs."""
+    return host.source == Host.Source.AGENT and host_platform(host) == PLATFORM_SIMULATED
+
+
+def platform_labels(host):
+    return PLATFORM_LABELS.get(host_platform(host), PLATFORM_LABELS[PLATFORM_FIRECRACKER])
+
+
+def labels_for_hosts(hosts):
+    """One label set for a page that lists many hosts."""
+    platforms = {PLATFORM_CONTAINERS if host_platform(h) == PLATFORM_CONTAINERS else PLATFORM_FIRECRACKER
+                 for h in hosts}
+    if platforms == {PLATFORM_CONTAINERS}:
+        return PLATFORM_LABELS[PLATFORM_CONTAINERS]
+    if PLATFORM_CONTAINERS in platforms:
+        return MIXED_LABELS
+    return PLATFORM_LABELS[PLATFORM_FIRECRACKER]
+
+
+def host_is_stale(host, now=None):
+    """An agent host that has not reported for STALE_HOST_AFTER (or never reported). Twins are never stale."""
+    if host.source != Host.Source.AGENT:
+        return False
+    if host.last_seen_at is None:
+        return True
+    return host.last_seen_at < (now or timezone.now()) - STALE_HOST_AFTER
+
+
+def fresh_alert_q(now=None):
+    """Alerts on hosts that still count: digital twins, and agent hosts that reported within STALE_HOST_AFTER."""
+    cutoff = (now or timezone.now()) - STALE_HOST_AFTER
+    return ~Q(host__source=Host.Source.AGENT) | Q(host__last_seen_at__gte=cutoff)
 
 
 def gib(mib):
@@ -84,11 +199,19 @@ def _with_recent_activity(queryset):
         .annotate(total=Count("id"))
         .values("total")[:1]
     )
+    kills = (
+        Alert.objects.filter(host=OuterRef("pk"), kind=Alert.Kind.OOM, tick__gte=OuterRef("sim_tick") - LAST_HOUR_TICKS)
+        .order_by()
+        .values("host")
+        .annotate(total=Count("id"))
+        .values("total")[:1]
+    )
     latest_psi = HostSample.objects.filter(host=OuterRef("pk")).order_by("-tick").values("psi_some_avg10")[:1]
     return queryset.annotate(
         squeezed_recent=Coalesce(Subquery(squeezed, output_field=IntegerField()), Value(0)),
         samples_recent=Coalesce(Subquery(samples, output_field=IntegerField()), Value(0)),
         oom_recent=Coalesce(Subquery(ooms, output_field=IntegerField()), Value(0)),
+        oom_kills_recent=Coalesce(Subquery(kills, output_field=IntegerField()), Value(0)),
         latest_psi=Subquery(latest_psi),
     )
 
@@ -111,10 +234,21 @@ def _decorate_host(host):
     host.reclaimed_gib = gib(host.reclaimed_mib)
     host.reclaimed_pct = round(100.0 * host.reclaimed_mib / host.allocated_mib, 1) if host.allocated_mib else 0.0
     host.scenario_label = SCENARIOS.get(host.scenario, "Real workloads")
+    host.platform_name = host_platform(host)
+    host.is_containers = host.platform_name == PLATFORM_CONTAINERS
+    # An agent run with --simulate reports platform "simulated": its VMs are made up, not real.
+    host.is_simulated_agent = is_simulated_agent(host)
+    host.labels = platform_labels(host)
+    host.is_stale = host_is_stale(host)
     return host
 
 
-def _line_spec(url, *, y_field, y_title, color_title, height=260, property_name="rows", domain=None):
+def minutes_title(simulated):
+    return "Simulated minutes" if simulated else "Minutes"
+
+
+def _line_spec(url, *, y_field, y_title, color_title, height=260, property_name="rows", domain=None,
+               x_title="Simulated minutes"):
     color = {"field": "series", "type": "nominal", "title": color_title}
     if domain:
         color["scale"] = {"domain": domain}
@@ -124,7 +258,7 @@ def _line_spec(url, *, y_field, y_title, color_title, height=260, property_name=
         "data": {"url": url, "format": {"type": "json", "property": property_name}},
         "mark": {"type": "line", "interpolate": "monotone"},
         "encoding": {
-            "x": {"field": "minute", "type": "quantitative", "title": "Simulated minutes"},
+            "x": {"field": "minute", "type": "quantitative", "title": x_title},
             "y": {"field": y_field, "type": "quantitative", "title": y_title},
             "color": color,
             "tooltip": [
@@ -143,7 +277,11 @@ def _line_spec(url, *, y_field, y_title, color_title, height=260, property_name=
 
 def dashboard(request):
     workspace = get_current_workspace(request)
-    hosts = list(_with_recent_activity(_with_totals(Host.objects.filter(workspace=workspace))).order_by("name"))
+    # controller_state can be megabytes per host; list pages never read it, so it is never loaded here.
+    hosts = list(
+        _with_recent_activity(_with_totals(Host.objects.filter(workspace=workspace).defer("controller_state")))
+        .order_by("name")
+    )
     if not hosts:
         return render(request, "fleet/dashboard.html", {"hosts": [], "empty": True})
 
@@ -151,23 +289,30 @@ def dashboard(request):
     from policies.services import active_policies_by_host
 
     active_policies = list(
-        Policy.objects.filter(workspace=workspace, status=Policy.Status.ACTIVE).select_related("host")
+        Policy.objects.filter(workspace=workspace, status=Policy.Status.ACTIVE)
+        .select_related("host")
+        .defer("host__controller_state")
     )
     in_force = active_policies_by_host(workspace, hosts)
-    total_alloc = sum(h.allocated_mib for h in hosts)
-    total_reclaimed = sum(h.reclaimed_mib for h in hosts)
-    vm_total = sum(h.vm_count for h in hosts)
-    squeezed_recent = 0
-    vm_intervals_recent = 0
-    oom_recent = 0
     for host in hosts:
         _decorate_host(host)
-        squeezed_recent += host.squeezed_recent
-        vm_intervals_recent += host.samples_recent * host.vm_count
-        oom_recent += host.oom_recent
         host.pressure = host.latest_psi
         host.pressure_class, host.pressure_label = pressure_badge(host.pressure)
         host.policy = in_force.get(host.pk)
+    # Agent hosts that stopped reporting a day ago or more are listed by name only, below the cards,
+    # and left out of every KPI: their "last hour" is their own last hour, which may be days old.
+    current_hosts = [h for h in hosts if not h.is_stale]
+    quiet_hosts = [h for h in hosts if h.is_stale]
+    total_alloc = sum(h.allocated_mib for h in current_hosts)
+    total_reclaimed = sum(h.reclaimed_mib for h in current_hosts)
+    vm_total = sum(h.vm_count for h in current_hosts)
+    squeezed_recent = sum(h.squeezed_recent for h in current_hosts)
+    vm_intervals_recent = sum(h.samples_recent * h.vm_count for h in current_hosts)
+    oom_recent = sum(h.oom_recent for h in current_hosts)
+    oom_kills_recent = sum(h.oom_kills_recent for h in current_hosts)
+    labels = labels_for_hosts(hosts)
+    all_twins = all(h.source == Host.Source.SIMULATED for h in hosts)
+    any_twin = any(h.source == Host.Source.SIMULATED for h in hosts)
 
     summary_url = reverse("fleet_api:fleet_summary")
     reclaim_spec = {
@@ -176,20 +321,47 @@ def dashboard(request):
         "data": {"url": summary_url, "format": {"type": "json", "property": "rows"}},
         "mark": {"type": "area", "interpolate": "monotone", "line": True},
         "encoding": {
-            "x": {"field": "minute", "type": "quantitative", "title": "Simulated minutes"},
-            "y": {"field": "reclaimed_gib", "type": "quantitative", "title": "Held by balloons (GiB)", "stack": "zero"},
+            "x": {"field": "minute", "type": "quantitative",
+                  "title": "Simulated minutes" if all_twins else "Minutes (simulated for digital twins)"},
+            "y": {"field": "reclaimed_gib", "type": "quantitative", "title": f"{labels['taken_back']} (GiB)",
+                  "stack": "zero"},
             "color": {"field": "host", "type": "nominal", "title": "Host"},
             "tooltip": [
                 {"field": "host", "title": "Host"},
                 {"field": "minute", "title": "Minute", "format": ".1f"},
-                {"field": "reclaimed_gib", "title": "Ballooned GiB", "format": ".2f"},
+                {"field": "reclaimed_gib", "title": f"{labels['taken_back']} (GiB)", "format": ".2f"},
                 {"field": "used_gib", "title": "Used GiB", "format": ".2f"},
             ],
         },
     }
+    primary = active_policies[0] if active_policies else None
+    primary_risk_pct = round(primary.risk_budget * 100, 2) if primary else None
+    squeeze_rate_pct = round(100.0 * squeezed_recent / vm_intervals_recent, 2) if vm_intervals_recent else 0.0
+    # Running short now and then is what a risk budget allows; the card turns red above the budget (with no
+    # policy, any shortfall is over budget) or on an OOM kill, and amber on a near miss (an emergency deflate).
+    if oom_kills_recent or (squeezed_recent and (primary_risk_pct is None or squeeze_rate_pct > primary_risk_pct)):
+        squeeze_state = "over"
+    elif oom_recent:
+        squeeze_state = "near_miss"
+    else:
+        squeeze_state = "within"
+
+    open_alerts = Alert.objects.filter(host__workspace=workspace, resolved=False)
+    fresh = fresh_alert_q()
+    alert_counts = open_alerts.aggregate(total=Count("id"), current=Count("id", filter=fresh))
+    alerts = (
+        open_alerts.filter(fresh)
+        .select_related("host", "vm")
+        .defer("host__controller_state")[:6]
+    )
     context = {
         "empty": False,
-        "hosts": hosts,
+        "hosts": current_hosts,
+        "quiet_hosts": quiet_hosts,
+        "host_count": len(current_hosts),
+        "all_twins": all_twins,
+        "any_twin": any_twin,
+        "labels": labels,
         "kpi": {
             "reclaimed_gib": gib(total_reclaimed),
             "reclaimed_pct": round(100.0 * total_reclaimed / total_alloc, 1) if total_alloc else 0.0,
@@ -197,14 +369,18 @@ def dashboard(request):
             "vm_total": vm_total,
             "squeezed_recent": squeezed_recent,
             "vm_intervals_recent": vm_intervals_recent,
-            "squeeze_rate_pct": round(100.0 * squeezed_recent / vm_intervals_recent, 2) if vm_intervals_recent else 0.0,
+            "squeeze_rate_pct": squeeze_rate_pct,
+            "squeeze_state": squeeze_state,
             "oom_recent": oom_recent,
+            "oom_kills_recent": oom_kills_recent,
         },
         "active_policies": active_policies,
-        "primary_policy": active_policies[0] if active_policies else None,
-        "primary_risk_pct": round(active_policies[0].risk_budget * 100, 2) if active_policies else None,
+        "primary_policy": primary,
+        "primary_risk_pct": primary_risk_pct,
         "reclaim_spec": reclaim_spec,
-        "alerts": Alert.objects.filter(host__workspace=workspace, resolved=False).select_related("host", "vm")[:6],
+        "alerts": alerts,
+        "alerts_open": alert_counts["total"],
+        "alerts_hidden": alert_counts["total"] - alert_counts["current"],
     }
     return render(request, "fleet/dashboard.html", context)
 
@@ -258,7 +434,7 @@ class HostListView(WorkspaceMixin, ListView):
     context_object_name = "hosts"
 
     def get_queryset(self):
-        return _with_totals(self.scope(Host.objects.all())).order_by("name")
+        return _with_totals(self.scope(Host.objects.defer("controller_state"))).order_by("name")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -270,6 +446,8 @@ class HostListView(WorkspaceMixin, ListView):
             "vms": sum(h.vm_count for h in context["hosts"]),
         }
         context["totals"] = totals
+        context["labels"] = labels_for_hosts(context["hosts"])
+        context["quiet_count"] = sum(1 for h in context["hosts"] if h.is_stale)
         return context
 
 
@@ -325,7 +503,7 @@ class HostDetailView(WorkspaceMixin, DetailView):
     context_object_name = "host"
 
     def get_queryset(self):
-        return _with_totals(self.scope(Host.objects.all()))
+        return _with_totals(self.scope(Host.objects.defer("controller_state")))
 
     def get_context_data(self, **kwargs):
         from intelligence.forecasting_service import forecaster_label
@@ -357,9 +535,11 @@ class HostDetailView(WorkspaceMixin, DetailView):
         # Allocation the host is not spending: what a guest never touched, or what a balloon already freed.
         unbacked_mib = sum(max(0, vm.allocated_mib - vm.backed_mib) for vm in backed_vms)
         series_url = reverse("fleet_api:host_timeseries", args=[host.pk])
+        is_twin = host.source == Host.Source.SIMULATED
+        x_title = minutes_title(is_twin)
         memory_spec = _line_spec(
             series_url, y_field="gib", y_title="GiB", color_title="Series",
-            domain=["Allocated", "Committed limits", "Used by guests"],
+            domain=["Allocated", "Committed limits", "Used by guests"], x_title=x_title,
         )
         squeeze_spec = {
             "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
@@ -367,8 +547,10 @@ class HostDetailView(WorkspaceMixin, DetailView):
             "data": {"url": series_url, "format": {"type": "json", "property": "meta.squeezed"}},
             "mark": {"type": "bar", "color": "#e5484d"},
             "encoding": {
-                "x": {"field": "minute", "type": "quantitative", "title": "Simulated minutes"},
-                "y": {"field": "squeezed_vms", "type": "quantitative", "title": "Squeezed VMs"},
+                "x": {"field": "minute", "type": "quantitative", "title": x_title},
+                # A count of VMs: whole-number ticks only.
+                "y": {"field": "squeezed_vms", "type": "quantitative", "title": "Squeezed VMs",
+                      "axis": {"tickMinStep": 1, "format": "d"}},
                 "tooltip": [
                     {"field": "minute", "title": "Minute", "format": ".1f"},
                     {"field": "squeezed_vms", "title": "Squeezed VMs"},
@@ -400,12 +582,16 @@ class HostDetailView(WorkspaceMixin, DetailView):
                 "decisions": ControllerDecision.objects.filter(vm__host=host).select_related("vm")[:12],
                 "alerts": host.alerts.filter(resolved=False).select_related("vm")[:8],
                 "advance_choices": list(ADVANCE_CHOICES.items()),
-                "is_twin": host.source == Host.Source.SIMULATED,
+                "is_twin": is_twin,
                 "simulated_minutes": round(host.sim_tick * TICK_MINUTES),
+                "labels": host.labels,
             }
         )
         if host.source == Host.Source.AGENT:
             context["agent_script_url"] = self.request.build_absolute_uri(reverse("fleet:agent_script"))
+            context["containers_script_url"] = self.request.build_absolute_uri(
+                reverse("fleet:agent_containers_script")
+            )
             context["console_url"] = self.request.build_absolute_uri("/").rstrip("/")
         return context
 
@@ -510,7 +696,9 @@ RECENT_VM_TICKS = 720
 
 def _vm_for_request(request, pk):
     workspace = get_current_workspace(request)
-    return get_object_or_404(MicroVM.objects.select_related("host"), pk=pk, host__workspace=workspace)
+    return get_object_or_404(
+        MicroVM.objects.select_related("host").defer("host__controller_state"), pk=pk, host__workspace=workspace
+    )
 
 
 def forecast_misses(samples, horizon=HORIZON):
@@ -589,12 +777,17 @@ class VMDetailView(WorkspaceMixin, DetailView):
     context_object_name = "vm"
 
     def get_queryset(self):
-        return MicroVM.objects.select_related("host").filter(host__workspace=self.workspace)
+        return (
+            MicroVM.objects.select_related("host")
+            .defer("host__controller_state")
+            .filter(host__workspace=self.workspace)
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         vm = self.object
         stats = _vm_stats(vm)
+        is_twin = vm.host.source == Host.Source.SIMULATED
         url = reverse("fleet_api:vm_timeseries", args=[vm.pk])
         chart_spec = {
             "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
@@ -604,7 +797,7 @@ class VMDetailView(WorkspaceMixin, DetailView):
                     "data": {"url": url, "format": {"type": "json", "property": "rows"}},
                     "mark": {"type": "line", "interpolate": "step-after"},
                     "encoding": {
-                        "x": {"field": "minute", "type": "quantitative", "title": "Simulated minutes"},
+                        "x": {"field": "minute", "type": "quantitative", "title": minutes_title(is_twin)},
                         "y": {"field": "mib", "type": "quantitative", "title": "MiB"},
                         "color": {
                             "field": "series", "type": "nominal", "title": "Series",
@@ -666,7 +859,10 @@ class VMDetailView(WorkspaceMixin, DetailView):
                 "chart_spec": chart_spec,
                 "decisions": vm.decisions.select_related("policy").order_by("-tick", "-id")[:30],
                 "explanation": self.request.session.get(_explain_session_key(vm.pk)),
-                "is_twin": vm.host.source == Host.Source.SIMULATED,
+                "is_twin": is_twin,
+                "labels": platform_labels(vm.host),
+                "is_containers": host_platform(vm.host) == PLATFORM_CONTAINERS,
+                "is_simulated_agent": is_simulated_agent(vm.host),
             }
         )
         return context
@@ -705,10 +901,18 @@ def vm_explain(request, pk):
 
 
 def alert_list(request):
+    """
+    Open alerts from hosts that still count (digital twins, and agent hosts that reported within a day), by default.
+    ?all=1 shows every alert: resolved ones and those from hosts that went quiet too.
+    """
     workspace = get_current_workspace(request)
     form = AlertFilterForm(request.GET or None, workspace=workspace)
-    alerts = Alert.objects.filter(host__workspace=workspace).select_related("host", "vm")
-    include_resolved = False
+    # The host filter lists every host; it never needs the controller state.
+    form.fields["host"].queryset = form.fields["host"].queryset.defer("controller_state")
+    show_all = request.GET.get("all") == "1"
+    base = Alert.objects.filter(host__workspace=workspace)
+    alerts = base.select_related("host", "vm").defer("host__controller_state")
+    include_resolved = show_all
     if form.is_valid():
         data = form.cleaned_data
         if data.get("q"):
@@ -719,24 +923,41 @@ def alert_list(request):
             alerts = alerts.filter(kind=data["kind"])
         if data.get("host"):
             alerts = alerts.filter(host=data["host"])
-        include_resolved = bool(data.get("include_resolved"))
+        include_resolved = include_resolved or bool(data.get("include_resolved"))
     if not include_resolved:
         alerts = alerts.filter(resolved=False)
-    counts = Alert.objects.filter(host__workspace=workspace, resolved=False).aggregate(
-        open=Count("id"),
-        critical=Count("id", filter=Q(severity=Alert.Severity.CRITICAL)),
-        warning=Count("id", filter=Q(severity=Alert.Severity.WARNING)),
+    fresh = fresh_alert_q()
+    if not show_all:
+        alerts = alerts.filter(fresh)
+    # The cards count what the default view shows: open alerts from hosts that still report.
+    open_q = Q(resolved=False)
+    counts = base.aggregate(
+        open=Count("id", filter=open_q & fresh),
+        critical=Count("id", filter=open_q & fresh & Q(severity=Alert.Severity.CRITICAL)),
+        warning=Count("id", filter=open_q & fresh & Q(severity=Alert.Severity.WARNING)),
+        quiet=Count("id", filter=open_q & ~fresh),
+        resolved=Count("id", filter=Q(resolved=True)),
     )
     paginator = Paginator(alerts, 25)
     page = paginator.get_page(request.GET.get("page"))
     params = request.GET.copy()
     params.pop("page", None)
+    toggle = request.GET.copy()
+    toggle.pop("page", None)
+    if show_all:
+        toggle.pop("all", None)
+    else:
+        toggle["all"] = "1"
     filter_keys = ("q", "severity", "kind", "host", "include_resolved")
     return render(
         request,
         "fleet/alert_list.html",
         {"form": form, "page_obj": page, "alerts": page.object_list, "counts": counts,
          "querystring": params.urlencode(),
+         "toggle_querystring": toggle.urlencode(),
+         "show_all": show_all,
+         "include_resolved": include_resolved,
+         "quiet_days": STALE_HOST_AFTER.days,
          "filtered": any(request.GET.get(key) for key in filter_keys)},
     )
 
@@ -762,12 +983,21 @@ def alert_resolve(request, pk):
 # ---------------------------------------------------------------------------
 
 
-def agent_script(request):
-    path = Path(settings.BASE_DIR) / "agent" / "memoryos_agent.py"
+def _agent_file(filename):
+    path = Path(settings.BASE_DIR) / "agent" / filename
     try:
         body = path.read_text(encoding="utf-8")
     except OSError:
         raise Http404("The agent script is not installed on this server.")
     response = HttpResponse(body, content_type="text/x-python; charset=utf-8")
-    response["Content-Disposition"] = 'inline; filename="memoryos_agent.py"'
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
     return response
+
+
+def agent_script(request):
+    return _agent_file("memoryos_agent.py")
+
+
+def agent_containers_script(request):
+    """The containers backend; it must sit next to memoryos_agent.py on a containers host."""
+    return _agent_file("memoryos_containers.py")

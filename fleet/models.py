@@ -42,6 +42,11 @@ class Host(models.Model):
         SIMULATED = "simulated", "Digital twin"
         AGENT = "agent", "Host agent"
 
+    class Platform(models.TextChoices):
+        FIRECRACKER = "firecracker", "Firecracker microVMs"
+        CONTAINERS = "containers", "Containers (cgroup v2)"
+        SIMULATED = "simulated", "Simulated"
+
     workspace = models.ForeignKey(
         "accounts.Workspace", on_delete=models.CASCADE, related_name="hosts"
     )
@@ -52,6 +57,12 @@ class Host(models.Model):
     )
     cpu_count = models.PositiveSmallIntegerField(default=32)
     source = models.CharField(max_length=16, choices=Source.choices, default=Source.SIMULATED)
+    platform = models.CharField(
+        max_length=16,
+        choices=Platform.choices,
+        default=Platform.FIRECRACKER,
+        help_text="What the host runs. An agent that reports host.platform sets it on every report.",
+    )
     scenario = models.CharField(max_length=32, choices=choices(SCENARIOS), blank=True)
     sim_seed = models.PositiveIntegerField(default=0)
     sim_tick = models.PositiveIntegerField(

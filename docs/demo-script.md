@@ -1,18 +1,44 @@
-# Demo video script (3 minutes)
+# Live demo script (5 minutes)
 
-Record the live app, not slides. Start signed in to the demo account with the
-demo fleet already created (`python manage.py seed_demo_data`).
+Run `prepare_demo` first and open every page once (see [demo-prep.md](demo-prep.md)).
+Sign in as `demo`; the workspace chip must read **Sandbox cloud (demo)**. Browser at
+about 1440 px, light mode. Read numbers off the screen on the day: the twins move
+when anyone presses an advance button, and the figures below are from the
+2 December build.
 
-| Time | Section | On screen | Say |
+The centre of the demo is the capacity advisor. It changes nothing on a host, it
+answers the question operators set by hand today, and its numbers come with their
+own backtest. Everything else supports it.
+
+| Time | Screen | Press | Say |
 |---|---|---|---|
-| 0:00 to 0:30 | Startup overview | Sign-in page pitch, then the Overview dashboard | "MemoryOS is a memory control plane for Firecracker microVM hosts. Firecracker backs only the memory a VM touches, so operators can promise more RAM than a server has. But nobody can see how far that is safe, tenants burst together, and by default memory a VM touched is never handed back. MemoryOS forecasts each VM's working set at a risk level the operator picks, is built to size overcommit from it (today the digital twin estimates that; it is not yet tested on a real overcommitted host), and hands back to the host memory a VM touched and no longer needs." |
-| 0:30 to 1:35 | Product demo | Overview KPIs and the memory-over-time chart; open host fc-a1; point at the moment the balloons start moving after the policy activates; open one VM and show working set, limit, and forecast bound; open Policies, type a sentence into Describe a policy, show the diff and warnings, save it, certify it on a host, show the gates, activate it | "These are simulated hosts. They ran static allocation for half an hour, then a certified policy took over and the balloons started moving. In the simulator, memory held by balloons counts as host memory freed; on real Firecracker that holds only for memory the guest had touched, so these numbers are simulated, not measured savings. On this sandbox VM the limit tracks the forecast bound, not the raw usage. Policies are written in plain English, compiled into validated settings, and cannot go live until they pass a replay of this host's own history plus burst and drift stress tests." |
-| 1:35 to 2:10 | AI integration | VM page: Explain this VM; Benchmarks: a finished run, the results table, the committed-memory chart, the AI summary with its "numbers verified" badge; mention the forecaster on the host page | "Two kinds of AI. A small gradient-boosted forecaster runs every 10 seconds per VM, wrapped in adaptive conformal calibration, so the miss rate holds the operator's budget: we measure 2.00% against a 2% target in the simulator, and on traces recorded from real programs the calibrated bounds stayed within budget too. Claude handles language: compiling policies and explaining results. Every number in an explanation is checked against the data, and if one does not match, the user sees a deterministic summary instead." |
-| 2:10 to 2:45 | Real hardware | Open **Real hardware** in the top navigation (`/fleet/lab/`). The page now defaults to Run E. Start on the "Run E verdict" card: the INVALID badge, with memory, work and safety together in the same card (the reasons, the 31.2% reported next to the 0.34 work ratio, and the lowest managed MemAvailable). Then scroll to "Recorded: Runs A and B": the callout that starts "Failure under the rule written before the run" and the host-memory chart. Finish on the "Runs C and D combined" card: the verdict under the rule written before Run D sits next to the work done, the equal-work estimate and the near misses that led to Run E (full detail in `docs/validation/firecracker-results.md`, sections "Runs C and D combined" and "Run E results") | "This page is real Firecracker microVMs, not the simulator. Run E is our latest run, and its verdict is INVALID: before MemoryOS did anything, the two groups already used different amounts of host memory, so it cannot say whether MemoryOS saves memory at equal work. Its 31.2% lower host memory is not a result, because the managed guests also did only 0.34 times the static guests' work. What it does show is safety: with the new guest free-memory floor and squeeze guard, no managed guest fell below 122 MiB available, with no extra page faults and no OOM kills. Earlier, Runs A and B failed their rule, and Runs C and D showed 24.9% less host memory but with about 30% of the work and two guests squeezed to 3 and 0 MiB. Next we find out why identical microVMs run at different speeds here." |
-| 2:45 to 3:00 | Final status | Benchmark frontier chart; `/healthz/` | "In simulation, on bursty AI-sandbox fleets, MemoryOS stays inside a 5% p99 budget where the reactive balloon and pressure feedback at their defaults break it. Next: find out why identical microVMs run at different speeds on our lab host, and rerun on a host without nested virtualization." |
+| 0:00 to 0:40 | /why/, the two incident cards | Nothing | "Every AI sandbox, CI job and serverless function on Firecracker gets a fixed slice of memory, and providers bill for that slice by the GiB-hour. Most guests touch only part of it, and memory, not CPU, decides how many fit on a server. How far to overcommit is still a number someone sets by hand. Too low and you buy servers you don't need. Too high and you get this: E2B wrote in June that some sandboxes might have been terminated due to memory pressure. Reclaim too hard and you get this: a Fly.io customer's 8 GB VM left with about 1.4 GB usable, thrashing." |
+| 0:40 to 1:10 | Overview | Nothing | "This is the Console. These three hosts are digital twins, simulated, running 76 microVMs under a policy with a 2% risk budget. In the last hour VMs ran short in about 0.2% of checks, inside the budget. The amber number counts near misses, guests pulling memory back from a balloon, and we show them rather than hide them." |
+| 1:10 to 2:30 | Advisor | The three risk buttons; then the pool menu, "Real Firecracker lab" | "The product starts here, and it changes nothing on your hosts. It replays a pool's own memory history and answers one question: how far can I overcommit at a risk I choose? At a 1-in-1,000 chance of a host running short in any 10-second interval, this pool fits about 56 VMs per host instead of 26. Can I trust that? The backtest picks the number on the first half of the history and checks it on the second: the target was 0.1%, it ran short 0.03% of the time. Tighten the risk and the number drops. That was simulated demand, so here is the real lab: measured Firecracker memory says 1.25 times, 8 VMs where static fits 6, on a small nested host. The economics panel turns the ratio into dollars from public prices, and it says it is arithmetic, not a measurement." |
+| 2:30 to 3:30 | Real hardware | "open Run E" | "This is real Firecracker, and every run's rule was written before its data. Firecracker only backs memory a guest has touched, so our first controller saved nothing: Runs A and B failed. Runs C and D used 24.9% less host memory, but the managed guests did only about 29% of the work, so savings at equal work are not proven, and two guests were squeezed to 3 and 0 MiB free. So we added a free-memory floor. Run E is invalid as a memory test, because the groups differed before MemoryOS acted, but with the floor no managed guest fell below 122 MiB available and nothing was killed. One run, thin evidence, and the page says so." |
+| 3:30 to 4:20 | /why/, the Scale and Beyond Firecracker cards | Nothing | "Does it scale? The engine decides for 50,000 simulated VMs in 0.39 seconds per 10-second interval on one CPU core. One Console process stores about 3,500 VM reports a second, so storage is the limit, not the algorithm. Beyond Firecracker: the agent contract is hypervisor-neutral. The same engine has set memory.high on real Docker containers in one short live run; on containers that is right-sizing, not freed host memory. Cloud Hypervisor and QEMU are next." |
+| 4:20 to 5:00 | /why/, Next and Not proven | Nothing | "What I'm bringing: a working control plane, a host agent that ran on real Firecracker five times with zero guest OOM kills, a capacity advisor with its own backtest, and evidence that publishes its failures. What isn't proven: savings at equal work, bare metal, and a head-to-head with free page reporting. That is the next test. I'm looking for two operators to run the advisor in observe-only mode for two weeks and learn their own overcommit number." |
 
-Tips: keep the browser at 1440 px wide, hide bookmarks, and rehearse once so each
-section lands on time. On the demo account the Real hardware page's live section
-shows "No paired run to show yet", because the lab hosts are not in that workspace;
-the recorded Runs A and B, the stored Run C and Run D results and the Run E verdict
-still show, read from `docs/validation/firecracker/`.
+## If someone asks
+
+- "Free page reporting does this for free." For freed pages, largely yes. MemoryOS
+  has not been compared with it on hardware; that is the next run. MemoryOS decides
+  how far to overcommit and when to reclaim, and should drive free page reporting,
+  DAMON or virtio-mem rather than compete with them.
+- "Your saving came from slowing the guests." True for Runs C and D. That is why the
+  next controller reclaims only when the host is short of memory, and why the next
+  test is work-normalised and on bare metal.
+- "Balloons don't work with hugepages." Correct. The advisor sets admission (the
+  overcommit ratio) and needs no balloon; reclaim on hugepage guests would use other
+  mechanisms.
+- "Why ML?" The forecaster barely beats last-value. The value is calibration, the
+  replay and the guardrails, not the model.
+- "Big operators build this in-house." They do. The target is the operators below
+  them, and the open-source runtimes that expose the overcommit knob but not a policy
+  for it.
+
+## Do not
+
+Press advance buttons outside Sandbox cloud (demo), edit "Balanced default", or type
+a free-form policy (no language-model key is configured). The full list is in
+[demo-prep.md](demo-prep.md).

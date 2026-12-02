@@ -7,9 +7,13 @@
   <div>
     <h1>{{ host.name }}
       {% if is_twin %}<span class="badge badge-info">Digital twin</span>{% else %}<span class="badge badge-accent">Agent host</span>{% endif %}
+      {% if host.is_simulated_agent %}<span class="badge badge-info">Simulated VMs</span>{% endif %}
+      {% if host.is_containers %}<span class="badge">Containers, cgroup v2</span>{% endif %}
     </h1>
     <p>
       {% if is_twin %}A simulated host running the {{ host.scenario_label|lower }} scenario. Numbers below come from the digital twin, {{ simulated_minutes }} simulated minutes so far.
+      {% elif host.is_simulated_agent %}An agent host running in --simulate mode: its VMs and numbers are simulated.
+      {% elif host.is_containers %}A real Linux host running containers. Its agent reports every 10 seconds and sets each container's memory.high limit to what MemoryOS sends back.
       {% else %}A real host whose agent reports telemetry every 10 seconds and applies the balloon targets MemoryOS sends back.{% endif %}
     </p>
   </div>
@@ -31,21 +35,21 @@
   <div class="card kpi">
     <div class="kpi-label">Allocated</div>
     <div class="kpi-value">{{ host.allocated_gib }}<small>GiB</small></div>
-    <div class="kpi-note">{{ host.vm_count }} VMs on {{ capacity_gib }} GiB usable</div>
+    <div class="kpi-note">{{ host.vm_count }} {% if host.is_containers %}containers{% else %}VMs{% endif %} on {{ capacity_gib }} GiB usable</div>
   </div>
   <div class="card kpi">
-    <div class="kpi-label">Committed limits</div>
+    <div class="kpi-label">{{ labels.limits }}</div>
     <div class="kpi-value">{{ host.limit_gib }}<small>GiB</small></div>
-    <div class="kpi-note">{% if used_gib is not None %}{{ used_gib }} GiB used by guests{% else %}No telemetry yet{% endif %}</div>
+    <div class="kpi-note">{% if used_gib is None %}No telemetry yet{% elif is_twin %}{{ used_gib }} GiB used by guests{% else %}{{ used_gib }} GiB in use on the whole {% if host.is_containers %}node{% else %}host{% endif %}, operating system and every {% if host.is_containers %}container{% else %}VM{% endif %} on it included{% endif %}</div>
   </div>
   <div class="card kpi kpi-accent">
-    <div class="kpi-label">Held by balloons</div>
+    <div class="kpi-label">{{ labels.taken_back }}</div>
     <div class="kpi-value">{{ host.reclaimed_gib }}<small>GiB</small></div>
     <div class="kpi-note">{{ host.reclaimed_pct }}% of allocation</div>
-    <div class="kpi-note">Allocation minus limits. On a lazily-backed host such as Firecracker, only memory the guest had touched frees host RAM.</div>
+    <div class="kpi-note">{{ labels.taken_back_note }}</div>
   </div>
   <div class="card kpi {% if latest.squeezed_vms %}kpi-bad{% else %}kpi-good{% endif %}">
-    <div class="kpi-label">Squeezed VMs now</div>
+    <div class="kpi-label">{% if host.is_containers %}Containers short of memory now{% else %}Squeezed VMs now{% endif %}</div>
     <div class="kpi-value">{% if latest %}{{ latest.squeezed_vms }}{% else %}0{% endif %}</div>
     <div class="kpi-note"><span class="{{ pressure_class }}">{{ pressure_label }}</span></div>
   </div>
@@ -54,15 +58,15 @@
 {% if show_backed %}
 <div class="grid grid-2 section">
   <div class="card kpi">
-    <div class="kpi-label">Host memory backing VMs</div>
+    <div class="kpi-label">{{ labels.backed }}</div>
     <div class="kpi-value">{{ backed_gib }}<small>GiB</small></div>
-    <div class="kpi-note">Firecracker process RSS: what the host really spends on these VMs.</div>
-    {% if backed_vm_count != vms|length %}<div class="kpi-note">Reported for {{ backed_vm_count }} of {{ vms|length }} VMs.</div>{% endif %}
+    <div class="kpi-note">{{ labels.backed_note }}</div>
+    {% if backed_vm_count != vms|length %}<div class="kpi-note">Reported for {{ backed_vm_count }} of {{ vms|length }} {% if host.is_containers %}containers{% else %}VMs{% endif %}.</div>{% endif %}
   </div>
   <div class="card kpi kpi-good">
-    <div class="kpi-label">Allocated but not backed</div>
+    <div class="kpi-label">{{ labels.unbacked }}</div>
     <div class="kpi-value">{{ unbacked_gib }}<small>GiB</small></div>
-    <div class="kpi-note">Allocation the host is not spending right now: pages a guest never touched or a balloon already freed. Reclaiming it again saves the host nothing.</div>
+    <div class="kpi-note">{{ labels.unbacked_note }}</div>
   </div>
 </div>
 {% endif %}
@@ -72,7 +76,7 @@
     <div class="card-head"><h3>Controller</h3>{% if policy %}<span class="badge badge-ok">Policy active</span>{% else %}<span class="badge badge-warn">Static</span>{% endif %}</div>
     <dl class="stat-list">
       <dt>Active policy</dt>
-      <dd>{% if policy %}<a href="{{ policy.get_absolute_url }}">{{ policy.name }}</a>{% else %}None. <a href="{% url 'policies:list' %}">Activate a policy</a> to start resizing balloons.{% endif %}</dd>
+      <dd>{% if policy %}<a href="{{ policy.get_absolute_url }}">{{ policy.name }}</a>{% else %}None. <a href="{% url 'policies:list' %}">Activate a policy</a> to start {{ labels.actuator }}.{% endif %}</dd>
       <dt>Risk budget</dt><dd>{% if policy %}{{ policy.risk_budget|as_pct:2 }}% of intervals may run short{% else %}n/a{% endif %}</dd>
       <dt>Forecaster</dt><dd>{{ controller_label }}</dd>
       <dt>Next tick</dt><dd>{{ host.sim_tick }}</dd>
@@ -93,7 +97,13 @@
 
 <section class="section card">
   <div class="card-head"><h2>Memory</h2>{% if is_twin %}<span class="badge badge-info">Simulated</span>{% endif %}</div>
+  {% if host.is_containers %}
+  <p class="card-sub">Allocated is each container's memory.max. Committed limits is the sum of the memory.high limits MemoryOS set. Used is memory in use on the whole node. A container holds only what its programs use, so a lower limit takes page cache and headroom, not memory a guest kept.</p>
+  {% elif is_twin %}
   <p class="card-sub">Allocated is what VMs asked for. Committed limits is the most each guest can use after ballooning. Used is what guests actually hold. A Firecracker host also keeps every page a guest touched and later freed, so host memory can sit above Used and well below Committed limits.</p>
+  {% else %}
+  <p class="card-sub">Allocated is what VMs asked for. Committed limits is the most each guest can use after ballooning. On an agent host the third line is memory in use on the whole host as its agent reads it (the operating system and every VM on the machine included), not guest use alone.</p>
+  {% endif %}
   {{ memory_spec|json_script:"host-memory-spec" }}
   <div class="chart" data-vega-spec="host-memory-spec"></div>
   <h3 class="mt-2">Squeezed VMs per interval</h3>
@@ -109,18 +119,20 @@
   <div class="card-head"><h2>Install the agent</h2></div>
   <p class="card-sub">Run these on the host. Set "console_url": "{{ console_url }}" in the config file. The key comes from the agent keys page and is read only from the environment.</p>
   <pre class="code-block">curl -fsSLo memoryos_agent.py "{{ agent_script_url }}"
-export MEMORYOS_AGENT_KEY="mos_..."
+{% if host.is_containers %}curl -fsSLo memoryos_containers.py "{{ containers_script_url }}"
+{% endif %}export MEMORYOS_AGENT_KEY="mos_..."
 python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
-  <p class="small muted mb-0">Start with --dry-run: the agent reports and logs what it would change without resizing any balloon.</p>
+  {% if host.is_containers %}<p class="small muted">Containers need both files in the same folder. Start the config from agent/example-config-containers.json in the repository.</p>{% endif %}
+  <p class="small muted mb-0">Start with --dry-run: the agent reports and logs what it would change without changing any limit.</p>
 </section>
 {% endif %}
 
 <section class="section card">
-  <div class="card-head"><h2>MicroVMs</h2><span class="small muted">{{ vms|length }} VMs</span></div>
+  <div class="card-head"><h2>{% if host.is_containers %}Containers{% else %}MicroVMs{% endif %}</h2><span class="small muted">{{ vms|length }} {% if host.is_containers %}containers{% else %}VMs{% endif %}</span></div>
   {% if stopped_vms %}<p class="card-sub">{{ stopped_vms }} more microVM{{ stopped_vms|pluralize }} stopped reporting over {{ stale_vm_minutes }} minutes ago. They are left out of this table, the totals above, policy CI and the risk dial until they report again.</p>{% endif %}
   <div class="table-wrap">
     <table class="table table-compact">
-      <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">Ballooned</th>{% if show_backed %}<th class="num" title="Host memory backing this VM: Firecracker process RSS">Backed</th>{% endif %}{% if show_available %}<th class="num" title="Memory the guest reports as available (MemAvailable). Below {{ guest_free_floor_mib }} MiB the controller counts the VM as squeezed, unless it already has its whole allocation.">Guest free</th>{% endif %}<th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>
+      <thead><tr><th>VM</th><th>Workload</th><th class="num">Allocated</th><th class="num">Limit</th><th class="num">{{ labels.taken_back_col }}</th>{% if show_backed %}<th class="num" title="{{ labels.backed_col_title }}">{{ labels.backed_col }}</th>{% endif %}{% if show_available %}<th class="num" title="Memory the guest reports as available (MemAvailable). Below {{ guest_free_floor_mib }} MiB the controller counts the VM as squeezed, unless it already has its whole allocation.">Guest free</th>{% endif %}<th>Limit vs allocation</th><th>Flags</th><th class="num">Last squeeze</th></tr></thead>
       <tbody>
         {% for vm in vms %}
           <tr>
@@ -158,7 +170,7 @@ python3 memoryos_agent.py --config /etc/memoryos/agent.json --dry-run</pre>
             <td class="small">{{ d.reason }}</td>
           </tr>
         {% empty %}
-          <tr><td colspan="5" class="muted">No decisions yet. Static allocation never moves a limit; activate a policy to see balloon decisions.</td></tr>
+          <tr><td colspan="5" class="muted">No decisions yet. Static allocation never moves a limit; activate a policy to see its decisions.</td></tr>
         {% endfor %}
       </tbody>
     </table>

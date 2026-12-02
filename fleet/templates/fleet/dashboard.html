@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Overview{% endblock %}
 {% block content %}
+{% url 'fleet:advisor' as advisor_url %}
 {% if empty %}
   <section class="hero">
     <h1>Hold more microVMs per host without guessing at headroom.</h1>
     <p>MemoryOS forecasts each Firecracker VM's working set and returns memory a guest touched but no longer uses, within the risk budget you choose. Every policy is replayed against your host's own history in a digital twin before it can go live.</p>
     <div class="hero-points">
-      <div class="hero-point"><strong>Risk budget, not knobs</strong><span>Say "at most 2% of intervals may run short" and the calibrated forecaster holds that rate.</span></div>
+      <div class="hero-point"><strong>Risk budget, not knobs</strong><span>Say "at most 2% of intervals may run short" and the calibrated forecaster keeps its forecast misses near that rate.</span></div>
       <div class="hero-point"><strong>Policy CI</strong><span>A policy is certified on recorded telemetry plus stress scenarios before it touches a host.</span></div>
       <div class="hero-point"><strong>Explained decisions</strong><span>Every balloon move is logged with its reason, and explanations are checked against the data.</span></div>
     </div>
@@ -20,14 +21,26 @@
       {% else %}
         <span class="muted">You are a viewer in this workspace. Ask an operator to add hosts.</span>
       {% endif %}
+      <a class="btn btn-ghost" href="{% url 'why' %}">Why MemoryOS</a>
     </div>
     <p class="small faint mt-2">The demo builds three digital-twin hosts (76 microVMs) and simulates 90 minutes of telemetry. All numbers come from simulation.</p>
   </section>
 {% else %}
+  <section class="story-band" aria-label="What MemoryOS is for">
+    <div class="story-band-text">
+      <p><strong>The problem.</strong> Hosts reserve every microVM's full memory, most of it sits idle, and how far to overcommit is a hand-set guess.</p>
+      <p><strong>What MemoryOS does.</strong> It forecasts each VM's memory at a risk budget you pick, replays that on the host's own history before anything goes live, then adjusts limits or tells you how far a pool can overcommit at that risk.</p>
+    </div>
+    <div class="story-band-links">
+      <a class="btn btn-sm" href="{% url 'why' %}">Why MemoryOS</a>
+      {% if advisor_url %}<a class="btn btn-sm btn-primary" href="{{ advisor_url }}">Capacity advisor</a>{% endif %}
+    </div>
+  </section>
+
   <div class="page-header">
     <div>
       <h1>Fleet overview</h1>
-      <p>How much memory the balloons hold across your hosts right now, and whether any VM paid for it. Digital-twin numbers come from simulation.</p>
+      <p>How much memory MemoryOS has taken back across your hosts right now, and whether any VM paid for it. Digital-twin numbers come from simulation.</p>
     </div>
     <div class="page-actions">
       <a class="btn" href="{% url 'fleet:alert_list' %}">Alerts</a>
@@ -37,30 +50,36 @@
 
   {% if not primary_policy %}
     <div class="callout callout-warn mb-0">
-      <strong>Hosts are running static allocation.</strong> Activate a policy to start resizing balloons.
+      <strong>Hosts are running static allocation.</strong> Activate a policy to start {{ labels.actuator }}.
       <a href="{% url 'policies:list' %}">Go to policies</a>
     </div>
   {% endif %}
 
+  {% if not hosts %}
+    <div class="callout section mb-0" data-no-current-hosts>
+      <strong>No host has reported in the last day.</strong> The numbers below would describe old data, so they are left out.
+      Each host's own page still shows its history.
+    </div>
+  {% else %}
   <div class="grid grid-4 section">
     <div class="card kpi kpi-accent">
-      <div class="kpi-label">Held by balloons</div>
+      <div class="kpi-label">{{ labels.kpi_taken_back }}</div>
       <div class="kpi-value">{{ kpi.reclaimed_gib }}<small>GiB</small></div>
-      <div class="kpi-note">{{ kpi.reclaimed_pct }}% of {{ kpi.allocated_gib }} GiB allocated</div>
-      <div class="kpi-note">Allocation minus limits. On a lazily-backed host such as Firecracker, only memory the guest had touched frees host RAM.</div>
+      <div class="kpi-note">{{ kpi.reclaimed_pct }}% of the {{ kpi.allocated_gib }} GiB the VMs were given.</div>
+      <div class="kpi-note">{{ labels.taken_back_note }}</div>
     </div>
     <div class="card kpi">
-      <div class="kpi-label">VMs under management</div>
+      <div class="kpi-label">VMs on these hosts</div>
       <div class="kpi-value">{{ kpi.vm_total }}</div>
-      <div class="kpi-note">on {{ hosts|length }} host{{ hosts|length|pluralize }}</div>
+      <div class="kpi-note">on {{ host_count }} host{{ host_count|pluralize }}</div>
     </div>
-    <div class="card kpi {% if kpi.squeezed_recent %}kpi-bad{% else %}kpi-good{% endif %}">
-      <div class="kpi-label">Squeezed intervals, last hour</div>
-      <div class="kpi-value">{{ kpi.squeezed_recent }}<small>of {{ kpi.vm_intervals_recent }}</small></div>
-      <div class="kpi-note">{{ kpi.squeeze_rate_pct }}% of VM intervals ran short &middot; {{ kpi.oom_recent }} OOM or near-OOM alert{{ kpi.oom_recent|pluralize }}</div>
+    <div class="card kpi {% if kpi.squeeze_state == 'over' %}kpi-bad{% elif kpi.squeeze_state == 'near_miss' %}kpi-warn{% else %}kpi-good{% endif %}">
+      <div class="kpi-label">Times a VM ran short, last hour</div>
+      <div class="kpi-value">{{ kpi.squeezed_recent }}<small>of {{ kpi.vm_intervals_recent }} checks</small></div>
+      <div class="kpi-note">{{ kpi.squeeze_rate_pct }}% of 10-second checks{% if primary_risk_pct is not None %}, against a {{ primary_risk_pct }}% risk budget{% endif %} &middot; {{ kpi.oom_recent }} out-of-memory or near-miss alert{{ kpi.oom_recent|pluralize }}</div>
     </div>
     <div class="card kpi">
-      <div class="kpi-label">Active policy</div>
+      <div class="kpi-label">Policy in charge</div>
       {% if primary_policy %}
         <div class="kpi-value"><a href="{{ primary_policy.get_absolute_url }}">{{ primary_policy.name|truncatechars:18 }}</a></div>
         <div class="kpi-note">Risk budget {{ primary_risk_pct }}% {% if active_policies|length > 1 %}&middot; {{ active_policies|length }} active{% endif %}</div>
@@ -70,13 +89,14 @@
       {% endif %}
     </div>
   </div>
+  {% endif %}
 
   <section class="section card">
     <div class="card-head">
-      <h2>Memory held by balloons over time</h2>
-      <span class="badge badge-info">Digital twin</span>
+      <h2>{{ labels.taken_back }} over time</h2>
+      {% if all_twins %}<span class="badge badge-info">Digital twin</span>{% elif not any_twin %}<span class="badge badge-accent">Agent hosts</span>{% else %}<span class="badge">Twins and agent hosts</span>{% endif %}
     </div>
-    <p class="card-sub">Stacked per host over the last two simulated hours. Balloons move only once a policy is active.</p>
+    <p class="card-sub">Stacked per host over each host's last two hours of ticks{% if any_twin %} (simulated for digital twins){% endif %}. Limits move only once a policy is active.</p>
     {{ reclaim_spec|json_script:"reclaim-spec" }}
     <div class="chart" data-vega-spec="reclaim-spec"></div>
   </section>
@@ -88,24 +108,27 @@
         <a class="card card-link" href="{{ host.get_absolute_url }}">
           <div class="card-head">
             <h3>{{ host.name }}</h3>
-            {% if host.source == "simulated" %}<span class="badge badge-info">Digital twin</span>{% else %}<span class="badge badge-accent">Agent</span>{% endif %}
+            {% if host.source == "simulated" %}<span class="badge badge-info">Digital twin</span>{% elif host.is_containers %}<span class="badge badge-accent">Containers</span>{% else %}<span class="badge badge-accent">Agent</span>{% endif %}
           </div>
           <p class="card-sub">{{ host.scenario_label }} &middot; {{ host.vm_count }} VMs</p>
           <dl class="stat-list">
             <dt>Allocated</dt><dd>{{ host.allocated_gib }} GiB</dd>
             <dt>Limits now</dt><dd>{{ host.limit_gib }} GiB</dd>
-            <dt>Held by balloons</dt><dd>{{ host.reclaimed_gib }} GiB ({{ host.reclaimed_pct }}%)</dd>
+            <dt>{{ host.labels.taken_back }}</dt><dd>{{ host.reclaimed_gib }} GiB ({{ host.reclaimed_pct }}%)</dd>
           </dl>
-          <progress class="meter mt-1" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="Share of allocation held by balloons">{{ host.reclaimed_pct }}%</progress>
+          <progress class="meter mt-1" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="{{ host.labels.taken_back_aria }}">{{ host.reclaimed_pct }}%</progress>
           <div class="flex mt-1">
-            <span class="{{ host.pressure_class }}">{{ host.pressure_label }}</span>
+            {% if host.pressure %}<span class="{{ host.pressure_class }}">{{ host.pressure_label }}</span>{% endif %}
             {% if host.policy %}<span class="badge badge-ok">{{ host.policy.name|truncatechars:22 }}</span>{% else %}<span class="badge">Static</span>{% endif %}
           </div>
         </a>
       {% empty %}
-        <p class="muted">No hosts yet.</p>
+        <p class="muted">No host has reported in the last day.</p>
       {% endfor %}
     </div>
+    {% if quiet_hosts %}
+      <p class="small muted mt-1 mb-0" data-quiet-hosts>Not reporting for over a day, so left off this page: {% for host in quiet_hosts %}<a href="{{ host.get_absolute_url }}">{{ host.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. Their alerts are hidden too.</p>
+    {% endif %}
   </section>
 
   <section class="section card">
@@ -116,6 +139,9 @@
         <tbody>{% include "fleet/partials/alert_rows.html" %}</tbody>
       </table>
     </div>
+    {% if alerts_hidden %}
+      <p class="legend-note mb-0" data-hidden-alerts>{{ alerts_hidden }} more open alert{{ alerts_hidden|pluralize }} from hosts that have not reported for a day {{ alerts_hidden|pluralize:"is,are" }} hidden. <a href="{% url 'fleet:alert_list' %}?all=1">Show all alerts</a></p>
+    {% endif %}
   </section>
 {% endif %}
 {% endblock %}

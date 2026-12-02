@@ -40,6 +40,7 @@ def create_twin_host(workspace, name, scenario, vm_count, seed, total_memory_mib
             total_memory_mib=total,
             reserved_memory_mib=HOST_RESERVED_MIB,
             source=Host.Source.SIMULATED,
+            platform=Host.Platform.SIMULATED,
             scenario=scenario,
             sim_seed=int(seed),
         )

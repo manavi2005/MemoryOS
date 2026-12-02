@@ -44,6 +44,8 @@ class Membership(models.Model):
     workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.OPERATOR)
     joined_at = models.DateTimeField(auto_now_add=True)
+    # Set when the user switches to this workspace; a fresh sign-in opens the most recently used one.
+    last_used_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["workspace__name", "user__username"]

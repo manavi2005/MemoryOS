@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Capacity advisor{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Capacity advisor</h1>
+    <p>How far can this host pool overcommit memory at a risk you choose, and what is that worth? The advisor replays the pool's own memory history. It packs simulated hosts with more and more VMs drawn from that history and counts the 10-second intervals in which a host would have needed more memory than it has.</p>
+  </div>
+</div>
+
+<div class="callout callout-info" data-observe-only>
+  <strong>Observe only: this changes nothing on your hosts.</strong>
+  It reads the memory history the Console already stores. No balloon, limit or policy moves.
+</div>
+
+<form method="get" action="{% url 'fleet:advisor' %}" class="filter-bar section" aria-label="Pool and risk">
+  <div class="field field-grow">
+    <label for="advisor-pool">Host pool</label>
+    <select id="advisor-pool" name="pool">
+      {% for opt in options %}<option value="{{ opt.value }}"{% if option and opt.value == option.value %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="advisor-risk">Risk: chance a host runs short in a 10-second interval</label>
+    <select id="advisor-risk" name="risk">
+      {% for r in risks %}<option value="{{ r.key }}"{% if r.active %} selected{% endif %}>{{ r.label }} (about {{ r.per_day }} a day)</option>{% endfor %}
+    </select>
+  </div>
+  {% for item in economics_inputs %}<input type="hidden" name="{{ item.field }}" value="{{ item.value }}">{% endfor %}
+  <button class="btn btn-primary" type="submit">Show</button>
+</form>
+
+{% if error %}
+<div class="card empty-state" data-advisor-error>
+  <h2>No advice for this pool yet</h2>
+  <p>{{ error }}</p>
+</div>
+{% else %}
+
+{% if simulated %}
+<p class="small"><span class="badge badge-info">Digital twin</span> Every VM in this pool is simulated, so every number below comes from simulated demand, not from a real host.</p>
+{% elif measured %}
+<p class="small"><span class="badge badge-accent">Measured</span> Traces reported by host agents. For the Firecracker lab these are short runs in a Linux VM on one Mac, with nested virtualization; none of those hosts was overcommitted.</p>
+{% else %}
+<p class="small"><span class="badge badge-warn">Mixed</span> This pool mixes simulated and measured traces.</p>
+{% endif %}
+
+{% for warning in advice.warnings %}<div class="callout callout-warn small">{{ warning }}</div>{% endfor %}
+{% if level.weak %}
+<div class="callout callout-warn small" data-weak>
+  <strong>Weak at this risk.</strong> The typical VM has {{ median_text }} of history. A risk of {{ risk_label }} needs about {{ level.needed_text }} ({{ level.needed_ticks|intcomma }} intervals) before it is more than an extrapolation: with less, the estimate rests on combining VMs in ways the history never showed together.
+</div>
+{% endif %}
+
+<div class="grid grid-4 section">
+  <div class="card kpi kpi-accent">
+    <div class="kpi-label">Overcommit ratio at this risk</div>
+    <div class="kpi-value" data-kpi="ratio">{% if level.capped %}at least {% endif %}{{ level.ratio|floatformat:2 }}x</div>
+    <div class="kpi-note">Allocated memory per unit of usable host memory, at a risk of {{ risk_label }} intervals (about {{ risk_per_day }} a day short).</div>
+    {% if level.backtest.verdict == 'missed' %}<div class="kpi-note text-warn" data-ratio-unconfirmed>Not confirmed: a number chosen on the first half of the history ran short more often than the target on the second half.</div>{% endif %}
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">VMs per host</div>
+    <div class="kpi-value" data-kpi="vms">{{ level.n }} <span class="small muted">vs {{ advice.static_n }} static</span></div>
+    <div class="kpi-note">Static, no overcommit: {{ capacity_gib|floatformat:1 }} GiB usable divided by a mean allocation of {{ mean_alloc_mib|floatformat:0 }} MiB, rounded down.</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Gain</div>
+    <div class="kpi-value" data-kpi="gain">{% if level.gain >= 0 %}+{% endif %}{{ level.gain }} <span class="small muted">VMs per host</span></div>
+    <div class="kpi-note">Set by the {% if level.binding == "both" %}aligned and shuffled scenarios (they agree){% else %}{{ level.binding }} scenario, the more conservative of the two{% endif %}.</div>
+  </div>
+  <div class="card kpi {% if level.backtest.verdict == 'met' %}kpi-good{% elif level.backtest.verdict == 'missed' %}kpi-bad{% endif %}">
+    <div class="kpi-label">Backtest</div>
+    <div class="kpi-value" data-kpi="backtest">{% if not level.backtest %}Not run{% elif level.backtest.verdict == 'met' %}Met{% elif level.backtest.verdict == 'near' %}Near{% else %}Missed{% endif %}</div>
+    <div class="kpi-note">{% if level.backtest %}Target {{ level.backtest.target }}; realised {{ level.backtest.realised }}.{% else %}{{ advice.backtest_note }}{% endif %}</div>
+  </div>
+</div>
+
+<nav class="flex small mt-1" aria-label="All risk levels">
+  {% for row in levels_all %}
+    <a class="btn btn-sm{% if row.active %} btn-primary{% endif %}" href="?pool={{ option.value|urlencode }}&amp;risk={{ row.key }}{% for item in economics_inputs %}&amp;{{ item.field }}={{ item.value|urlencode }}{% endfor %}"{% if row.active %} aria-current="true"{% endif %}>{{ row.label }}: {% if row.capped %}at least {% endif %}{{ row.ratio|floatformat:2 }}x, {{ row.n }} VMs{% if row.weak %}, weak{% endif %}{% if row.verdict == "missed" %}, backtest missed{% elif row.verdict == "near" %}, backtest near{% endif %}</a>
+  {% endfor %}
+</nav>
+
+{# ------------------------------------------------------------- Backtest #}
+<section class="section" id="backtest">
+  <div class="section-head"><h2>Backtest: target against realised</h2></div>
+  {% if level.backtest %}
+  {% with bt=level.backtest %}
+  <div class="callout {% if bt.verdict == 'met' %}callout-ok{% elif bt.verdict == 'near' %}callout-warn{% else %}callout-danger{% endif %}" data-backtest="{{ bt.verdict }}">
+    <strong>{% if bt.verdict == 'met' %}Met.{% elif bt.verdict == 'near' %}Near: above the target, but within {{ bt.near_factor }} times it.{% else %}Missed.{% endif %}</strong>
+    Chosen on the first {{ bt.train_text }} of history alone: {% if bt.capped %}at least {% endif %}{{ bt.n_train }} VMs per host ({{ bt.ratio_train|floatformat:2 }}x).
+    Measured on the last {{ bt.test_text }}, which that choice never saw: hosts ran short in {{ bt.realised }} of intervals, against a target of at most {{ bt.target }}.
+    {% if bt.verdict == 'met' %}
+      This checks that the number held over time on the same VMs. It does not test new VMs, and the advice has not been tested on a real overcommitted host.
+    {% elif bt.verdict == 'near' %}
+      The second half was a little heavier than the first. Read the target as approximate for this pool, and prefer a lower risk level if that matters.
+    {% else %}
+      The second half needed more memory than anything in the first half showed, so a number chosen on the first half alone would have been too high. The recommendation above uses the whole history, which includes that change, but nothing guarantees the next hours look like the last ones.
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+    <table class="table table-compact">
+      <thead><tr><th>Scenario on the second half</th><th>Share of intervals short</th><th>90% confidence band</th><th>Worst 5% of simulated hosts above</th><th>Short intervals / host-intervals</th></tr></thead>
+      <tbody>
+        {% for row in bt.scenarios %}
+        <tr><td>{{ row.label }}</td><td>{{ row.mean }}</td><td>{{ row.band }}</td><td>{{ row.worst }}</td><td>{{ row.events|intcomma }} / {{ row.intervals|intcomma }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="legend-note">Realised is the worse of the two scenarios' means. The same random host compositions are used on both halves, so the difference comes from time, not from the luck of the draw.</p>
+  {% endwith %}
+  {% else %}
+  <p class="muted">{{ advice.backtest_note }}</p>
+  {% endif %}
+</section>
+
+{# ------------------------------------------------------------- Scenarios #}
+<section class="section" id="scenarios">
+  <div class="section-head"><h2>Aligned and shuffled</h2></div>
+  <p class="card-sub">Both scenarios draw the same VMs; they differ only in how the VMs line up in time. The recommendation is the smaller answer.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Scenario</th><th>What it assumes</th><th>VMs per host</th><th>Ratio</th><th>Share of intervals short at that count</th><th>90% confidence band</th><th>Worst 5% of simulated hosts above</th><th>Host-intervals counted</th></tr></thead>
+      <tbody>
+        {% for row in level.rows %}
+        <tr>
+          <td>{{ row.label }}{% if row.binding %} <span class="badge badge-accent">sets the answer</span>{% endif %}</td>
+          <td class="small">{{ row.note }}</td>
+          <td>{% if row.capped %}at least {% endif %}{{ row.n }}</td>
+          <td>{{ row.ratio|floatformat:2 }}x</td>
+          <td>{{ row.mean }}</td>
+          <td>{{ row.band }}</td>
+          <td>{{ row.worst }}</td>
+          <td>{{ row.intervals|intcomma }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card section">
+    <div class="card-head"><h3>Share of intervals short as VMs are added</h3></div>
+    <p class="card-sub">Upper confidence bound of the share of intervals short, from {{ advice.replicates }} simulated hosts per count. The red line is the risk chosen; dashed lines mark the static count and the recommendation.</p>
+    {{ chart|json_script:"advisor-curve-spec" }}
+    <div class="chart" data-vega-spec="advisor-curve-spec" aria-label="Share of intervals a host runs short against VMs per host"></div>
+  </div>
+</section>
+
+{# ------------------------------------------------------------- Data used #}
+<section class="section" id="data">
+  <div class="section-head"><h2>Data used</h2>{% if from_cache %}<span class="badge">Cached for this tick</span>{% endif %}</div>
+  <div class="grid grid-2">
+    <div class="card">
+      <dl class="stat-list">
+        <dt>VMs in the pool</dt><dd>{{ advice.pool_vms }}{% if advice.dropped_vms %} ({{ advice.dropped_vms }} left out){% endif %}</dd>
+        <dt>Readings</dt><dd>{{ advice.readings|intcomma }} ({{ advice.filled_readings|intcomma }} gaps filled)</dd>
+        <dt>History per VM</dt><dd>{{ median_text }} typical, {{ window_text }} longest</dd>
+        <dt>VM-hours</dt><dd>{{ advice.vm_hours|floatformat:1 }}</dd>
+        <dt>Planned host size</dt><dd>{{ capacity_gib|floatformat:1 }} GiB usable ({{ smallest_host.name }}, the smallest host in the pool)</dd>
+        <dt>Mean allocation</dt><dd>{{ mean_alloc_mib|floatformat:0 }} MiB</dd>
+        <dt>Simulated hosts per count</dt><dd>{{ advice.replicates }}</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table class="table table-compact">
+          <thead><tr><th>Host</th><th>Trace</th><th>VMs</th><th>History</th></tr></thead>
+          <tbody>
+            {% for row in info %}
+            <tr><td><a href="{{ row.host.get_absolute_url }}">{{ row.host.name }}</a></td><td class="small">{{ row.measure }}</td><td>{{ row.vms }}</td><td>{{ row.window_text }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ------------------------------------------------------------- Economics #}
+<section class="section" id="economics">
+  <div class="section-head"><h2>Economics</h2><span class="badge badge-warn">Arithmetic on your inputs, not a measurement</span></div>
+  <div class="grid grid-2">
+    <div class="card">
+      <form method="get" action="{% url 'fleet:advisor' %}#economics">
+        <input type="hidden" name="pool" value="{{ option.value }}">
+        <input type="hidden" name="risk" value="{{ risk_key }}">
+        {% for item in economics_inputs %}
+        <div class="field{% if not forloop.first %} mt-2{% endif %}">
+          <label for="econ-{{ item.field }}">{{ item.label }} ({{ item.unit }})</label>
+          <input id="econ-{{ item.field }}" type="number" name="{{ item.field }}" step="any" min="0" value="{{ item.value }}">
+          <span class="help">Default {{ item.default }}: {{ item.source }}, <a href="{{ item.url }}" rel="noopener noreferrer">{{ item.url }}</a></span>
+        </div>
+        {% endfor %}
+        {% for message in input_errors %}<p class="small text-danger">{{ message }}</p>{% endfor %}
+        <button class="btn mt-1" type="submit">Recalculate</button>
+      </form>
+    </div>
+    <div class="card" data-economics>
+      {% if simulated %}<p class="small mb-0"><span class="badge badge-info">From simulated demand</span></p>{% endif %}
+      {% if economics.gain %}
+      <dl class="stat-list">
+        {% with al=level.capped|yesno:"at least ," %}
+        <dt>Fewer hosts for the same VMs</dt><dd>{{ al }}{{ economics.hosts_saved_per_100|floatformat:1 }} hosts saved per 100 hosts</dd>
+        <dt>Worth, per host per year</dt><dd>{{ al }}{{ economics_text.host_saving_per_host_year }} ({{ economics_text.host_saving_per_100_year }} per 100 hosts)</dd>
+        <dt>Or more memory to sell on the same hosts</dt><dd>{{ al }}{{ economics.extra_gib_per_host|floatformat:1 }} GiB per host</dd>
+        <dt>Worth, per host per year</dt><dd>{{ al }}{{ economics_text.sellable_per_host_year }} at the list price, if all of it sells</dd>
+        {% endwith %}
+      </dl>
+      {% else %}
+      <p>At this risk the pool gains nothing over static allocation, so there is nothing to price.</p>
+      {% endif %}
+      <p class="small muted mt-1">Arithmetic on your inputs, not a measurement. It assumes memory is what limits VMs per host. It compares the ratio found here ({{ level.ratio|floatformat:2 }}x, for hosts of {{ capacity_gib|floatformat:1 }} GiB) with 1.0x, no overcommit, and applies it to hosts of the size you enter. On larger hosts the shuffled answer is usually higher and the aligned one about the same.{% if simulated %} The ratio comes from simulated demand.{% endif %}</p>
+    </div>
+  </div>
+</section>
+
+{# ------------------------------------------------------------- Method #}
+<section class="section" id="method">
+  <details class="card">
+    <summary>How the advisor works</summary>
+    <ul class="small">
+      <li>Each VM's history (Firecracker RSS from an agent where reported, otherwise the guest's demand; simulated demand on twin hosts) is divided by its allocation.</li>
+      <li>A simulated host has N slots of the pool's mean allocation. Each slot follows one VM's history, drawn at random with replacement, in proportion to its allocation.</li>
+      <li>A host runs short in an interval when its slots together use more than its usable memory.</li>
+      <li>For each N, {{ advice.replicates }} simulated hosts. The share of intervals short is their mean; its 90% confidence band is the mean plus or minus 1.645 standard errors. The answer for a risk is the largest N whose upper bound is at or below that risk, under both scenarios; the smaller one wins.</li>
+      <li>The band covers the luck of the draw, given the history. It does not cover the history being short or unrepresentative: the backtest checks that.</li>
+      <li>A history of T intervals holds only T moments in time, so rates far below 1 in T are an extrapolation. Duplicate draws make the aligned scenario stricter for small pools.</li>
+    </ul>
+    <p class="small mb-0">Full method and limits: <a href="{{ doc_url }}"><code>{{ doc_path }}</code></a></p>
+  </details>
+</section>
+{% endif %}
+{% endblock %}
+{% block extra_js %}{% if advice %}{% include "partials/vega_scripts.html" %}{% endif %}{% endblock %}

@@ -17,12 +17,15 @@
     {% if user.is_authenticated %}
       {% with ns=request.resolver_match.namespace name=request.resolver_match.url_name %}
       <nav class="nav" aria-label="Main">
+        {% url 'fleet:advisor' as advisor_url %}
         <a href="{% url 'fleet:dashboard' %}" class="{% if ns == 'fleet' and name == 'dashboard' %}active{% endif %}">Overview</a>
-        <a href="{% url 'fleet:host_list' %}" class="{% if ns == 'fleet' and name != 'dashboard' and name != 'alert_list' %}active{% endif %}">Hosts</a>
+        <a href="{% url 'fleet:host_list' %}" class="{% if ns == 'fleet' and name != 'dashboard' and name != 'alert_list' and name != 'advisor' %}active{% endif %}">Hosts</a>
+        {% if advisor_url %}<a href="{{ advisor_url }}" class="{% if ns == 'fleet' and name == 'advisor' %}active{% endif %}">Advisor</a>{% endif %}
         <a href="{% url 'policies:list' %}" class="{% if ns == 'policies' %}active{% endif %}">Policies</a>
         <a href="{% url 'benchmarks:list' %}" class="{% if ns == 'benchmarks' %}active{% endif %}">Benchmarks</a>
         <a href="{% url 'fleet:lab:page' %}" class="{% if ns == 'fleet:lab' %}active{% endif %}">Real hardware</a>
         <a href="{% url 'fleet:alert_list' %}" class="{% if name == 'alert_list' %}active{% endif %}">Alerts</a>
+        <a href="{% url 'why' %}" class="{% if not ns and name == 'why' %}active{% endif %}">Why MemoryOS</a>
       </nav>
       {% endwith %}
       <div class="topbar-right">
@@ -32,6 +35,16 @@
           <button class="btn btn-ghost btn-sm btn-nowrap" type="submit">Sign out</button>
         </form>
       </div>
+    {% else %}
+      {% with name=request.resolver_match.url_name %}
+      <nav class="nav" aria-label="Main">
+        <a href="{% url 'why' %}" class="{% if name == 'why' %}active{% endif %}">Why MemoryOS</a>
+      </nav>
+      <div class="topbar-right">
+        {% if name != 'login' %}<a class="btn btn-sm" href="{% url 'accounts:login' %}">Sign in</a>{% endif %}
+        {% if name != 'signup' %}<a class="btn btn-sm btn-primary" href="{% url 'accounts:signup' %}">Create account</a>{% endif %}
+      </div>
+      {% endwith %}
     {% endif %}
   </header>
 

@@ -33,6 +33,11 @@ SIGHUP is included because closing the terminal or losing the SSH session that
 runs the agent sends it. Pass --keep-balloons-on-exit to leave the balloons
 where they are. A --dry-run or --simulate run has no real balloon to deflate.
 
+With "backend": "containers" in the config, the same loop manages Docker
+containers on cgroup v2 instead: memory.high is the limit it lowers and raises,
+and the exit release sets memory.high back to max. That backend lives in
+memoryos_containers.py next to this file; see agent/README.md, "Containers (cgroup v2)".
+
 Standard library only, so it runs with the system python3 on a minimal host.
 See agent/README.md for what it reads and sends, permissions, and a systemd unit.
 """
@@ -52,6 +57,7 @@ import re
 import signal
 import socket
 import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -87,6 +93,8 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 EXIT_DEFLATE_SOCKET_TIMEOUT_SECONDS = 1.0
 # ...and VMs not reached within this many seconds are left as they are and named in the log.
 EXIT_DEFLATE_DEADLINE_SECONDS = 20.0
+
+BACKENDS = ("firecracker", "containers")
 
 EXIT_OK = 0
 EXIT_ITERATION_FAILED = 1
@@ -928,7 +936,17 @@ class FirecrackerFleet:
     (balloon statistics, deflate_on_oom) and set_balloon(vm, amount_mib).
     A fleet may also offer read_backing(vm), returning a ProcessBacking, or
     None when it has no host memory figure to report.
+
+    Optional parts, used when present (memoryos_containers.ContainerFleet has them all):
+    - platform: sent to the Console as host.platform;
+    - read_reading(vm, previous_major_faults): a VMReading, instead of read_vm;
+    - current_vms(): the VMs found this interval, instead of the config's list;
+    - exit_client(timeout): what releases the VMs on exit (set_balloon(vm, 0));
+    - actuator, backing_name, instance_noun: words for the log;
+    - close(): called once when the agent exits.
     """
+
+    platform = "firecracker"
 
     def __init__(self, proc_root="/proc", socket_timeout=DEFAULT_SOCKET_TIMEOUT_SECONDS):
         self.proc_root = proc_root
@@ -977,6 +995,10 @@ class FirecrackerFleet:
 
     def set_balloon(self, vm, amount_mib):
         FirecrackerClient(vm["api_socket"], timeout=self.socket_timeout).set_balloon_target(amount_mib)
+
+    def exit_client(self, timeout):
+        """A fleet with short socket timeouts for the deflate on exit."""
+        return FirecrackerFleet(proc_root=self.proc_root, socket_timeout=timeout)
 
 
 # Random-walk parameters for --simulate, per workload family, as fractions of the
@@ -1083,6 +1105,8 @@ class SimulatedFleet:
     so a run is repeatable) and moves each fake balloon toward its target.
     """
 
+    platform = "simulated"
+
     def __init__(self, vms, seed=0, host_total_mib=None):
         self.rng = random.Random(seed)
         self._vms = {}
@@ -1147,6 +1171,7 @@ class IterationReport:
     detail: str = ""
     dry_run: bool = False
     next_delay: float = 0.0
+    actuator: str = "balloon"  # "memory.high" for containers: the words of the summary follow it
 
     def summary(self):
         tick = str(self.tick) if self.tick is not None else "-"
@@ -1165,24 +1190,31 @@ class IterationReport:
         # Allocation minus limits is what the balloons hold, not host memory
         # saved: on Firecracker a balloon over untouched memory saves nothing.
         held = self.allocated_total_mib - self.limit_total_mib
+        limits = self.actuator == "memory.high"
         vms = (
-            f"VMs {self.vms_read}/{self.vms_total} read, limits {self.limit_total_mib}/"
-            f"{self.allocated_total_mib} MiB ({held} held by balloons)"
+            f"{'containers' if limits else 'VMs'} {self.vms_read}/{self.vms_total} read, limits {self.limit_total_mib}/"
+            f"{self.allocated_total_mib} MiB "
+            # On containers a lower memory.high frees no memory a program holds: it is a tighter size.
+            + (f"({held} below memory.max)" if limits else f"({held} held by balloons)")
         )
         if self.backed_vms:
-            vms += f", backed {self.backed_total_mib} MiB"
+            vms += f", {'memory.current' if limits else 'backed'} {self.backed_total_mib} MiB"
             if self.backed_vms < self.vms_read:
                 vms += f" ({self.backed_vms} of {self.vms_read} VMs)"
         parts.append(vms)
         if self.status == "ok":
             verb = "would change" if self.dry_run else "changed"
-            label = "balloons (dry run)" if self.dry_run else "balloons"
+            label = "memory.high" if limits else "balloons"
+            label += " (dry run)" if self.dry_run else ""
             parts.append(
                 f"{label}: {self.changed} {verb}, {self.clamped} clamped, "
                 f"{self.unchanged} unchanged, {self.skipped} skipped"
             )
         if self.failsafe_deflated:
-            verb = "would deflate" if self.dry_run else "deflated"
+            if limits:
+                verb = "would raise" if self.dry_run else "raised"
+            else:
+                verb = "would deflate" if self.dry_run else "deflated"
             parts.append(f"fail-safe {verb} {self.failsafe_deflated}")
         parts.append(f"next in {self.next_delay:.1f} s")
         return " | ".join(parts)
@@ -1211,8 +1243,10 @@ class Agent:
         self.console = console
         self.fleet = fleet
         self.dry_run = dry_run
-        self.vms = list(config["vms"])
+        # A fleet that finds its own VMs (containers come and go) replaces this list every interval.
+        self.vms = [] if hasattr(fleet, "current_vms") else list(config["vms"])
         self.vm_by_id = {vm["vm_id"]: vm for vm in self.vms}
+        self.actuator = getattr(fleet, "actuator", "balloon")
         self.interval = float(config.get("interval_seconds", DEFAULT_INTERVAL_SECONDS))
         self.failsafe = dict(DEFAULT_FAILSAFE)
         self.failsafe.update(config.get("failsafe") or {})
@@ -1261,6 +1295,7 @@ class Agent:
         failing raises (OSError or ValueError), since then nothing is sent.
         """
         self.fleet.begin_interval()
+        self._refresh_vms()
         host = self.fleet.read_host()
         if host.psi_some_avg10 is None and not self._psi_warned:
             log.warning(
@@ -1269,11 +1304,15 @@ class Agent:
             )
             self._psi_warned = True
         readings = []
+        read_reading = getattr(self.fleet, "read_reading", None)
         for vm in self.vms:
             vm_id = vm["vm_id"]
             try:
-                stats, deflate_on_oom = self.fleet.read_vm(vm)
-                reading = stats_to_vm_reading(vm, stats, self._previous_faults.get(vm_id), deflate_on_oom)
+                if read_reading is not None:
+                    reading = read_reading(vm, self._previous_faults.get(vm_id))
+                else:
+                    stats, deflate_on_oom = self.fleet.read_vm(vm)
+                    reading = stats_to_vm_reading(vm, stats, self._previous_faults.get(vm_id), deflate_on_oom)
             except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException, AgentError) as err:
                 self._vm_failed(vm_id, _describe_error(err))
                 continue
@@ -1298,6 +1337,22 @@ class Agent:
             readings.append(reading)
         return host, readings
 
+    def _refresh_vms(self):
+        """Take this interval's VMs from a fleet that finds them itself (containers).
+
+        A VM this process has limited stays known after it disappears, so the
+        exit release still tries it (a container that is gone needs nothing).
+        """
+        current = getattr(self.fleet, "current_vms", None)
+        if current is None:
+            return
+        self.vms = list(current())
+        by_id = {vm["vm_id"]: vm for vm in self.vms}
+        for vm_id in self._moved:
+            if vm_id not in by_id and vm_id in self.vm_by_id:
+                by_id[vm_id] = self.vm_by_id[vm_id]
+        self.vm_by_id = by_id
+
     def _read_backing(self, vm):
         """Return (backed_mib, instance_id) for one VM, or (None, None) when unknown.
 
@@ -1319,7 +1374,7 @@ class Agent:
                 )
                 self._backing_missing.add(vm_id)
             else:
-                log.debug("%s: Firecracker process still not found: %s", vm_id, _describe_error(err))
+                log.debug("%s: %s still not found: %s", vm_id, self._backing_name(), _describe_error(err))
             return None, None
         if backing is None:
             return None, None
@@ -1328,12 +1383,25 @@ class Agent:
         if vm_id in self._backing_missing or previous is None or restarted:
             self._backing_missing.discard(vm_id)
             log.info(
-                "%s: Firecracker process %d found, %d MiB resident (instance %s%s)",
-                vm_id, backing.pid, backing.backed_mib, backing.instance_id,
-                f", was {previous}: the microVM was restarted" if restarted else "",
+                "%s: %s %d found, %d MiB resident (instance %s%s)",
+                vm_id, self._backing_name(), backing.pid, backing.backed_mib, backing.instance_id,
+                f", was {previous}: the {getattr(self.fleet, 'instance_noun', 'microVM')} was restarted"
+                if restarted else "",
             )
         self._instances[vm_id] = backing.instance_id
         return backing.backed_mib, backing.instance_id
+
+    def _backing_name(self):
+        return getattr(self.fleet, "backing_name", "Firecracker process")
+
+    def _change_text(self, vm, old_amount, new_amount):
+        """How one change reads in the log: balloon sizes, or memory.high values for containers."""
+        if self.actuator == "memory.high":
+            def high(amount):
+                return "max" if amount <= 0 else f"{vm['allocated_mib'] - amount} MiB"
+
+            return f"memory.high {high(old_amount)} -> {high(new_amount)}"
+        return f"balloon {old_amount} -> {new_amount} MiB"
 
     def _vm_failed(self, vm_id, message, exc_info=False):
         # Log a failure once, then only when it changes, so a stopped VM does
@@ -1351,7 +1419,9 @@ class Agent:
         is logged and reflected in the report's status and next_delay.
         """
         started = self.clock()
-        report = IterationReport(status="ok", vms_total=len(self.vms), dry_run=self.dry_run)
+        report = IterationReport(
+            status="ok", vms_total=len(self.vms), dry_run=self.dry_run, actuator=self.actuator
+        )
         try:
             host, readings = self.collect()
         except (OSError, ValueError) as err:
@@ -1365,6 +1435,7 @@ class Agent:
             return report
 
         report.host = host
+        report.vms_total = len(self.vms)  # a fleet that finds its own VMs may have a new list
         report.vms_read = len(readings)
         if not readings:
             # The Console rejects a report with no VMs (HTTP 400), so there is
@@ -1372,9 +1443,12 @@ class Agent:
             # left alone, and so is the fail-safe clock, since no answer came.
             report.status = "nothing_to_post"
             count = len(self.vms)
-            report.detail = (
-                f"none of the {count} VM{'' if count == 1 else 's'} could be read, so this interval was not posted"
-            )
+            if count:
+                report.detail = (
+                    f"none of the {count} VM{'' if count == 1 else 's'} could be read, so this interval was not posted"
+                )
+            else:
+                report.detail = "no VMs or containers were found, so this interval was not posted"
             report.next_delay = max(0.0, self.interval - (self.clock() - started))
             log.warning("%s", report.summary())
             return report
@@ -1383,6 +1457,10 @@ class Agent:
         backed = [r.backed_mib for r in readings if r.backed_mib is not None]
         report.backed_total_mib, report.backed_vms = sum(backed), len(backed)
         payload = {"host": host.to_payload(), "vms": [r.to_payload() for r in readings]}
+        platform = getattr(self.fleet, "platform", None)
+        if platform:
+            # What the host runs; a Console before this field ignores it.
+            payload["host"]["platform"] = platform
 
         try:
             answer = self.console.post_ingest(payload)
@@ -1497,24 +1575,23 @@ class Agent:
                 report.unchanged += 1
                 continue
             new_limit = vm["allocated_mib"] - amount
+            change = self._change_text(vm, reading.balloon_target_mib, amount)
             if self.dry_run:
                 report.changed += 1
                 log.info(
-                    "%s: dry run, would set balloon %d -> %d MiB (limit %d MiB) %s: %s",
-                    vm_id, reading.balloon_target_mib, amount, new_limit, action, reason,
+                    "%s: dry run, would set %s (limit %d MiB) %s: %s",
+                    vm_id, change, new_limit, action, reason,
                 )
                 continue
             try:
                 self._resize(vm, amount)
             except (OSError, ValueError, http.client.HTTPException, AgentError) as err:
                 report.skipped += 1
-                log.warning("%s: could not resize the balloon: %s", vm_id, _describe_error(err))
+                what = "set memory.high" if self.actuator == "memory.high" else "resize the balloon"
+                log.warning("%s: could not %s: %s", vm_id, what, _describe_error(err))
                 continue
             report.changed += 1
-            log.info(
-                "%s: balloon %d -> %d MiB (limit %d MiB) %s: %s",
-                vm_id, reading.balloon_target_mib, amount, new_limit, action, reason,
-            )
+            log.info("%s: %s (limit %d MiB) %s: %s", vm_id, change, new_limit, action, reason)
 
     def run_failsafe(self, host, readings):
         """While the Console is unreachable, deflate balloons of starving guests.
@@ -1553,20 +1630,22 @@ class Agent:
                     warned_room = True
                 continue
             vm = self.vm_by_id[reading.vm_id]
+            change = self._change_text(vm, reading.balloon_target_mib, amount)
+            verb, done = ("raise", "raised") if self.actuator == "memory.high" else ("deflate", "deflated")
             if self.dry_run:
                 log.warning(
-                    "fail-safe (dry run): would deflate %s balloon %d -> %d MiB (guest has %d MiB available)",
-                    reading.vm_id, reading.balloon_target_mib, amount, reading.available_estimate_mib,
+                    "fail-safe (dry run): would %s %s %s (guest has %d MiB available)",
+                    verb, reading.vm_id, change, reading.available_estimate_mib,
                 )
             else:
                 try:
                     self._resize(vm, amount)
                 except (OSError, ValueError, http.client.HTTPException, AgentError) as err:
-                    log.warning("fail-safe: could not deflate %s: %s", reading.vm_id, _describe_error(err))
+                    log.warning("fail-safe: could not %s %s: %s", verb, reading.vm_id, _describe_error(err))
                     continue
                 log.warning(
-                    "fail-safe: Console unreachable, deflated %s balloon %d -> %d MiB (guest had %d MiB available)",
-                    reading.vm_id, reading.balloon_target_mib, amount, reading.available_estimate_mib,
+                    "fail-safe: Console unreachable, %s %s %s (guest had %d MiB available)",
+                    done, reading.vm_id, change, reading.available_estimate_mib,
                 )
             room -= returned
             deflated += 1
@@ -1630,15 +1709,20 @@ def deflate_balloons_on_exit(
     In a dry run nothing was resized, so nothing is touched.
 
     Returns (ids deflated, ids left at their last size).
+
+    A client whose `actuator` is "memory.high" (the container backend) releases
+    a container by setting its memory.high back to max, and the log says so.
     """
     vms = list(vms)
     if dry_run or not vms:
         return [], []
     total = len(vms)
-    log.info(
-        "deflating the %d balloon%s this agent resized back to 0 MiB before exiting",
-        total, "" if total == 1 else "s",
-    )
+    plural = "" if total == 1 else "s"
+    containers = getattr(balloon_client, "actuator", "balloon") == "memory.high"
+    if containers:
+        log.info("setting memory.high back to max on the %d container%s this agent limited, before exiting", total, plural)
+    else:
+        log.info("deflating the %d balloon%s this agent resized back to 0 MiB before exiting", total, plural)
     started = clock()
     deflated, failed = [], []
     for index, vm in enumerate(vms):
@@ -1651,19 +1735,28 @@ def deflate_balloons_on_exit(
         try:
             balloon_client.set_balloon(vm, 0)
         except Exception as err:  # one VM must not stop the others
-            log.warning("%s: could not deflate the balloon on exit: %s", vm_id, _describe_error(err))
+            what = "set memory.high back to max" if containers else "deflate the balloon"
+            log.warning("%s: could not %s on exit: %s", vm_id, what, _describe_error(err))
             failed.append(vm_id)
             continue
-        log.info("%s: balloon deflated to 0 MiB on exit", vm_id)
+        log.info("%s: %s on exit", vm_id, "memory.high set back to max" if containers else "balloon deflated to 0 MiB")
         deflated.append(vm_id)
-    if failed:
+    if failed and containers:
+        log.warning(
+            "exit: %d of %d containers keep the memory.high last set: %s. "
+            "Release them by hand by writing max to memory.high in each container's cgroup.",
+            len(failed), total, ", ".join(failed),
+        )
+    elif failed:
         log.warning(
             "exit: %d of %d balloons were not deflated and stay at their last size: %s. "
             'Deflate them by hand with PATCH /balloon {"amount_mib": 0} on each VM\'s API socket.',
             len(failed), total, ", ".join(failed),
         )
+    elif containers:
+        log.info("exit: memory.high is back to max on all %d container%s", total, plural)
     else:
-        log.info("exit: all %d balloon%s deflated", total, "" if total == 1 else "s")
+        log.info("exit: all %d balloon%s deflated", total, plural)
     return deflated, failed
 
 
@@ -1863,7 +1956,13 @@ def validate_config(raw, simulate=False):
                 "environment variable. Remove it from the file.",
                 name, API_KEY_ENV,
             )
+    backend = raw.get("backend", "firecracker")
+    if backend not in BACKENDS:
+        raise ConfigError(f"backend must be one of: {', '.join(BACKENDS)}")
+    if backend == "containers" and simulate:
+        raise ConfigError("--simulate fakes Firecracker VMs; it cannot be used with backend containers")
     config = {
+        "backend": backend,
         "console_url": _validate_console_url(raw.get("console_url"), raw.get("allow_insecure_http", False)),
         "interval_seconds": _number(raw, "interval_seconds", DEFAULT_INTERVAL_SECONDS, 1, 3600),
         "request_timeout_seconds": _number(raw, "request_timeout_seconds", DEFAULT_REQUEST_TIMEOUT_SECONDS, 1, 120),
@@ -1906,6 +2005,12 @@ def validate_config(raw, simulate=False):
         config["simulate"]["host_total_mib"] = _integer(
             simulate_raw, "host_total_mib", None, 1, 1 << 30, "simulate."
         )
+
+    if backend == "containers":
+        # Checked in full by memoryos_containers.build_fleet when the agent starts.
+        config["containers"] = dict(_section(raw, "containers"))
+        config["vms"] = _container_entries(raw.get("vms"))
+        return config
 
     vms_raw = raw.get("vms")
     if not isinstance(vms_raw, list) or not vms_raw:
@@ -1951,6 +2056,54 @@ def validate_config(raw, simulate=False):
     return config
 
 
+def _container_entries(vms_raw):
+    """The config's "vms" for backend containers: optional, since containers can be found by label.
+
+    Each entry names a container by name or id in "container". allocated_mib
+    and min_limit_mib are optional (they default to the container's memory.max
+    and the agent's floor).
+    """
+    if vms_raw is None:
+        return []
+    if not isinstance(vms_raw, list):
+        raise ConfigError("vms must be a list")
+    entries, seen = [], set()
+    for index, entry in enumerate(vms_raw):
+        where = f"vms[{index}]."
+        if not isinstance(entry, dict):
+            raise ConfigError(f"vms[{index}] must be a JSON object")
+        vm_id = entry.get("vm_id")
+        if not isinstance(vm_id, str) or not _NAME_RE.fullmatch(vm_id):
+            raise ConfigError(f"{where}vm_id is required: 1 to 64 letters, digits, dots, colons, dashes or underscores")
+        if vm_id in seen:
+            raise ConfigError(f"{where}vm_id {vm_id!r} appears twice")
+        seen.add(vm_id)
+        container = entry.get("container")
+        if not isinstance(container, str) or not _NAME_RE.fullmatch(container):
+            raise ConfigError(f"{where}container is required: the container's name or id")
+        workload = entry.get("workload")
+        if not isinstance(workload, str) or not workload:
+            raise ConfigError(f"{where}workload is required, one of: {', '.join(WORKLOAD_FAMILIES)}")
+        if workload not in WORKLOAD_FAMILIES:
+            log.warning("%s: workload %r is not a known family; the Console may reject it", vm_id, workload)
+        allocated = entry.get("allocated_mib")
+        if allocated is not None:
+            allocated = _integer(entry, "allocated_mib", None, 1, 1 << 24, where)
+        min_limit = entry.get("min_limit_mib")
+        if min_limit is not None:
+            min_limit = _integer(entry, "min_limit_mib", None, 0, allocated or (1 << 24), where)
+        entries.append(
+            {
+                "vm_id": vm_id,
+                "container": container,
+                "workload": workload,
+                "allocated_mib": allocated,
+                "min_limit_mib": min_limit,
+            }
+        )
+    return entries
+
+
 def load_config(path, simulate=False):
     """Read and validate the JSON config file at `path`."""
     try:
@@ -1990,7 +2143,8 @@ def build_arg_parser():
         description=(
             "MemoryOS host agent: reads Firecracker balloon statistics, the resident memory of each "
             "Firecracker process, and host memory pressure, posts them to the MemoryOS Console, and "
-            "applies the memory limits it sends back. "
+            "applies the memory limits it sends back. With \"backend\": \"containers\" in the config it "
+            "manages Docker containers on cgroup v2 instead, through memory.high. "
             f"The agent key is read from the {API_KEY_ENV} environment variable."
         ),
     )
@@ -2067,15 +2221,22 @@ def main(argv=None, environ=None):
 
     if args.simulate:
         fleet = SimulatedFleet(config["vms"], seed=args.seed, host_total_mib=config["simulate"].get("host_total_mib"))
+    elif config["backend"] == "containers":
+        try:
+            fleet = _container_fleet(config)
+        except ConfigError as err:
+            log.error("config error: %s", err)
+            return EXIT_CONFIG
     else:
         fleet = FirecrackerFleet(proc_root=config["proc_root"], socket_timeout=config["socket_timeout_seconds"])
     agent = Agent(config, console, fleet, dry_run=args.dry_run, rng=random.Random(args.seed))
 
+    describe = getattr(fleet, "describe", None)
     log.info(
-        "memoryos-agent %s starting: host %s, %d VMs, console %s, every %g s%s%s%s",
+        "memoryos-agent %s starting: host %s, %s, console %s, every %g s%s%s%s",
         AGENT_VERSION,
         config["host_name"],
-        len(config["vms"]),
+        describe() if describe else f"{len(config['vms'])} VMs",
         config["console_url"],
         config["interval_seconds"],
         ", simulated VMs" if args.simulate else "",
@@ -2098,6 +2259,12 @@ def main(argv=None, environ=None):
             left_inflated = _exit_balloons(agent, config, args)
         finally:
             signals.restore()
+            close = getattr(fleet, "close", None)
+            if close is not None:
+                try:
+                    close()
+                except Exception as err:  # closing must not hide the exit code
+                    log.warning("could not close the backend cleanly: %s", _describe_error(err))
     if left_inflated and code == EXIT_OK:
         # A clean stop that left guests squeezed is not a success: say so to
         # whatever checks the exit code (a script, or systemd's unit state).
@@ -2140,16 +2307,42 @@ def _exit_balloons(agent, config, args):
     if not moved:
         return []
     if args.keep_balloons_on_exit:
+        what = "container limit" if agent.actuator == "memory.high" else "balloon"
         log.warning(
-            "--keep-balloons-on-exit: leaving %d balloon%s at the size last set: %s",
-            len(moved), "" if len(moved) == 1 else "s", ", ".join(vm["vm_id"] for vm in moved),
+            "--keep-balloons-on-exit: leaving %d %s%s at the size last set: %s",
+            len(moved), what, "" if len(moved) == 1 else "s", ", ".join(vm["vm_id"] for vm in moved),
         )
         return []
     timeout = min(config["socket_timeout_seconds"], EXIT_DEFLATE_SOCKET_TIMEOUT_SECONDS)
-    _, failed = deflate_balloons_on_exit(
-        moved, FirecrackerFleet(proc_root=config["proc_root"], socket_timeout=timeout)
-    )
+    # The fleet that moved the limits releases them: Firecracker balloons over their
+    # API sockets, containers by setting memory.high back to max.
+    make_client = getattr(agent.fleet, "exit_client", None)
+    if make_client is not None:
+        client = make_client(timeout)
+    else:
+        client = FirecrackerFleet(proc_root=config["proc_root"], socket_timeout=timeout)
+    _, failed = deflate_balloons_on_exit(moved, client)
     return failed
+
+
+def _container_fleet(config):
+    """The container backend from memoryos_containers.py, which sits next to this file.
+
+    Raises ConfigError when that file is missing or the "containers" section is unusable.
+    """
+    # Run as a script, this module is __main__; the backend imports it as
+    # memoryos_agent, which must be this same module, not a second copy.
+    sys.modules.setdefault("memoryos_agent", sys.modules[__name__])
+    try:
+        import memoryos_containers
+    except ImportError as err:
+        raise ConfigError(
+            f"backend containers needs memoryos_containers.py next to memoryos_agent.py ({err})"
+        ) from None
+    try:
+        return memoryos_containers.build_fleet(config)
+    except ValueError as err:
+        raise ConfigError(str(err)) from None
 
 
 if __name__ == "__main__":

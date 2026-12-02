@@ -1,6 +1,7 @@
 from django.urls import path
 from django.urls import include, re_path
 
+from . import advisor
 from . import views
 from . import lab
 
@@ -19,6 +20,9 @@ urlpatterns = [
     path("alerts/<int:pk>/resolve/", views.alert_resolve, name="alert_resolve"),
     path("demo/", views.demo_fleet, name="demo_fleet"),
     path("agent/memoryos-agent.py", views.agent_script, name="agent_script"),
+    path("agent/memoryos_containers.py", views.agent_containers_script, name="agent_containers_script"),
+    # Capacity advisor: the overcommit ratio for a host pool at a chosen risk. Observe only.
+    path("fleet/advisor/", advisor.advisor_page, name="advisor"),
 ]
 
 # The Real hardware page lives in its own namespace (fleet:lab:...), so the main nav can highlight it on its own.

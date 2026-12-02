@@ -1,0 +1,22 @@
+{
+  "backend": "containers",
+  "console_url": "http://127.0.0.1:8000",
+  "host_name": "ct-a-managed",
+  "interval_seconds": 10,
+  "containers": {
+    "helper_command": [
+      "docker", "exec", "-i", "memoryos-cgroup-helper",
+      "python3", "-u", "/memoryos/agent/memoryos_containers.py", "serve"
+    ],
+    "docker_command": ["docker"],
+    "discover_label": "memoryos.managed=1"
+  },
+  "vms": [],
+  "failsafe": {
+    "enabled": true,
+    "after_seconds": 60,
+    "guest_min_available_mib": 128,
+    "step_mib": 256,
+    "host_min_available_mib": 1024
+  }
+}

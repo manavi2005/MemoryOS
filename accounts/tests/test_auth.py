@@ -116,6 +116,22 @@ class WorkspaceSwitchTests(TestCase):
         self.assertEqual(hosts.context["current_workspace"], self.team)
         self.assertContains(hosts, "team-host")
 
+    def test_a_fresh_sign_in_opens_the_workspace_used_last(self):
+        self.client.force_login(self.zed)
+        self.client.post(reverse("accounts:workspace"), {"username": "bob", "role": "operator"})
+        self.client.post(reverse("accounts:logout"))
+        self.client.post(reverse("accounts:login"), {"username": "bob", "password": "bob-pass-123"})
+        self.client.post(reverse("accounts:switch_workspace"), {"workspace_id": self.team.pk})
+        self.client.post(reverse("accounts:logout"))
+
+        self.client.post(reverse("accounts:login"), {"username": "bob", "password": "bob-pass-123"})
+        self.assertEqual(self.client.get(reverse("fleet:host_list")).context["current_workspace"], self.team)
+
+        self.client.post(reverse("accounts:switch_workspace"), {"workspace_id": self.own.pk})
+        self.client.post(reverse("accounts:logout"))
+        self.client.post(reverse("accounts:login"), {"username": "bob", "password": "bob-pass-123"})
+        self.assertEqual(self.client.get(reverse("fleet:host_list")).context["current_workspace"], self.own)
+
     def test_cannot_switch_to_a_workspace_without_membership(self):
         self.client.force_login(self.bob)
         response = self.client.post(reverse("accounts:switch_workspace"), {"workspace_id": self.team.pk})

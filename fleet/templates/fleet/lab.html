@@ -4,231 +4,22 @@
 <div class="page-header">
   <div>
     <h1>Real hardware</h1>
-    <p>MemoryOS against static allocation on real Firecracker microVMs, run in a Linux VM on one Mac. The question each run asks is plain: does the host spend less memory on the same guests? Runs A and B said no. Run C repeats the test with both groups side by side, and Run D repeats Run C with the groups swapped between the microVM slots; the two are combined at the end of this page under a rule written before Run D, next to what independent checks of that result found. Every run is shown here, including the ones that failed or could not answer the question.</p>
+    <p>MemoryOS against static allocation on real Firecracker microVMs, run in a Linux VM on one Mac. The question each run asks is plain: does the host spend less memory on the same guests? Runs A and B said no. Run C repeats the test with both groups side by side, and Run D repeats Run C with the groups swapped between the microVM slots; the two are combined under a rule written before Run D, next to what independent checks of that result found. Run E added a free-memory floor. Every run is shown here, including the ones that failed or could not answer the question: a short summary first, then the runs, newest first, and last the lab hosts as they last reported.</p>
   </div>
 </div>
 
-{# ------------------------------------------------------------------ Live #}
-<section class="section" id="live">
-  <div class="section-head">
-    <h2>Live: static against MemoryOS on real Firecracker</h2>
-    {% if live %}<span class="badge badge-accent">Real microVMs</span>{% endif %}
-  </div>
-
-  {% if runs %}
-  <nav class="flex" aria-label="Lab runs" data-lab-runs>
-    {% for run in runs %}
-      <a class="btn btn-sm{% if run.active %} btn-primary{% endif %}" href="{{ run.url }}"{% if run.active %} aria-current="page"{% endif %} title="{{ run.static }} against {{ run.managed }}">{{ run.label }}{% if not run.has_samples %} <span class="small">(no samples yet)</span>{% endif %}</a>
-    {% endfor %}
-  </nav>
-  {% endif %}
-
-  {% if live %}
-  <div id="lab-live" data-refresh-url="{{ live_url }}" data-refresh-seconds="{{ refresh_seconds }}">
-    <p class="muted">
-      {% if run_label %}<strong>{{ run_label }}.</strong> {% endif %}Static group: <a href="{{ live.static_url }}">{{ live.meta.static_host }}</a> (<span data-kpi="static_vms">{{ live.text.static_vms }}</span>, its agent never moves a balloon).
-      MemoryOS group: <a href="{{ live.managed_url }}">{{ live.meta.managed_host }}</a> (<span data-kpi="managed_vms">{{ live.text.managed_vms }}</span>, balloons set by MemoryOS).
-      Host memory backing the VMs is the Firecracker process RSS each agent reports every 10 seconds, summed per group.
-    </p>
-
-    <div class="grid grid-4">
-      <div class="card kpi">
-        <div class="kpi-label">Static group, host memory</div>
-        <div class="kpi-value" data-kpi="static_backed_now">{{ live.text.static_backed_now }}</div>
-        <div class="kpi-note">Now: <span data-kpi="static_backed_now_at">{{ live.text.static_backed_now_at }}</span></div>
-        <div class="kpi-note">Mean <strong data-kpi="static_backed_mean">{{ live.text.static_backed_mean }}</strong>, <span data-kpi="static_mean_ticks">{{ live.text.static_mean_ticks }}</span></div>
-        <div class="kpi-note">Guests using <span data-kpi="static_in_use_now">{{ live.text.static_in_use_now }}</span></div>
-      </div>
-      <div class="card kpi kpi-accent">
-        <div class="kpi-label">MemoryOS group, host memory</div>
-        <div class="kpi-value" data-kpi="managed_backed_now">{{ live.text.managed_backed_now }}</div>
-        <div class="kpi-note">Now: <span data-kpi="managed_backed_now_at">{{ live.text.managed_backed_now_at }}</span></div>
-        <div class="kpi-note">Mean <strong data-kpi="managed_backed_mean">{{ live.text.managed_backed_mean }}</strong>, <span data-kpi="managed_mean_ticks">{{ live.text.managed_mean_ticks }}</span></div>
-        <div class="kpi-note">Guests using <span data-kpi="managed_in_use_now">{{ live.text.managed_in_use_now }}</span></div>
-      </div>
-      <div class="card kpi">
-        <div class="kpi-label">Gap in host memory, MemoryOS group against static group</div>
-        <div class="kpi-value" data-kpi="diff_mean">{{ live.text.diff_mean }}</div>
-        <div class="kpi-note">Mean since <span data-kpi="window_name">{{ live.text.window_name }}</span>: <strong data-kpi="diff_mean">{{ live.text.diff_mean }}</strong>; now: <strong data-kpi="diff_now">{{ live.text.diff_now }}</strong>. <span data-kpi="diff_at_start_note">{{ live.text.diff_at_start_note }}</span></div>
-        <div class="kpi-note">This page cannot run the Phase 1 matched check or count kills. The verdict comes only from the rule written before the run, applied to the recorder data by analyze_paired_run.py, not from this page.</div>
-      </div>
-      <div class="card kpi">
-        <div class="kpi-label">Held by balloons now</div>
-        <div class="kpi-value" data-kpi="managed_balloons_now">{{ live.text.managed_balloons_now }}</div>
-        <div class="kpi-note">Allocation minus limits in the MemoryOS group. Only balloon pages the guest had touched return memory to the host, so this is not memory saved.</div>
-      </div>
-    </div>
-
-    <p class="small muted mt-1">Means are taken <span data-kpi="window">{{ live.text.window }}</span>. <span data-kpi="updated">{{ live.text.updated }}</span>; refreshes every {{ refresh_seconds }} seconds while this tab is open.</p>
-    <p class="small text-danger" data-lab-error hidden></p>
-    <div data-lab-notes>
-      {% for note in live.notes %}<p class="small text-warn mb-0">{{ note }}</p>{% endfor %}
-    </div>
-
-    <div class="card section">
-      <div class="card-head"><h3>Host memory backing the microVMs</h3></div>
-      <p class="card-sub">Summed Firecracker RSS per group. A tick where any microVM sent no reading, or no host memory figure, is left out of this chart and of the means.</p>
-      <div class="chart" data-lab-chart="backed" aria-label="Host memory backing each group's microVMs over time"></div>
-    </div>
-    <div class="grid grid-2 section">
-      <div class="card">
-        <div class="card-head"><h3>Guest memory in use</h3></div>
-        <p class="card-sub">Summed working set the guests report, per group. Both groups run the same workload schedule; where these lines differ, the guests' demand differed, and host memory can differ for that reason alone.</p>
-        <div class="chart" data-lab-chart="in_use" aria-label="Guest memory in use per group over time"></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>Memory held by balloons, MemoryOS group</h3></div>
-        <p class="card-sub">Allocation minus limits on {{ live.meta.managed_host }}. The static group's balloons stay empty.</p>
-        <div class="chart" data-lab-chart="balloons" aria-label="Memory held by the MemoryOS group's balloons over time"></div>
-      </div>
-    </div>
-    <p class="legend-note">Grey is the static group, indigo is MemoryOS, teal is balloon size. The dashed line marks go-live when it is set, by a tick chosen below or from the certification time. Times are UTC.</p>
-    <p class="legend-note">Whether this run's comparison is valid is decided by the Phase 1 matched check, a rule written before the run: in Phase 1 both groups are static, and if the MemoryOS group's mean host memory is more than 5% away from the static group's, the run is invalid. That check runs on the recorder data. <span data-kpi="backing_from">{{ live.text.backing_from }}</span></p>
-  </div>
-  {% else %}
-  <div class="card empty-state">
-    <h2>No paired run to show yet</h2>
-    <p>{{ live_error }}</p>
-    <p>To run the lab: create the Linux VM and boot the microVMs (sections A to C of the lab guide), then add two agent hosts in this workspace, one for a static group and one for a MemoryOS group, and connect one agent to each (section E). Name them fc-&lt;letter&gt;-static and fc-&lt;letter&gt;-managed (for example {{ defaults.static }} and {{ defaults.managed }}) and this page lists them as a run. Keep the static group's agent in <code>--dry-run</code> so it never moves a balloon.</p>
-    <p>Lab guide: <a href="{{ docs.guide_url }}"><code>{{ docs.guide_path }}</code></a></p>
-  </div>
-  {% endif %}
-
-  {% if agent_hosts %}
-  <details class="card section"{% if not live %} open{% endif %}>
-    <summary class="small">Choose the hosts and the go-live tick</summary>
-    <form method="get" action="{% url 'fleet:lab:page' %}" class="filter-bar mt-2 mb-0">
-      <div class="field">
-        <label for="lab-static">Static host</label>
-        <select id="lab-static" name="static">
-          {% for name in agent_hosts %}<option value="{{ name }}"{% if name == static_name %} selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label for="lab-managed">MemoryOS host</label>
-        <select id="lab-managed" name="managed">
-          {% for name in agent_hosts %}<option value="{{ name }}"{% if name == managed_name %} selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
-      </div>
-      <div class="field">
-        <label for="lab-live-tick">Go-live tick (MemoryOS host)</label>
-        <input id="lab-live-tick" type="number" name="live_tick" min="0" step="1" value="{{ live_tick|default_if_none:'' }}"{% if live.kpi.live.source == "certification" %} placeholder="{{ live.kpi.live.tick }} (from certification)"{% endif %}>
-      </div>
-      <button class="btn" type="submit">Show</button>
-    </form>
-    <p class="small muted mb-0">Ticks count the MemoryOS host's reports, one every 10 seconds. Means start at go-live. With no tick entered, go-live is the first tick the MemoryOS host recorded after its latest passed certification, once MemoryOS has acted on it (a controller decision, or a limit that is not a microVM's allocation); the first tick a balloon moved is not used. With no go-live, means start at the first tick both hosts reported backing.</p>
-  </details>
-  {% endif %}
-</section>
-
-{# ------------------------------------------------------------- Runs A and B #}
-<section class="section" id="recorded">
-  <div class="section-head">
-    <h2>Recorded: Runs A and B</h2>
-    <span class="badge">1 December 2026</span>
-  </div>
-  {% if recorded.available %}
-  <div class="callout callout-danger">
-    <strong>{{ recorded.verdict }}</strong>
-    Firecracker backs guest memory only when the guest first touches it, so much of what the balloons held was memory the host had never backed, and holding it saved nothing.
-    Where a balloon did land on touched memory the host got it back (3,056 MiB over 54 drops), but the controller kept deflating and re-inflating, so the guests faulted most of it back in.
-  </div>
-
-  <div class="grid grid-2 section">
-    <div class="card">
-      <div class="card-head"><h3>Host memory backing the 4 microVMs</h3></div>
-      <p class="card-sub">Summed Firecracker RSS per recorder sample, Run A (static) against Run B (MemoryOS live), out of {{ recorded.allocated_text }} allocated.</p>
-      {{ recorded.specs.rss|json_script:"lab-recorded-rss" }}
-      <div class="chart" data-vega-spec="lab-recorded-rss" aria-label="Summed Firecracker RSS in Run A and Run B"></div>
-    </div>
-    <div class="card">
-      <div class="card-head"><h3>Memory held by balloons, Run B</h3></div>
-      <p class="card-sub">Summed balloon size in the MemoryOS run. Run A's balloons never moved.</p>
-      {{ recorded.specs.balloons|json_script:"lab-recorded-balloons" }}
-      <div class="chart" data-vega-spec="lab-recorded-balloons" aria-label="Memory held by balloons in Run B"></div>
-    </div>
-  </div>
-
-  <div class="card section">
-    <div class="card-head"><h3>Headline numbers, computed from the recorder files</h3></div>
-    <div class="table-wrap">
-      <table class="table table-compact">
-        <thead><tr><th>Measure</th><th class="num">{{ recorded.a.label }}</th><th class="num">{{ recorded.b.label }}</th><th class="num">Change</th></tr></thead>
-        <tbody>
-          {% for row in recorded.rows %}
-            <tr><td>{{ row.label }}</td><td class="num">{{ row.a }}</td><td class="num">{{ row.b }}</td><td class="num">{{ row.change }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <p class="legend-note">The rule, written before the runs: Run B's mean summed RSS at least 15% below Run A's, with no OOM kills and no killed workload steps. Sources: <code>{{ recorded.a.file }}</code> and <code>{{ recorded.b.file }}</code>. Full write-up, including why this pair was not a like-for-like test: <a href="{{ docs.results_url }}"><code>{{ docs.results_path }}</code></a></p>
-  </div>
-  {% else %}
-  <div class="card empty-state">
-    <p>The recorder files for Runs A and B are not on this server.</p>
-    <p>Full write-up: <a href="{{ docs.results_url }}"><code>{{ docs.results_path }}</code></a></p>
-  </div>
-  {% endif %}
-</section>
-
-{# ------------------------------------------------------------ Run result #}
-<section class="section" id="run-result">
-  <div class="section-head">
-    <h2>{% if result %}{{ result.label }} result{% else %}Run results{% endif %}</h2>
-    {% if result.present and not result.error %}<span class="badge {{ result.badge }}">{{ result.verdict }}</span>{% endif %}
-  </div>
-  <div class="card">
-    {% if not result %}
-      <p class="mb-0">Stored results belong to lettered runs, whose hosts are named fc-&lt;letter&gt;-static and fc-&lt;letter&gt;-managed. These two hosts are not such a pair, so there is no stored result to show for them.</p>
-    {% elif not result.present %}
-      <p class="mb-0"><strong>{{ result.label }} is in progress or not yet analysed.</strong></p>
-      <p class="muted mb-0">Four static and four MemoryOS microVMs run side by side with identical workloads. Its verdict will appear here once the rule written before the run has been applied to the recorder data by validation/firecracker_lab/analyze_paired_run.py and the results are committed under <code>{{ result.doc_path }}</code>. Protocol: <a href="{{ result.writeup_url }}"><code>{{ result.writeup_path }}</code></a></p>
-    {% elif result.error %}
-      <p class="text-danger mb-0">{{ result.error }}</p>
-    {% else %}
-      {% if result.meaning or result.reasons %}
-      <div class="callout {% if result.verdict == 'INVALID' %}callout-warn{% else %}callout-info{% endif %}" data-run-meaning>
-        {% if result.meaning %}<p class="mb-0">{{ result.meaning }}</p>{% endif %}
-        {% if result.reasons %}
-          <p class="small mb-0{% if result.meaning %} mt-1{% endif %}">Stored reasons:</p>
-          <ul class="small mb-0">{% for reason in result.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
-        {% endif %}
-        <p class="small mb-0 mt-1">Write-up: <a href="{{ result.writeup_url }}"><code>{{ result.writeup_path }}</code></a> ({{ result.label }} section){% if result.summary_url %}; analysis summary: <a href="{{ result.summary_url }}"><code>{{ result.summary_path }}</code></a>{% endif %}</p>
-      </div>
-      {% endif %}
-      <dl class="stat-list{% if result.meaning or result.reasons %} mt-2{% endif %}">
-        <dt>Verdict</dt><dd>{{ result.verdict }}</dd>
-        <dt>Reduction in mean host memory, Phase 2 (1 minus MemoryOS mean over static mean; negative means MemoryOS used more)</dt><dd>{{ result.reduction_text }}{% if result.reduction is not None %} <span class="muted small">(stored value {{ result.reduction }})</span>{% endif %}</dd>
-        {% if result.work_text %}<dt>Work, Phase 2: the MemoryOS group's schedule progress</dt><dd data-run-work>{{ result.work_text }}</dd>{% endif %}
-        <dt>Phase 1 matched check, MemoryOS against static</dt><dd>{{ result.phase1_diff_text }}{% if result.phase1_ratio is not None %} <span class="muted small">(stored ratio {{ result.phase1_ratio }}; more than 5% either way makes the run invalid)</span>{% endif %}</dd>
-        {% if result.live_start_utc %}<dt>Go-live</dt><dd>{{ result.live_start_utc }}{% if result.live_minutes %}, {{ result.live_minutes }} minutes live{% endif %}</dd>{% endif %}
-      </dl>
-      <div class="table-wrap mt-2">
-        <table class="table table-compact">
-          <thead><tr><th>Group</th><th>Phase</th><th class="num">Guest OOM kills</th><th class="num">Killed workload steps</th></tr></thead>
-          <tbody>
-            {% for row in result.kills %}
-              <tr><td>{{ row.group }}</td><td>{{ row.phase }}</td><td class="num">{{ row.oom_kills }}</td><td class="num">{{ row.killed_steps }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% if result.chart_is_served %}
-        <img class="lab-figure mt-2" src="{{ result.chart_url }}" alt="{{ result.label }}: host memory, guest memory in use and balloon size for both groups over the run">
-      {% elif result.chart_url %}
-        <p class="small mt-2 mb-0">Chart: <a href="{{ result.chart_url }}"><code>{{ result.doc_path }}paired-run.png</code></a></p>
-      {% endif %}
-      <p class="legend-note">Shown exactly as stored in <code>{{ result.doc_path }}results.json</code>, written by <code>validation/firecracker_lab/analyze_paired_run.py</code>.</p>
-      {% if result.in_crossover %}
-        <p class="small mt-1 mb-0" data-run-crossover-link>Runs C and D were also combined under a rule written before Run D: see <a href="#runs-c-and-d-combined">Runs C and D combined</a>, where that verdict is shown with what independent checks of it found.</p>
-      {% endif %}
-    {% endif %}
-    {% if result.has_ef_verdict %}
-      <p class="small mt-1 mb-0" data-run-ef-link>{% if result.present and not result.error %}The verdict above is {{ result.label }}'s Run C style check, reported alongside. {% endif %}{{ result.label }} is judged by the rule written before it, which counts work and safety as well as memory: see <a href="#run-e-verdict">Run E verdict</a>.</p>
-    {% endif %}
-    {% if other_results %}
-      <p class="small muted mt-2 mb-0">Stored results of other runs: {% for run in other_results %}<a href="{{ run.url }}#run-result">{{ run.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
-    {% endif %}
+{# --------------------------------------------------------------- Summary #}
+{# Plain words only: the combined verdict and each run's reduction are given in their own cards, next to their caveats. #}
+<section class="section" id="lab-summary">
+  <div class="card lab-summary" data-lab-summary>
+    <div class="card-head"><h2>What the runs showed, and what they did not</h2></div>
+    <ul class="small mb-0">
+      <li><span class="label">Shown.</span> Firecracker backs only memory a guest has touched, so a balloon over memory the guest never touched saves nothing. That is why Runs A and B failed, and it changed the design.</li>
+      <li><span class="label">Shown, with a large caveat.</span> {% if crossover.available %}Runs C and D combined used about a quarter less host memory under a rule written before Run D, but the managed guests did only {{ crossover.work_text }} of the static guests' work, so this is not a saving at equal work.{% else %}Runs C and D were combined under a rule written before Run D; that analysis is not available on this server, so see <a href="{{ docs.results_url }}#runs-c-and-d-combined">the write-up</a>.{% endif %}</li>
+      <li><span class="label">Shown, thin evidence.</span> {% if run_e.available %}With the free-memory floor, the lowest free memory in any managed guest in Run E was {{ run_e.lowest_text }}, and the MemoryOS group had {{ run_e.managed_kills_text }}. One {% if run_e.live_minutes %}{{ run_e.live_minutes }}-minute {% endif %}run with several things changed at once{% if run_e.invalid %}, and Run E as a whole could not answer the memory question{% endif %}.{% else %}Run E tested a free-memory floor. Its verdict and safety numbers appear on this page when Run E is the chosen run (<a href="{{ run_e_url }}" data-open-run-e>open Run E</a>), and in <a href="{{ docs.results_url }}#run-e-results">the write-up</a>.{% endif %}</li>
+      <li><span class="label">Not shown.</span> A memory saving at equal work, any run on a host that was really short of memory or on bare metal, and a comparison with free page reporting.</li>
+    </ul>
+    <p class="legend-note mb-0">Next: a bare-metal KVM host, a host that is really overcommitted, and matched static-against-static runs to measure how far two identical groups drift apart on their own.</p>
   </div>
 </section>
 
@@ -350,7 +141,7 @@
     {% if crossover.bug %}
     <div class="callout callout-danger mt-2" data-crossover-bug>
       <strong>A bug the checks found</strong>
-      <p class="small mb-0">{{ crossover.bug.finding }}{% if crossover.bug.fix %} Fix ({% if crossover.bug.fixed %}done after these runs{% else %}not done yet{% endif %}). {{ crossover.bug.fix }}{% endif %}</p>
+      <p class="small mb-0">{{ crossover.bug.finding }}{% if crossover.bug.fix %} Fix ({% if crossover.bug.fixed %}done after these runs{% else %}not done yet{% endif %}). {{ crossover.bug.fix }}{% if crossover.bug.fixed_note %} {{ crossover.bug.fixed_note }}{% endif %}{% endif %}</p>
     </div>
     {% endif %}
 
@@ -358,7 +149,7 @@
       <div>
         <h3>Each run on its own</h3>
         <div class="table-wrap">
-          <table class="table table-compact">
+          <table class="table table-compact table-fit">
             <thead><tr><th>Run</th><th>Own verdict</th><th class="num">Phase 1 ratio, MemoryOS over static</th><th class="num">Own Phase 2 reduction</th></tr></thead>
             <tbody>
               {% for run in crossover.runs_alone %}
@@ -389,6 +180,231 @@
   </div>
   {% endif %}
 </section>
+{# ------------------------------------------------------------ Run result #}
+<section class="section" id="run-result">
+  <div class="section-head">
+    <h2>{% if result %}{{ result.label }} result{% else %}Run results{% endif %}</h2>
+    {% if result.present and not result.error %}<span class="badge {{ result.badge }}">{{ result.verdict }}</span>{% endif %}
+  </div>
+  <div class="card">
+    {% if not result %}
+      <p class="mb-0">Stored results belong to lettered runs, whose hosts are named fc-&lt;letter&gt;-static and fc-&lt;letter&gt;-managed. These two hosts are not such a pair, so there is no stored result to show for them.</p>
+    {% elif not result.present %}
+      <p class="mb-0"><strong>{{ result.label }} is in progress or not yet analysed.</strong></p>
+      <p class="muted mb-0">Four static and four MemoryOS microVMs run side by side with identical workloads. Its verdict will appear here once the rule written before the run has been applied to the recorder data by validation/firecracker_lab/analyze_paired_run.py and the results are committed under <code>{{ result.doc_path }}</code>. Protocol: <a href="{{ result.writeup_url }}"><code>{{ result.writeup_path }}</code></a></p>
+    {% elif result.error %}
+      <p class="text-danger mb-0">{{ result.error }}</p>
+    {% else %}
+      {% if result.meaning or result.reasons %}
+      <div class="callout {% if result.verdict == 'INVALID' %}callout-warn{% else %}callout-info{% endif %}" data-run-meaning>
+        {% if result.meaning %}<p class="mb-0">{{ result.meaning }}</p>{% endif %}
+        {% if result.reasons %}
+          <p class="small mb-0{% if result.meaning %} mt-1{% endif %}">Stored reasons:</p>
+          <ul class="small mb-0">{% for reason in result.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+        {% endif %}
+        <p class="small mb-0 mt-1">Write-up: <a href="{{ result.writeup_url }}"><code>{{ result.writeup_path }}</code></a> ({{ result.label }} section){% if result.summary_url %}; analysis summary: <a href="{{ result.summary_url }}"><code>{{ result.summary_path }}</code></a>{% endif %}</p>
+      </div>
+      {% endif %}
+      <dl class="stat-list{% if result.meaning or result.reasons %} mt-2{% endif %}">
+        <dt>Verdict</dt><dd>{{ result.verdict }}</dd>
+        <dt>Reduction in mean host memory, Phase 2 (1 minus MemoryOS mean over static mean; negative means MemoryOS used more)</dt><dd>{{ result.reduction_text }}{% if result.reduction is not None %} <span class="muted small">(stored value {{ result.reduction|floatformat:4 }})</span>{% endif %}</dd>
+        {% if result.work_text %}<dt>Work, Phase 2: the MemoryOS group's schedule progress</dt><dd data-run-work>{{ result.work_text }}</dd>{% endif %}
+        <dt>Phase 1 matched check, MemoryOS against static</dt><dd>{{ result.phase1_diff_text }}{% if result.phase1_ratio is not None %} <span class="muted small">(stored ratio {{ result.phase1_ratio|floatformat:4 }}; more than 5% either way makes the run invalid)</span>{% endif %}</dd>
+        {% if result.live_start_utc %}<dt>Go-live</dt><dd>{{ result.live_start_utc }}{% if result.live_minutes %}, {{ result.live_minutes }} minutes live{% endif %}</dd>{% endif %}
+      </dl>
+      <div class="table-wrap mt-2">
+        <table class="table table-compact">
+          <thead><tr><th>Group</th><th>Phase</th><th class="num">Guest OOM kills</th><th class="num">Killed workload steps</th></tr></thead>
+          <tbody>
+            {% for row in result.kills %}
+              <tr><td>{{ row.group }}</td><td>{{ row.phase }}</td><td class="num">{{ row.oom_kills }}</td><td class="num">{{ row.killed_steps }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if result.chart_is_served %}
+        <img class="lab-figure mt-2" src="{{ result.chart_url }}" alt="{{ result.label }}: host memory, guest memory in use and balloon size for both groups over the run">
+      {% elif result.chart_url %}
+        <p class="small mt-2 mb-0">Chart: <a href="{{ result.chart_url }}"><code>{{ result.doc_path }}paired-run.png</code></a></p>
+      {% endif %}
+      <p class="legend-note">Read from <code>{{ result.doc_path }}results.json</code>, written by <code>validation/firecracker_lab/analyze_paired_run.py</code>; stored values are rounded to four decimal places.</p>
+      {% if result.in_crossover %}
+        <p class="small mt-1 mb-0" data-run-crossover-link>Runs C and D were also combined under a rule written before Run D: see <a href="#runs-c-and-d-combined">Runs C and D combined</a>, where that verdict is shown with what independent checks of it found.</p>
+      {% endif %}
+    {% endif %}
+    {% if result.has_ef_verdict %}
+      <p class="small mt-1 mb-0" data-run-ef-link>{% if result.present and not result.error %}The verdict above is {{ result.label }}'s Run C style check, reported alongside. {% endif %}{{ result.label }} is judged by the rule written before it, which counts work and safety as well as memory: see <a href="#run-e-verdict">Run E verdict</a>.</p>
+    {% endif %}
+    {% if other_results %}
+      <p class="small muted mt-2 mb-0">Stored results of other runs: {% for run in other_results %}<a href="{{ run.url }}#run-result">{{ run.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+    {% endif %}
+  </div>
+</section>
+
+{# ------------------------------------------------------------- Runs A and B #}
+<section class="section" id="recorded">
+  <div class="section-head">
+    <h2>Recorded: Runs A and B</h2>
+    <span class="badge">1 December 2026</span>
+  </div>
+  {% if recorded.available %}
+  <div class="callout callout-danger">
+    <strong>{{ recorded.verdict }}</strong>
+    Firecracker backs guest memory only when the guest first touches it, so much of what the balloons held was memory the host had never backed, and holding it saved nothing.
+    Where a balloon did land on touched memory the host got it back (3,056 MiB over 54 drops), but the controller kept deflating and re-inflating, so the guests faulted most of it back in.
+  </div>
+
+  <div class="grid grid-2 section">
+    <div class="card">
+      <div class="card-head"><h3>Host memory backing the 4 microVMs</h3></div>
+      <p class="card-sub">Summed Firecracker RSS per recorder sample, Run A (static) against Run B (MemoryOS live), out of {{ recorded.allocated_text }} allocated.</p>
+      {{ recorded.specs.rss|json_script:"lab-recorded-rss" }}
+      <div class="chart" data-vega-spec="lab-recorded-rss" aria-label="Summed Firecracker RSS in Run A and Run B"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Memory held by balloons, Run B</h3></div>
+      <p class="card-sub">Summed balloon size in the MemoryOS run. Run A's balloons never moved.</p>
+      {{ recorded.specs.balloons|json_script:"lab-recorded-balloons" }}
+      <div class="chart" data-vega-spec="lab-recorded-balloons" aria-label="Memory held by balloons in Run B"></div>
+    </div>
+  </div>
+
+  <div class="card section">
+    <div class="card-head"><h3>Headline numbers, computed from the recorder files</h3></div>
+    <div class="table-wrap">
+      <table class="table table-compact">
+        <thead><tr><th>Measure</th><th class="num">{{ recorded.a.label }}</th><th class="num">{{ recorded.b.label }}</th><th class="num">Change</th></tr></thead>
+        <tbody>
+          {% for row in recorded.rows %}
+            <tr><td>{{ row.label }}</td><td class="num">{{ row.a }}</td><td class="num">{{ row.b }}</td><td class="num">{{ row.change }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="legend-note">The rule (the lab guide's suggestion before the runs; the protocol text was committed after them): Run B's mean summed RSS at least 15% below Run A's, with no OOM kills and no killed workload steps. Sources: <code>{{ recorded.a.file }}</code> and <code>{{ recorded.b.file }}</code>. Full write-up, including why this pair was not a like-for-like test: <a href="{{ docs.results_url }}"><code>{{ docs.results_path }}</code></a></p>
+  </div>
+  {% else %}
+  <div class="card empty-state">
+    <p>The recorder files for Runs A and B are not on this server.</p>
+    <p>Full write-up: <a href="{{ docs.results_url }}"><code>{{ docs.results_path }}</code></a></p>
+  </div>
+  {% endif %}
+</section>
+
+{# ------------------------------------------------------------------ Live #}
+<section class="section" id="live">
+  <div class="section-head">
+    <h2>{% if live.recorded %}Last recorded run{% else %}Live{% endif %}: static against MemoryOS on real Firecracker</h2>
+    {% if live %}<span class="badge badge-accent">Real microVMs</span>{% endif %}
+    {% if live.recorded %}<span class="badge" data-live-recorded>Recorded{% if live.last_report_at %}, last report {{ live.last_report_at|date:"j M Y H:i" }}{% endif %}</span>{% endif %}
+  </div>
+
+  {% if runs %}
+  <nav class="flex" aria-label="Lab runs" data-lab-runs>
+    {% for run in runs %}
+      <a class="btn btn-sm{% if run.active %} btn-primary{% endif %}" href="{{ run.url }}"{% if run.active %} aria-current="page"{% endif %} title="{{ run.static }} against {{ run.managed }}">{{ run.label }}{% if not run.has_samples %} <span class="small">(no samples yet)</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  {% if live %}
+  <div id="lab-live" data-refresh-url="{{ live_url }}" data-refresh-seconds="{{ refresh_seconds }}">
+    <p class="muted">
+      {% if run_label %}<strong>{{ run_label }}.</strong> {% endif %}Static group: <a href="{{ live.static_url }}">{{ live.meta.static_host }}</a> (<span data-kpi="static_vms">{{ live.text.static_vms }}</span>, its agent never moves a balloon).
+      MemoryOS group: <a href="{{ live.managed_url }}">{{ live.meta.managed_host }}</a> (<span data-kpi="managed_vms">{{ live.text.managed_vms }}</span>, balloons set by MemoryOS).
+      Host memory backing the VMs is the Firecracker process RSS each agent reports every 10 seconds, summed per group.
+    </p>
+
+    <div class="grid grid-4">
+      <div class="card kpi">
+        <div class="kpi-label">Static group, host memory</div>
+        <div class="kpi-value" data-kpi="static_backed_now">{{ live.text.static_backed_now }}</div>
+        <div class="kpi-note">Now: <span data-kpi="static_backed_now_at">{{ live.text.static_backed_now_at }}</span></div>
+        <div class="kpi-note">Mean <strong data-kpi="static_backed_mean">{{ live.text.static_backed_mean }}</strong>, <span data-kpi="static_mean_ticks">{{ live.text.static_mean_ticks }}</span></div>
+        <div class="kpi-note">Guests using <span data-kpi="static_in_use_now">{{ live.text.static_in_use_now }}</span></div>
+      </div>
+      <div class="card kpi kpi-accent">
+        <div class="kpi-label">MemoryOS group, host memory</div>
+        <div class="kpi-value" data-kpi="managed_backed_now">{{ live.text.managed_backed_now }}</div>
+        <div class="kpi-note">Now: <span data-kpi="managed_backed_now_at">{{ live.text.managed_backed_now_at }}</span></div>
+        <div class="kpi-note">Mean <strong data-kpi="managed_backed_mean">{{ live.text.managed_backed_mean }}</strong>, <span data-kpi="managed_mean_ticks">{{ live.text.managed_mean_ticks }}</span></div>
+        <div class="kpi-note">Guests using <span data-kpi="managed_in_use_now">{{ live.text.managed_in_use_now }}</span></div>
+      </div>
+      <div class="card kpi">
+        <div class="kpi-label">Gap in host memory, MemoryOS group against static group</div>
+        <div class="kpi-value" data-kpi="diff_mean">{{ live.text.diff_mean }}</div>
+        <div class="kpi-note">Mean since <span data-kpi="window_name">{{ live.text.window_name }}</span>: <strong data-kpi="diff_mean">{{ live.text.diff_mean }}</strong>; now: <strong data-kpi="diff_now">{{ live.text.diff_now }}</strong>. <span data-kpi="diff_at_start_note">{{ live.text.diff_at_start_note }}</span></div>
+        <div class="kpi-note">This page cannot run the Phase 1 matched check or count kills. The verdict comes only from the rule written before the run, applied to the recorder data by analyze_paired_run.py, not from this page.</div>
+      </div>
+      <div class="card kpi">
+        <div class="kpi-label">Held by balloons now</div>
+        <div class="kpi-value" data-kpi="managed_balloons_now">{{ live.text.managed_balloons_now }}</div>
+        <div class="kpi-note">Allocation minus limits in the MemoryOS group. Only balloon pages the guest had touched return memory to the host, so this is not memory saved.</div>
+      </div>
+    </div>
+
+    <p class="small muted mt-1">Means are taken <span data-kpi="window">{{ live.text.window }}</span>. <span data-kpi="updated">{{ live.text.updated }}</span>; refreshes every {{ refresh_seconds }} seconds while this tab is open.</p>
+    <p class="small text-danger" data-lab-error hidden></p>
+    <div data-lab-notes>
+      {% for note in live.notes %}<p class="small text-warn mb-0">{{ note }}</p>{% endfor %}
+    </div>
+
+    <div class="card section">
+      <div class="card-head"><h3>Host memory backing the microVMs</h3></div>
+      <p class="card-sub">Summed Firecracker RSS per group. A tick where any microVM sent no reading, or no host memory figure, is left out of this chart and of the means.</p>
+      <div class="chart" data-lab-chart="backed" aria-label="Host memory backing each group's microVMs over time"></div>
+    </div>
+    <div class="grid grid-2 section">
+      <div class="card">
+        <div class="card-head"><h3>Guest memory in use</h3></div>
+        <p class="card-sub">Summed working set the guests report, per group. Both groups run the same workload schedule; where these lines differ, the guests' demand differed, and host memory can differ for that reason alone.</p>
+        <div class="chart" data-lab-chart="in_use" aria-label="Guest memory in use per group over time"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Memory held by balloons, MemoryOS group</h3></div>
+        <p class="card-sub">Allocation minus limits on {{ live.meta.managed_host }}. The static group's balloons stay empty.</p>
+        <div class="chart" data-lab-chart="balloons" aria-label="Memory held by the MemoryOS group's balloons over time"></div>
+      </div>
+    </div>
+    <p class="legend-note">Grey is the static group, indigo is MemoryOS, teal is balloon size. The dashed line marks go-live when it is set, by a tick chosen below or from the certification time. Times are UTC.</p>
+    <p class="legend-note">Whether this run's comparison is valid is decided by the Phase 1 matched check, a rule written before the run: in Phase 1 both groups are static, and if the MemoryOS group's mean host memory is more than 5% away from the static group's, the run is invalid. That check runs on the recorder data. <span data-kpi="backing_from">{{ live.text.backing_from }}</span></p>
+  </div>
+  {% else %}
+  <div class="card empty-state">
+    <h2>No paired run to show yet</h2>
+    <p>{{ live_error }}</p>
+    <p>To run the lab: create the Linux VM and boot the microVMs (sections A to C of the lab guide), then add two agent hosts in this workspace, one for a static group and one for a MemoryOS group, and connect one agent to each (section E). Name them fc-&lt;letter&gt;-static and fc-&lt;letter&gt;-managed (for example {{ defaults.static }} and {{ defaults.managed }}) and this page lists them as a run. Keep the static group's agent in <code>--dry-run</code> so it never moves a balloon.</p>
+    <p>Lab guide: <a href="{{ docs.guide_url }}"><code>{{ docs.guide_path }}</code></a></p>
+  </div>
+  {% endif %}
+
+  {% if agent_hosts %}
+  <details class="card section"{% if not live %} open{% endif %}>
+    <summary class="small">Choose the hosts and the go-live tick</summary>
+    <form method="get" action="{% url 'fleet:lab:page' %}" class="filter-bar mt-2 mb-0">
+      <div class="field">
+        <label for="lab-static">Static host</label>
+        <select id="lab-static" name="static">
+          {% for name in agent_hosts %}<option value="{{ name }}"{% if name == static_name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="lab-managed">MemoryOS host</label>
+        <select id="lab-managed" name="managed">
+          {% for name in agent_hosts %}<option value="{{ name }}"{% if name == managed_name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="lab-live-tick">Go-live tick (MemoryOS host)</label>
+        <input id="lab-live-tick" type="number" name="live_tick" min="0" step="1" value="{{ live_tick|default_if_none:'' }}"{% if live.kpi.live.source == "certification" %} placeholder="{{ live.kpi.live.tick }} (from certification)"{% endif %}>
+      </div>
+      <button class="btn" type="submit">Show</button>
+    </form>
+    <p class="small muted mb-0">Ticks count the MemoryOS host's reports, one every 10 seconds. Means start at go-live. With no tick entered, go-live is the first tick the MemoryOS host recorded after its latest passed certification, once MemoryOS has acted on it (a controller decision, or a limit that is not a microVM's allocation); the first tick a balloon moved is not used. With no go-live, means start at the first tick both hosts reported backing.</p>
+  </details>
+  {% endif %}
+</section>
+
 {% endblock %}
 
 {% block extra_js %}

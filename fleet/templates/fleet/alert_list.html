@@ -6,10 +6,13 @@
     <h1>Alerts</h1>
     <p>Safety events across your hosts: VMs that ran short of memory, out-of-memory kills, and host pressure. Resolve an alert once you have looked at it. Digital-twin alerts come from simulation.</p>
   </div>
+  <div class="page-actions">
+    <a class="btn" href="?{{ toggle_querystring }}" data-alert-toggle>{% if show_all %}Show open alerts only{% else %}Show all alerts{% endif %}</a>
+  </div>
 </div>
 
 <div class="grid grid-3">
-  <div class="card kpi"><div class="kpi-label">Open alerts</div><div class="kpi-value">{{ counts.open }}</div></div>
+  <div class="card kpi"><div class="kpi-label">Open alerts</div><div class="kpi-value">{{ counts.open }}</div><div class="kpi-note">From digital twins and hosts that reported in the last day</div></div>
   <div class="card kpi {% if counts.critical %}kpi-bad{% endif %}"><div class="kpi-label">Critical</div><div class="kpi-value">{{ counts.critical }}</div></div>
   <div class="card kpi"><div class="kpi-label">Warnings</div><div class="kpi-value">{{ counts.warning }}</div></div>
 </div>
@@ -21,10 +24,18 @@
     <div class="field"><label for="{{ form.kind.id_for_label }}">Kind</label>{{ form.kind }}</div>
     <div class="field"><label for="{{ form.host.id_for_label }}">Host</label>{{ form.host }}</div>
     <div class="field checkbox-field"><label>{{ form.include_resolved }} Include resolved</label></div>
+    {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
     <button class="btn" type="submit">Filter</button>
     <a class="btn btn-ghost" href="{% url 'fleet:alert_list' %}">Clear</a>
   </form>
   {% if form.errors %}<div class="form-errors">Some filters were not valid and were ignored.</div>{% endif %}
+  <p class="small muted" data-alert-scope>
+    {% if show_all %}
+      Showing every alert, including resolved ones ({{ counts.resolved }}) and those from hosts that have not reported for over {{ quiet_days }} day{{ quiet_days|pluralize }} ({{ counts.quiet }} open).
+    {% else %}
+      Showing {% if include_resolved %}open and resolved{% else %}open{% endif %} alerts from digital twins and from agent hosts that reported in the last {{ quiet_days }} day{{ quiet_days|pluralize }}.{% if counts.quiet or counts.resolved and not include_resolved %} Hidden: {{ counts.quiet }} open from quiet hosts{% if not include_resolved %}, {{ counts.resolved }} resolved{% endif %}.{% endif %}
+    {% endif %}
+  </p>
   <div class="table-wrap">
     <table class="table">
       <thead><tr><th>Severity</th><th>Message</th><th>Where</th><th class="num">Tick</th><th>When</th><th></th></tr></thead>

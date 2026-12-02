@@ -86,6 +86,7 @@ DEFAULT_MANAGED_HOST = "fc-c-managed"
 LAB_HOST_RE = re.compile(r"^fc-([a-z])-(static|managed)$")
 PHASE1_MATCH_LIMIT = 0.05  # the Phase 1 matched check in the rule written before Runs C and D
 REFRESH_SECONDS = 10
+LIVE_AFTER = timedelta(days=1)  # older than this, the live section is labelled a recording
 TICK_SECONDS = 10
 MAX_TICKS = 4320  # 12 hours of 10-second ticks per host
 MAX_POINTS = 720  # per series in a chart; KPIs always use every tick
@@ -189,7 +190,7 @@ def find_lab_hosts(workspace, static_name, managed_name):
         raise LabError(400, "same_host", "Choose two different hosts: one static, one run by MemoryOS.")
     hosts = {
         host.name: host
-        for host in Host.objects.filter(
+        for host in Host.objects.defer("controller_state").filter(
             workspace=workspace, source=Host.Source.AGENT, name__in=[static_name, managed_name]
         )
     }
@@ -1234,7 +1235,8 @@ def _squeeze_guard_bug(checks):
         "The checks found that the Console's squeeze guard cannot fire on real Firecracker hosts."
     )
     fix = guard.get("fix") if isinstance(guard.get("fix"), str) else None
-    return {"finding": finding, "fix": fix, "fixed": guard.get("fixed") is True}
+    note = guard.get("fixed_note") if isinstance(guard.get("fixed_note"), str) else None
+    return {"finding": finding, "fix": fix, "fixed": guard.get("fixed") is True, "fixed_note": note}
 
 
 def crossover_context():
@@ -1510,6 +1512,8 @@ def lab_page(request):
         )
         for pair in pairs
     ]
+    # A pair with no samples (a run that was planned and cancelled) is left off the tabs unless it is open.
+    runs = [run for run in runs if run["has_samples"] or run["active"]]
     letter = run_letter(static_name, managed_name)
     live = live_error = live_url = None
     try:
@@ -1526,6 +1530,11 @@ def lab_page(request):
         live_url = reverse("fleet_api:lab_live") + "?" + urlencode(query)
         live["static_url"] = static_host.get_absolute_url()
         live["managed_url"] = managed_host.get_absolute_url()
+        # When neither agent has reported for a day the "live" data is a recording, and the page says so.
+        last_seen = [h.last_seen_at for h in (static_host, managed_host) if h.last_seen_at is not None]
+        newest = max(last_seen) if last_seen else None
+        live["recorded"] = newest is None or newest < timezone.now() - LIVE_AFTER
+        live["last_report_at"] = newest
     context = {
         "live": live,
         "live_error": live_error,
@@ -1546,6 +1555,8 @@ def lab_page(request):
         "crossover": crossover_context(),
         # Only when Run E is the chosen run: its verdict under the rule written before it.
         "run_e": run_e_verdict_context() if letter == RUN_E_LETTER else None,
+        # Run E's stored verdict can be opened from any workspace, lab hosts or not.
+        "run_e_url": _page_url(f"fc-{RUN_E_LETTER}-static", f"fc-{RUN_E_LETTER}-managed"),
         "docs": {
             "guide_path": LAB_GUIDE_PATH,
             "guide_url": doc_url(LAB_GUIDE_PATH),
