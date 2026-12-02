@@ -268,22 +268,46 @@ def advance_host(host, ticks, user=None):
     end_tick = start + ticks - 1
     alerts = []
     squeezed_per_vm = result.squeezed.sum(axis=0) if result.squeezed is not None else np.zeros(n)
+    # Running short now and then is what a risk budget allows. A VM over the policy's budget in this
+    # window gets its own warning; the rest are summed into one note per host, so alerts stay actionable.
+    budget = float(used_policy.risk_budget) if used_policy is not None else 0.0
+    within_vms, within_count = 0, 0
     for j, vm in enumerate(vms):
         count = int(squeezed_per_vm[j])
-        if count > 0:
-            alerts.append(
-                Alert(
-                    host=host,
-                    vm=vm,
-                    severity=Alert.Severity.WARNING,
-                    kind=Alert.Kind.SQUEEZE,
-                    message=(
-                        f"{vm.vm_id} ran short of memory in {count} of {ticks} intervals "
-                        f"(ticks {start} to {end_tick}) in the digital twin."
-                    )[:300],
-                    tick=end_tick,
-                )
+        if count <= 0:
+            continue
+        if count <= budget * ticks:
+            within_vms += 1
+            within_count += count
+            continue
+        alerts.append(
+            Alert(
+                host=host,
+                vm=vm,
+                severity=Alert.Severity.WARNING,
+                kind=Alert.Kind.SQUEEZE,
+                message=(
+                    f"{vm.vm_id} ran short of memory in {count} of {ticks} intervals "
+                    f"(ticks {start} to {end_tick}) in the digital twin"
+                    + (f", over the {budget * 100:g}% risk budget." if used_policy is not None else ".")
+                )[:300],
+                tick=end_tick,
             )
+        )
+    if within_vms:
+        alerts.append(
+            Alert(
+                host=host,
+                severity=Alert.Severity.INFO,
+                kind=Alert.Kind.SQUEEZE,
+                message=(
+                    f"{within_vms} VM(s) on {host.name} ran short of memory in {within_count} of "
+                    f"{ticks * len(vms)} VM-intervals (ticks {start} to {end_tick}), each within the "
+                    f"{budget * 100:g}% risk budget of {used_policy.name}, in the digital twin."
+                )[:300],
+                tick=end_tick,
+            )
+        )
     if result.guest_oom_kills:
         alerts.append(
             Alert(
@@ -425,6 +449,15 @@ def validate_ingest_payload(payload):
         raise TwinError("'host.psi_some_avg10' must be a number between 0 and 100.")
     if not math.isfinite(psi) or psi < 0 or psi > 100:
         raise TwinError("'host.psi_some_avg10' must be a number between 0 and 100.")
+    # Optional: what the host runs (firecracker, containers, simulated). Agents before
+    # this field send nothing, and the stored value is then left alone. A name this
+    # Console does not know is ignored, so a newer agent is never turned away for it.
+    platform = host_part.get("platform")
+    if platform is not None and not isinstance(platform, str):
+        raise TwinError("'host.platform' must be a string.")
+    if platform is not None and platform not in Host.Platform.values:
+        logger.info("Ignored an unknown host.platform %r in an agent report.", platform[:32])
+        platform = None
 
     seen = set()
     clean = []
@@ -471,7 +504,7 @@ def validate_ingest_payload(payload):
                 "instance_id": instance_id,
             }
         )
-    return {"used_mib": used, "psi_some_avg10": psi}, clean
+    return {"used_mib": used, "psi_some_avg10": psi, "platform": platform}, clean
 
 
 # Per-VM fields of a saved MemoryOS state (engine/memoryos_strategy.py get_state).
@@ -849,7 +882,11 @@ def controller_step_from_ingest(host, payload):
         host.sim_tick = tick + 1
         host.last_seen_at = now
         host.controller_state = state_to_save
-        host.save(update_fields=["sim_tick", "last_seen_at", "controller_state"])
+        host_fields = ["sim_tick", "last_seen_at", "controller_state"]
+        if host_part.get("platform") and host.platform != host_part["platform"]:
+            host.platform = host_part["platform"]
+            host_fields.append("platform")
+        host.save(update_fields=host_fields)
         if host.sim_tick % PRUNE_EVERY_TICKS == 0:
             prune_old_samples(host, host.sim_tick)
 

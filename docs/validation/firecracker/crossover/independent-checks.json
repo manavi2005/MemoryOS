@@ -58,7 +58,8 @@
     "guest_memtotal_below_allocation_mib": 41,
     "finding": "The Console's squeeze guard (demand > limit + 1) cannot fire on real Firecracker hosts, because guest MemTotal is about 41 MiB below the allocation, so the back-off after a squeeze never triggered.",
     "fix": "Judge a squeeze from the guest's MemAvailable reported by the agent, and do not squeeze guests when the host has memory to spare.",
-    "fixed": false
+    "fixed": true,
+    "fixed_note": "Fixed on 2026-12-01, after Runs C and D: the Console now judges a squeeze from the guest's MemAvailable reported by the agent, keeps a 128 MiB guest free-memory floor and reclaims only while a guest has 192 MiB free. In Run E no managed guest went below 122 MiB available (one run, thin evidence)."
   },
   "still_supported": [
     "The controller held balloons at 0 when nothing backed was unused, so it did not squeeze for nothing.",

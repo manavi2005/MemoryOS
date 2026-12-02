@@ -14,6 +14,10 @@ interval (10 seconds by default) it:
 It is a single file that uses only the Python standard library. Copy it to a
 host with `python3` and it runs. There is nothing to `pip install`.
 
+With `"backend": "containers"` in its config, the same agent manages Docker
+containers on cgroup v2 instead, through `memory.high`, with a second file,
+`memoryos_containers.py`, next to it. See [Containers (cgroup v2)](#containers-cgroup-v2).
+
 > **Status: tested with unit tests, in simulate mode, and live in four runs.** On
 > 1 December 2026 the agent ran against four real Firecracker 1.18 microVMs for
 > two 15-minute runs (Runs A and B): it read their balloon statistics, posted them to the
@@ -438,11 +442,115 @@ MEMORYOS_AGENT_KEY='mos_...' python3 agent/memoryos_agent.py \
   --config my-agent.json --simulate --interval-seconds 2
 ```
 
+## Containers (cgroup v2)
+
+With `"backend": "containers"` in the config, the same agent manages Docker
+containers on a cgroup v2 node instead of Firecracker microVMs. The loop, the
+local clamp, the fail-safe, the release on exit and the Console client are the
+same code. The backend is `memoryos_containers.py`, which must sit next to
+`memoryos_agent.py`; it also uses only the standard library.
+
+**What it can and cannot do.** On containers MemoryOS is a calibrated sizer.
+Lowering `memory.high` makes the kernel reclaim that container's page cache and,
+if the container stays above the limit, throttle it. It never kills it. Without
+swap or zswap the kernel cannot reclaim anonymous memory, so a lower limit does
+not free memory a program holds. The honest gain is how tightly containers can
+be sized at a stated risk, plus the cold page cache it takes back, not host
+memory handed back the way a balloon can. The agent's log says "below
+memory.max" for containers, not "held by balloons".
+
+How the container readings map onto the report:
+
+| Report field | From the container's cgroup |
+|---|---|
+| `allocated_mib` | `memory.max` (`docker run --memory`), from `docker inspect` |
+| `limit_mib` | `memory.high`, or `memory.max` while `memory.high` is `max` |
+| `demand_mib` | working set: `anon` + `active_file` from `memory.stat` |
+| `resident_mib`, `backed_mib` | `memory.current` (page cache and kernel memory included) |
+| `available_mib` | limit minus working set, never below 0 |
+| `major_faults` | `pgmajfault` from `memory.stat`, as a change since the last reading |
+| `instance_id` | short container id plus its start time, so a recreated container starts fresh |
+| `host.used_mib`, `host.psi_some_avg10` | the node's `/proc/meminfo` and `/proc/pressure/memory` |
+| `host.platform` | `"containers"` (Firecracker hosts send `"firecracker"`, `--simulate` sends `"simulated"`) |
+
+A new limit from the Console goes through the same clamp (the floor
+`min_limit_mib`, at most 1024 MiB lower per step) and is written to
+`memory.high`. Asking for the whole allocation writes `max`. `memory.max` is
+never changed, so a container can never be pushed into its own OOM killer by
+the agent. The fail-safe raises `memory.high` of a container whose available
+memory is under 128 MiB while the Console is unreachable. On exit (SIGINT,
+SIGTERM, SIGHUP, the end of `--once`) the agent sets `memory.high` back to `max`
+on every container it limited, through this backend, not through Firecracker.
+A container that is gone by then needs nothing and counts as released.
+
+**Finding containers.** Every interval the agent asks `docker ps` for running
+containers with the label `memoryos.managed=1` (change it with
+`containers.discover_label`) and reads them with `docker inspect`. Containers
+listed in `vms` are added by name or id. These labels set how a container shows
+in the Console:
+
+| Label | Meaning | Default |
+|---|---|---|
+| `memoryos.vm_id` | its name in the Console | the container name |
+| `memoryos.workload` | workload family (`web`, `batch`, ...) | `web` |
+| `memoryos.allocated_mib` | allocation, for a container without `--memory` | `memory.max` |
+| `memoryos.min_limit_mib` | the agent's floor for this container | 256 MiB, or the allocation if smaller |
+
+A container without a memory limit and without `memoryos.allocated_mib` is
+skipped with one warning. A container that stops is dropped from the next report.
+
+**Reaching the cgroup files.** Either the agent runs as root on the Docker host
+and reads `/sys/fs/cgroup` itself (`"cgroup_root": "/sys/fs/cgroup"`), or it
+runs elsewhere and talks to a helper: a privileged container started with
+`--cgroupns=host` that runs `memoryos_containers.py serve` and answers one JSON
+line per request over `docker exec -i`. The helper writes nothing but
+`memory.high`, and only in the cgroup of a full 64-character container id. The
+agent starts the `docker exec` in its own session, so the Ctrl-C that stops the
+agent does not cut the helper off before the release on exit. If the helper does
+not answer at start, the agent exits with code 2 and says so.
+
+`example-config-containers.json` is a config for a Mac next to colima, using the
+helper. The fields of the `containers` section:
+
+| Field | Meaning | Default |
+|---|---|---|
+| `helper_command` | the command that starts the helper's `serve` loop | none; this or `cgroup_root` |
+| `cgroup_root`, `proc_root` | read the files directly instead | none, `/proc` |
+| `helper_timeout_seconds` | how long one helper request may take | 5 |
+| `docker_command` | how to run docker; `null` for no discovery (then each entry in `vms` needs its full container id and `allocated_mib`) | `["docker"]` |
+| `discover_label` | the label to look for; `null` to manage only `vms` | `memoryos.managed=1` |
+| `min_limit_mib` | floor for containers without their own | 256 |
+
+The runbook for a live demo on colima (workload containers, the helper, the
+Console host, Policy CI, go-live and clean-up) is in
+[validation/container_lab/README.md](../validation/container_lab/README.md).
+
+Container limits that matter:
+
+- **The Console's floors were set for microVMs.** It gives a new VM a 256 MiB
+  minimum and the engine keeps 128 MiB available plus a 64 MiB deadband, so a
+  limit stays at least about 192 MiB above the working set. Containers of 512
+  MiB or less barely move.
+- **The engine caps reclaim by `backed_mib`.** It lowers a limit only by memory
+  that is resident beyond the working set, an assumption built for Firecracker.
+  With `backed_mib = memory.current`, a container that holds only anonymous
+  memory is left at `memory.max`; a container with cold page cache has its limit
+  lowered toward its working set plus the free floor. Sizing every container to
+  its calibrated bound needs a per-platform engine setting on the Console side,
+  which does not exist yet. The calibrated bound itself is stored with every
+  sample (`forecast_upper_mib`) either way.
+- **The squeeze signals of containers are not sent.** `memory.pressure` stall
+  time, `workingset_refault_file` and `memory.events` high are read by the
+  helper but the report has no field for them yet.
+- Discovery runs `docker ps` and `docker inspect` every interval (about 40 ms on
+  colima with 5 containers). Kubernetes pods are not discovered.
+
 ## What has been tested, and what has not
 
-Tested: 137 unit tests (`agent/tests/test_agent.py` and
-`agent/tests/test_agent_adversarial.py`). They take about four seconds and pass
-on Python 3.9.6 and 3.11.9:
+Tested: 179 unit tests (`agent/tests/test_agent.py`,
+`agent/tests/test_agent_adversarial.py` and `agent/tests/test_containers.py`).
+They take about eight seconds and pass on Python 3.11.9 (the Firecracker tests
+also on 3.9.6):
 
 ```sh
 python -m unittest discover -s agent/tests -t . -v      # from the repository root
@@ -476,6 +584,16 @@ They cover:
   cuts a hung interval short, signals during the deflate are only logged, and the
   handler never takes the stop Event's lock.
 - Simulate mode end to end through `main()`.
+- The container backend against a fake cgroup v2 tree and `/proc` in a temporary
+  directory: the field mapping (with `memory.high` at `max`, below and above the
+  working set, and above `memory.max`), both cgroup layouts, writing `memory.high`
+  in bytes and `max`, a container that is gone, ids that are not full container
+  ids, the helper as a real subprocess (restart after it ends, a timeout, a helper
+  that cannot start, its own session), discovery through a fake `docker` (labels,
+  configured entries, no memory limit, duplicates, a failing `docker`), the loop
+  sending `host.platform` "containers", the clamp and the fail-safe on
+  `memory.high`, and `main()` releasing through the container backend on exit
+  (Firecracker is patched to fail if it is used), with exit code 1 when a release fails.
 - A check that the file imports only the standard library and runs with `python -I -S`.
 - Adversarial cases: names with a trailing newline, `"failsafe": false`, huge
   numbers in the config, deeply nested JSON from the Console, integer limits too
@@ -497,7 +615,20 @@ ran on SIGTERM at the end of each run, with Firecracker accepting every call.
 Details and raw logs:
 [docs/validation/firecracker-results.md](../docs/validation/firecracker-results.md).
 
+The container backend ran live on 2 December 2026 against five Docker containers
+on colima (cgroup v2, kernel 6.8, no swap), through the helper, posting to a
+scratch copy of the Console for 210 s at a 3 s interval: 70 reports, all
+accepted, with platform `containers` stored; the Console lowered `memory.high`
+on the two containers with cold page cache (about 117 MiB of cache reclaimed in
+each), raised one back to `max` when its batch job was squeezed, and on SIGINT
+the agent set both back to `max`. One short run with compressed schedules; see
+[validation/container_lab/README.md](../validation/container_lab/README.md).
+
 **Not tested:**
+
+- The container backend reading `/sys/fs/cgroup` directly as root on a Docker
+  host (only through the helper), Docker's systemd cgroup driver on a real host
+  (only in the fake tree), and Kubernetes pods.
 
 - SIGINT and SIGHUP handling, and a guest reboot changing `instance_id`, against
   real Firecracker. (The deflate on exit on SIGTERM, `backed_mib` and `instance_id`

@@ -3,8 +3,9 @@
   <h1 class="mt-1">Pack more microVMs per host. Pick your risk. Check it before it goes live.</h1>
   <p>Firecracker backs only the memory a microVM touches, so a host can promise more RAM than it has. The hard part is knowing how far to go. MemoryOS forecasts each VM's working set at a miss rate you choose, estimates in a digital twin how far a host can be overcommitted at that risk (not yet tested on a real overcommitted host), and returns memory a guest touched and no longer needs.</p>
   <ul>
-    <li><span class="tick">→</span><span><strong>Risk budget, not knobs.</strong> Say "at most 1% of intervals may run short" and an online-calibrated forecaster holds that rate even when workloads drift.</span></li>
+    <li><span class="tick">→</span><span><strong>Risk budget, not knobs.</strong> Say "at most 1% of intervals may run short" and an online-calibrated forecaster keeps its forecast misses near that rate, even when workloads drift.</span></li>
     <li><span class="tick">→</span><span><strong>Policy CI.</strong> Every policy change is replayed against the host's own recorded history and stress scenarios before it can go live.</span></li>
     <li><span class="tick">→</span><span><strong>Plain-English control.</strong> Describe a policy in a sentence; MemoryOS compiles it, validates it, and explains every decision with numbers it can verify.</span></li>
   </ul>
+  <p class="auth-why"><a href="{% url 'why' %}">Why MemoryOS: the problem, the evidence, and what is not proven yet</a></p>
 </div>

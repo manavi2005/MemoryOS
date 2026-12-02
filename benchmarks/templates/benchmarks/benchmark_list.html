@@ -38,6 +38,20 @@
   </div>
 </div>
 
+{% if findings %}
+<div class="card section" data-list-findings>
+  <div class="card-head">
+    <h2>What these runs show</h2>
+    <span class="badge badge-info">Simulated</span>
+  </div>
+  <ul class="findings">
+    {% for item in findings %}
+      <li>{% if item.kind == "win" %}<span class="badge badge-ok">MemoryOS ahead</span>{% elif item.kind == "loss" %}<span class="badge badge-warn">Baseline ahead</span>{% elif item.kind == "result" %}<span class="badge badge-ok">Result</span>{% elif item.kind == "miss" %}<span class="badge badge-warn">Missed SLO</span>{% elif item.kind == "tradeoff" %}<span class="badge">Trade-off</span>{% else %}<span class="badge">Context</span>{% endif %}<span>{{ item.text }}</span></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 <div class="card section">
   <div class="card-head">
     <h2>Across your benchmarks</h2>
@@ -45,7 +59,7 @@
   </div>
   <p class="card-sub">Averages over every finished run in this workspace, one row per strategy. All numbers are simulation results. Density gains are measured against static allocation without overcommit, where every VM's full allocation must fit in RAM. On a lazily-backed hypervisor such as Firecracker, untouched memory already costs the host nothing, so read them as upper bounds.</p>
   <div class="table-wrap">
-    <table class="table">
+    <table class="table table-fit">
       <thead>
         <tr>
           <th>Strategy</th>

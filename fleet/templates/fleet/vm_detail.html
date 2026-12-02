@@ -7,7 +7,7 @@
   <div>
     <h1>{{ vm.vm_id }}
       {% if vm.latency_critical %}<span class="badge badge-accent">Latency critical</span>{% endif %}
-      {% if is_twin %}<span class="badge badge-info">Digital twin</span>{% endif %}
+      {% if is_twin %}<span class="badge badge-info">Digital twin</span>{% elif is_simulated_agent %}<span class="badge badge-info">Simulated by the agent</span>{% elif is_containers %}<span class="badge badge-accent">Real container</span>{% else %}<span class="badge badge-accent">Real microVM</span>{% endif %}
     </h1>
     <p>{{ workload_label }} on {{ host.name }}. How its working set moved against the memory limit MemoryOS set and the calibrated forecast bound{% if is_twin %}, from the digital twin's simulation{% endif %}.</p>
     {% if vm.history_start_tick %}<p class="small muted">The guest rebooted at tick {{ vm.history_start_tick }}. The controller ignores this VM's telemetry from before then and calibrates it from scratch.</p>{% endif %}
@@ -27,19 +27,19 @@
     <div class="kpi-note">Floor {{ vm.min_mib }} MiB</div>
   </div>
   <div class="card kpi">
-    <div class="kpi-label">Current limit</div>
+    <div class="kpi-label">{{ labels.limit_vm }}</div>
     <div class="kpi-value">{{ vm.current_limit_mib }}<small>MiB</small></div>
     <progress class="meter mt-1" value="{{ vm.current_limit_mib }}" max="{{ vm.allocated_mib }}">{{ limit_pct }}%</progress>
   </div>
   <div class="card kpi kpi-accent">
-    <div class="kpi-label">Held by balloon</div>
+    <div class="kpi-label">{{ labels.taken_back_vm }}</div>
     <div class="kpi-value">{{ reclaimed }}<small>MiB</small></div>
     <div class="kpi-note">{{ limit_pct }}% of allocation still available to the guest</div>
   </div>
   <div class="card kpi {% if stats.squeezed %}kpi-bad{% else %}kpi-good{% endif %}">
     <div class="kpi-label">Squeezed intervals</div>
     <div class="kpi-value">{{ stats.squeezed }}<small>of {{ stats.window_ticks }}</small></div>
-    <div class="kpi-note">{{ stats.squeeze_rate_pct }}% over the last two simulated hours</div>
+    <div class="kpi-note">{{ stats.squeeze_rate_pct }}% over the last two {% if is_twin %}simulated hours{% else %}hours of reports{% endif %}</div>
   </div>
 </div>
 
@@ -48,14 +48,14 @@
   <div class="card kpi {% if available_low %}kpi-bad{% else %}kpi-good{% endif %}">
     <div class="kpi-label">Guest free memory</div>
     <div class="kpi-value">{{ available_mib }}<small>MiB</small></div>
-    <div class="kpi-note">MemAvailable the guest reported at tick {{ available_tick }}. Below {{ guest_free_floor_mib }} MiB the controller counts the VM as squeezed and gives memory back, unless the VM already has its whole allocation.</div>
+    <div class="kpi-note">{% if is_containers %}Free memory the agent reported for this container at tick {{ available_tick }}{% else %}MemAvailable the guest reported at tick {{ available_tick }}{% endif %}. Below {{ guest_free_floor_mib }} MiB the controller counts the VM as squeezed and gives memory back, unless the VM already has its whole allocation.</div>
   </div>
   {% endif %}
   {% if backed_mib is not None %}
   <div class="card kpi">
-    <div class="kpi-label">Backed by host</div>
+    <div class="kpi-label">{{ labels.backed_vm }}</div>
     <div class="kpi-value">{{ backed_mib }}<small>MiB</small></div>
-    <div class="kpi-note">Firecracker process RSS at tick {{ backed_tick }}: what the host really spends on this VM, including a few tens of MiB of VMM overhead.</div>
+    <div class="kpi-note">{% if is_containers %}Container memory in use (memory.current) at tick {{ backed_tick }}. It counts page cache as well as program memory.{% else %}Firecracker process RSS at tick {{ backed_tick }}: what the host really spends on this VM, including a few tens of MiB of VMM overhead.{% endif %}</div>
   </div>
   {% endif %}
   <div class="card kpi">

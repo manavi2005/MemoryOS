@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T20:47:11+00:00",
+  "command": "python manage.py measure_scale",
+  "simulated_telemetry": true,
+  "machine": "Apple M4 Pro, 14 cores, 24 GiB RAM, macOS 27.0.1 (arm64)",
+  "machine_details": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "memory_gib": 24,
+    "os": "macOS 27.0.1",
+    "arch": "arm64"
+  },
+  "engine_decide_ms": {
+    "100": 1.295,
+    "1000": 13.912,
+    "10000": 78.591,
+    "50000": 390.014
+  },
+  "engine_decide_detail": {
+    "100": {
+      "ticks": 260,
+      "measured_ticks": 15,
+      "median_ms": 1.295,
+      "p95_ms": 1.314,
+      "first_tick_ms": 9.321,
+      "cpu_ms": 1.296,
+      "cores_busy": 1.0,
+      "us_per_vm": 12.95,
+      "share_of_tick_pct": 0.013,
+      "residual_scores_per_vm": 240,
+      "residual_window": 240,
+      "forecaster": "quantile_gbm",
+      "max_rss_mib_so_far": 207.7
+    },
+    "1000": {
+      "ticks": 260,
+      "measured_ticks": 15,
+      "median_ms": 13.912,
+      "p95_ms": 14.281,
+      "first_tick_ms": 9.945,
+      "cpu_ms": 13.857,
+      "cores_busy": 1.0,
+      "us_per_vm": 13.91,
+      "share_of_tick_pct": 0.139,
+      "residual_scores_per_vm": 240,
+      "residual_window": 240,
+      "forecaster": "quantile_gbm",
+      "max_rss_mib_so_far": 291.8
+    },
+    "10000": {
+      "ticks": 260,
+      "measured_ticks": 15,
+      "median_ms": 78.591,
+      "p95_ms": 79.725,
+      "first_tick_ms": 37.272,
+      "cpu_ms": 78.534,
+      "cores_busy": 1.0,
+      "us_per_vm": 7.86,
+      "share_of_tick_pct": 0.786,
+      "residual_scores_per_vm": 240,
+      "residual_window": 240,
+      "forecaster": "quantile_gbm",
+      "max_rss_mib_so_far": 476.7
+    },
+    "50000": {
+      "ticks": 260,
+      "measured_ticks": 15,
+      "median_ms": 390.014,
+      "p95_ms": 395.031,
+      "first_tick_ms": 186.197,
+      "cpu_ms": 389.479,
+      "cores_busy": 1.0,
+      "us_per_vm": 7.8,
+      "share_of_tick_pct": 3.9,
+      "residual_scores_per_vm": 240,
+      "residual_window": 240,
+      "forecaster": "quantile_gbm",
+      "max_rss_mib_so_far": 831.2
+    }
+  },
+  "ingest_ms_per_report": {
+    "4": 3.03,
+    "32": 9.015,
+    "128": 33.683,
+    "512": 144.583
+  },
+  "ingest_detail": {
+    "4": {
+      "reports": 260,
+      "measured_reports": 15,
+      "median_ms": 3.03,
+      "p95_ms": 3.4,
+      "first_report_ms": 3.143,
+      "ms_per_vm": 0.7575,
+      "host_reports_per_second": 330.0,
+      "vm_reports_per_second": 1320,
+      "decide_ms": 0.302,
+      "decide_share_pct": 10.0,
+      "controller": "memoryos",
+      "controller_state_kib": 22.5
+    },
+    "32": {
+      "reports": 260,
+      "measured_reports": 15,
+      "median_ms": 9.015,
+      "p95_ms": 10.442,
+      "first_report_ms": 6.0,
+      "ms_per_vm": 0.2817,
+      "host_reports_per_second": 110.9,
+      "vm_reports_per_second": 3550,
+      "decide_ms": 0.609,
+      "decide_share_pct": 6.8,
+      "controller": "memoryos",
+      "controller_state_kib": 176.8
+    },
+    "128": {
+      "reports": 260,
+      "measured_reports": 15,
+      "median_ms": 33.683,
+      "p95_ms": 36.331,
+      "first_report_ms": 13.88,
+      "ms_per_vm": 0.2631,
+      "host_reports_per_second": 29.7,
+      "vm_reports_per_second": 3800,
+      "decide_ms": 1.985,
+      "decide_share_pct": 5.9,
+      "controller": "memoryos",
+      "controller_state_kib": 706.1
+    },
+    "512": {
+      "reports": 260,
+      "measured_reports": 15,
+      "median_ms": 144.583,
+      "p95_ms": 189.229,
+      "first_report_ms": 57.255,
+      "ms_per_vm": 0.2824,
+      "host_reports_per_second": 6.9,
+      "vm_reports_per_second": 3541,
+      "decide_ms": 7.118,
+      "decide_share_pct": 4.9,
+      "controller": "memoryos",
+      "controller_state_kib": 2821.7
+    }
+  },
+  "reports_per_second": 3541,
+  "reports_per_second_meaning": "VM reports per second that one Console process stores (one VM's telemetry for one tick is one VM report), the lowest rate among reports of 32 VMs or more, from the median time per report. One process, SQLite, no HTTP or authentication.",
+  "twin_speed": {
+    "vms": 1000,
+    "ticks": 360,
+    "simulated_seconds": 3600,
+    "simulated_hours": 1.0,
+    "wall_seconds": 4.862,
+    "demand_generation_seconds": 0.046,
+    "ms_per_tick": 13.5,
+    "times_real_time": 740.5,
+    "vm_ticks_per_second": 74047,
+    "recording": "decisions and per-VM series recorded, as advance_host does",
+    "forecaster": "quantile_gbm"
+  },
+  "database": {
+    "engine": "sqlite",
+    "file": "scratch file, deleted after the run",
+    "journal_mode": "wal",
+    "synchronous": "NORMAL",
+    "busy_timeout_ms": 20000,
+    "transaction_mode": "IMMEDIATE"
+  },
+  "environment": {
+    "python": "3.11.9",
+    "numpy": "2.4.6",
+    "django": "5.2.19",
+    "sqlite": "3.45.1",
+    "scikit_learn": "1.9.1",
+    "forecaster": "Quantile gradient-boosted forecaster",
+    "scenario": "mixed_fleet",
+    "seed": 7,
+    "tick_seconds": 10,
+    "thread_limit": 1,
+    "thread_pools": [
+      "openmp: 1"
+    ],
+    "load_average_at_start": [
+      11.6,
+      18.2,
+      11.68
+    ],
+    "load_average_at_end": [
+      6.07,
+      12.89,
+      10.57
+    ],
+    "max_rss_mib": 831.2,
+    "duration_seconds": 153.4
+  },
+  "notes": [
+    "These are control-plane throughput numbers on simulated telemetry. They show how fast MemoryOS decides and how many agent reports one Console process can store; they say nothing about how much memory MemoryOS saves. Storage is the limit, not the algorithm. Memory savings at equal work on real Firecracker hosts are unproven.",
+    "All telemetry is simulated (the mixed_fleet scenario in engine/workloads.py). No real host, guest or Firecracker VM took part in this measurement.",
+    "Engine times are MemoryOSStrategy.decide alone, the median of the last ticks of each run, measured after 260 ticks, when every VM's residual window is full (warm). They exclude telemetry collection, the database and the network.",
+    "Ingest times are fleet.twin_service.controller_step_from_ingest per report, called directly in one Python process on a scratch SQLite file (WAL, IMMEDIATE transactions). They exclude HTTP parsing, agent-key checks and rate limits.",
+    "At 512 VMs per report, the controller decision took 7.1 ms of a 144.6 ms report (5%). The rest is storage and bookkeeping: checking the report, loading and saving the controller state as JSON, and writing telemetry and limits to the database.",
+    "SQLite allows one writer at a time. With WAL, busy_timeout and IMMEDIATE transactions, a second process waits for the lock instead of failing with 'database is locked', but more processes do not add write throughput. This command measures one process; PostgreSQL and several workers were not measured.",
+    "On real hardware, Runs C and D used 24.9% less host memory, but the guests MemoryOS managed did only about 29% of the work. Run E is invalid. The host never ran short of memory in any real run.",
+    "One run on one machine while other programs were running; the load averages are recorded. Expect differences of several percent between runs."
+  ]
+}

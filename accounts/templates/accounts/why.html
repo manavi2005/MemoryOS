@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Why MemoryOS{% endblock %}
+{% block content %}
+<div class="story">
+
+  {# ---------------------------------------------------------------- The problem #}
+  <section class="story-hero" aria-labelledby="why-title">
+    <span class="badge badge-accent">Why MemoryOS</span>
+    <h1 id="why-title" class="mt-1">Memory decides how many sandboxes fit on a server, and overcommit is still a guess.</h1>
+    <p class="story-lead">AI sandbox, CI and serverless platforms give every microVM a fixed slice of memory and bill for it, but most guests touch only part of their slice. How far a host can safely promise more than it has is a hand-set number: too low and you buy servers you do not need, too high and guests get killed or slow to a crawl.</p>
+    <div class="grid grid-2 mt-2">
+      <article class="card source-card" data-source="e2b">
+        <div class="source-meta"><span class="badge badge-danger">Too little headroom</span><span class="small muted">{{ sources.e2b.who }}, {{ sources.e2b.when }}</span></div>
+        <p class="mb-0">During a capacity incident, some customer sandboxes <q>might have also been unexpectedly terminated due to memory pressure</q> on the affected nodes. The fixes listed include better memory metrics for earlier warning.</p>
+        <p class="small mb-0 mt-1"><a href="{{ sources.e2b.url }}" rel="noopener" target="_blank">{{ sources.e2b.kind }}</a></p>
+      </article>
+      <article class="card source-card" data-source="fly">
+        <div class="source-meta"><span class="badge badge-warn">Reclaim too hard</span><span class="small muted">{{ sources.fly.who }}, {{ sources.fly.when }}</span></div>
+        <p class="mb-0">A balloon left a customer's 8 GB Firecracker VM with about 1.4 GB usable. The report describes <q>severe memory thrashing</q>, with API calls going from under a second to over 100 seconds.</p>
+        <p class="small mb-0 mt-1"><a href="{{ sources.fly.url }}" rel="noopener" target="_blank">{{ sources.fly.kind }}</a></p>
+      </article>
+    </div>
+  </section>
+
+  {# ------------------------------------------------------------ What it does #}
+  <section class="section" aria-labelledby="steps-title">
+    <div class="section-head"><h2 id="steps-title">What MemoryOS does, in four steps</h2></div>
+    <ol class="story-steps">
+      <li class="card">
+        <span class="step-number">1</span>
+        <h3>Measure</h3>
+        <p>An agent on each host reports what every guest uses and what the host really spends on it: Firecracker process memory, or memory.current on containers.</p>
+      </li>
+      <li class="card">
+        <span class="step-number">2</span>
+        <h3>Forecast at a risk budget</h3>
+        <p>You choose how often a VM may run short, for example 2% of 10-second intervals. A calibrated forecaster keeps its forecast misses near that rate. Whether VMs on real hosts run short that rarely is not measured yet.</p>
+      </li>
+      <li class="card">
+        <span class="step-number">3</span>
+        <h3>Replay before go-live</h3>
+        <p>Policy CI replays the host's own recorded history and stress scenarios. A policy cannot go live on a host until it passes there. Someone turns a policy on once; a workspace-wide policy then applies on each host where it has passed.</p>
+      </li>
+      <li class="card">
+        <span class="step-number">4</span>
+        <h3>Act or advise</h3>
+        <p>Move balloon or memory.high limits within the budget, or change nothing on the host and report how far it could be overcommitted at the chosen risk{% if advisor_url and user.is_authenticated %} (<a href="{{ advisor_url }}">capacity advisor</a>){% endif %}.</p>
+      </li>
+    </ol>
+  </section>
+
+  {# ----------------------------------------------------------------- Density #}
+  <section class="section card" aria-labelledby="density-title" data-density>
+    <div class="card-head">
+      <h2 id="density-title">How many sandboxes fit on one {{ density.host_gib }} GiB host</h2>
+      <span class="badge badge-info">Simulated</span>
+    </div>
+    <p class="card-sub">{{ density.scenario }}, the digital twin's density search: the most VMs each strategy can run while still meeting the latency budget.</p>
+    <div class="density">
+      <figure class="density-col">
+        <figcaption><strong>Static allocation, no overcommit</strong><span class="density-count">{{ density.static }} VMs</span></figcaption>
+        <div class="density-host" role="img" aria-label="Static allocation: {{ density.static }} VMs on a {{ density.host_gib }} GiB host, up to {{ density.lazy_static_high }} if charged only memory it touched">
+          {% for _ in density.static_tiles %}<span class="vm-tile vm-tile-static"></span>{% endfor %}{% for _ in density.lazy_tiles %}<span class="vm-tile vm-tile-maybe"></span>{% endfor %}
+        </div>
+      </figure>
+      <figure class="density-col">
+        <figcaption><strong>MemoryOS at a {{ density.risk_budget_pct }}% risk budget</strong><span class="density-count text-accent">{{ density.memoryos }} VMs</span></figcaption>
+        <div class="density-host" role="img" aria-label="MemoryOS: {{ density.memoryos }} VMs on a {{ density.host_gib }} GiB host">
+          {% for _ in density.memoryos_tiles %}<span class="vm-tile vm-tile-memoryos"></span>{% endfor %}
+        </div>
+      </figure>
+    </div>
+    <p class="density-legend small muted"><span class="legend-item"><span class="vm-tile vm-tile-static"></span> a VM with its full allocation</span><span class="legend-item"><span class="vm-tile vm-tile-maybe"></span> extra VMs static might fit if charged only memory it touched (a one-off check)</span><span class="legend-item"><span class="vm-tile vm-tile-memoryos"></span> a VM under MemoryOS</span></p>
+    <p class="legend-note mb-0" data-density-caption>Simulated; if static is charged only memory it touched, 25 to 29; balloon limits counted as host memory, which real Firecracker only partly confirmed. One seed, 720 ten-second ticks. On the web and API mix the simple reactive balloon matched MemoryOS (49 VMs each). Source: <a href="{{ docs.evaluation.url }}"><code>{{ docs.evaluation.path }}</code></a>.</p>
+  </section>
+
+  {# ------------------------------------------------------------------- Proof #}
+  <section class="section" aria-labelledby="proof-title">
+    <div class="section-head">
+      <h2 id="proof-title">The evidence, with how strong each piece is</h2>
+    </div>
+    <div class="grid grid-4">
+      <div class="card kpi proof-card" data-proof="calibration">
+        <span class="badge badge-info">Simulated, held-out seeds</span>
+        <div class="kpi-label mt-1">Forecast misses at a 2% budget</div>
+        <div class="kpi-value">1.98<small>%</small></div>
+        <div class="kpi-note">On held-out simulated data the miss rate landed at the 2% asked for. The forecaster itself reserves only 2.4% less memory than simply repeating the last value.</div>
+      </div>
+      <div class="card kpi proof-card" data-proof="slo">
+        <span class="badge badge-info">Simulated, digital twin</span>
+        <div class="kpi-label mt-1">Latency SLO met</div>
+        <div class="kpi-value">15<small>of 15 runs</small></div>
+        <div class="kpi-note">The reactive balloon and pressure feedback met it in 12 of 15. Partly by construction: the twin cannot record an OOM kill, so this is a latency test.</div>
+      </div>
+      <div class="card kpi proof-card" data-proof="run-e">
+        <span class="badge badge-warn">Real Firecracker, thin evidence</span>
+        <div class="kpi-label mt-1">Lowest free memory in a managed guest, Run E</div>
+        <div class="kpi-value">122<small>MiB</small></div>
+        <div class="kpi-note">With the free-memory floor, no managed guest fell below this and none was OOM-killed. One 30-minute run, and Run E as a whole is invalid as a memory comparison.</div>
+      </div>
+      <div class="card kpi proof-card" data-proof="runs-c-d">
+        <span class="badge badge-warn">Real Firecracker, with a caveat</span>
+        <div class="kpi-label mt-1">Less host memory, Runs C and D</div>
+        <div class="kpi-value">24.9<small>%</small></div>
+        <div class="kpi-note">Under a rule written before Run D, but the managed guests did about 29% of the work, and two fell to 3 and 0 MiB free. Savings at equal work are unproven.</div>
+      </div>
+    </div>
+    <p class="legend-note">Simulated numbers come from the digital twin. Real-hardware runs used Firecracker microVMs in a Linux VM on one Mac, not bare metal, and the host never ran short of memory. Sources: <a href="{{ docs.evaluation.url }}"><code>{{ docs.evaluation.path }}</code></a> and <a href="{{ docs.hardware.url }}"><code>{{ docs.hardware.path }}</code></a>{% if lab_url and user.is_authenticated %}, and the <a href="{{ lab_url }}">Real hardware page</a>{% endif %}.</p>
+  </section>
+
+  {# -------------------------------------------------- Scale and platforms #}
+  <div class="grid grid-2 section">
+    <section class="card" aria-labelledby="scale-title" data-scale-card>
+      <div class="card-head">
+        <h2 id="scale-title">Scale</h2>
+        {% if scale.available %}<span class="badge">Measured, one machine</span>{% else %}<span class="badge">Not measured yet</span>{% endif %}
+      </div>
+      {% if scale.available %}
+        <div class="grid grid-2 scale-kpis">
+          {% if scale.decide_ms_text %}
+          <div class="kpi" data-scale-decide>
+            <div class="kpi-label">Engine decision, {{ scale.decide_n_text }} VMs{% if scale.decide_threads == 1 %}, one CPU core{% endif %}</div>
+            <div class="kpi-value">{{ scale.decide_ms_text }}</div>
+            <div class="kpi-note">per 10-second interval{% if scale.decide_share_text %}, {{ scale.decide_share_text }} of it{% endif %}</div>
+          </div>
+          {% endif %}
+          {% if scale.ingest_text %}
+          <div class="kpi" data-scale-ingest>
+            <div class="kpi-label">Console ingest, one process</div>
+            <div class="kpi-value">{{ scale.ingest_text }}</div>
+            <div class="kpi-note">{{ scale.ingest_meaning }}</div>
+          </div>
+          {% endif %}
+        </div>
+        {% if scale.twin_speed %}<p class="small mt-1 mb-0"><strong>Digital twin:</strong> {{ scale.twin_speed }}.</p>{% endif %}
+        {% if scale.decide_rows %}<p class="small muted mt-1 mb-0">Engine at other sizes: {% for row in scale.decide_rows %}{{ row.n }} VMs {{ row.ms }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+        {% if scale.ingest_rows %}<p class="small muted mt-1 mb-0">Time to store one host's report: {% for row in scale.ingest_rows %}{{ row.n }} VMs {{ row.ms }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+        {% if scale.note %}<p class="small mt-1 mb-0" data-scale-note>{{ scale.note }}</p>{% endif %}
+        <p class="legend-note mb-0">Control-plane timing on simulated telemetry{% if scale.machine %}, measured on {{ scale.machine }}{% endif %}. Source: <a href="{{ scale.doc_url }}"><code>{{ scale.doc_path }}</code></a>{% if scale.writeup_url %} and <a href="{{ scale.writeup_url }}"><code>{{ scale.writeup_path }}</code></a>{% endif %}.</p>
+      {% else %}
+        <p class="mb-0" data-scale-missing>{{ scale.reason }}</p>
+        <p class="legend-note mb-0">Engine and ingest timings will appear here once <code>{{ scale.doc_path }}</code> is written by the scale benchmark.</p>
+      {% endif %}
+    </section>
+
+    <section class="card" aria-labelledby="beyond-title" data-beyond-card>
+      <div class="card-head"><h2 id="beyond-title">Beyond Firecracker</h2></div>
+      <p class="card-sub">The engine and the Console know nothing about the hypervisor; only the agent's adapter does.</p>
+      <ul class="platform-list">
+        <li>
+          <div><strong>Firecracker microVMs</strong> <span class="badge badge-accent">Real hardware, five runs</span></div>
+          <span class="small muted">Balloons, set by the agent from the Console's targets.</span>
+        </li>
+        <li data-platform="containers">
+          <div><strong>Linux containers, cgroup v2</strong>
+            {% if containers_host %}<span class="badge badge-ok">Live in your Console</span>{% else %}<span class="badge">Built</span>{% endif %}
+          </div>
+          <span class="small muted">The same engine sets memory.high on real containers. One short live run so far, on a scratch Console; it reclaimed page cache only.
+            {% if containers_host %}<a href="{{ containers_host.get_absolute_url }}">Open {{ containers_host.name }}</a>.{% else %}See the <a href="{{ docs.containers_lab.url }}">container lab</a>.{% endif %}
+            On containers a lower limit takes page cache and headroom, not freed host memory, so the gain is sizing.</span>
+        </li>
+        <li>
+          <div><strong>Cloud Hypervisor and QEMU/KVM</strong> <span class="badge">Next</span></div>
+          <span class="small muted">Adapters are designed, not built: <a href="{{ docs.adapters.url }}"><code>{{ docs.adapters.path }}</code></a>.</span>
+        </li>
+      </ul>
+    </section>
+  </div>
+
+  {# -------------------------------------------------------- Next, unproven #}
+  <div class="grid grid-2 section">
+    <section class="card" aria-labelledby="next-title">
+      <div class="card-head"><h2 id="next-title">What is next</h2></div>
+      <ul class="story-list">
+        <li>A bare-metal run: static against free page reporting against free page reporting with MemoryOS, judged at equal work.</li>
+        <li>A host that is really overcommitted, so taking memory back has to matter.</li>
+        <li>Take memory from guests only when the host is short of it, and leave them alone otherwise.</li>
+        <li>Observe-only pilots: an operator's own overcommit number at a risk they choose, backtested on their history, with nothing changed on their hosts.</li>
+        <li>Cloud Hypervisor and QEMU/KVM adapters.</li>
+      </ul>
+    </section>
+    <section class="card card-warn" aria-labelledby="unproven-title">
+      <div class="card-head"><h2 id="unproven-title">Not proven yet</h2></div>
+      <ul class="story-list">
+        <li>Memory savings at equal work on real hardware.</li>
+        <li>Any run on an overcommitted host, or on bare metal.</li>
+        <li>A hardware comparison with free page reporting, which already returns freed pages without a controller.</li>
+        <li>Anything on hugepage-backed guests, where a balloon frees nothing.</li>
+        <li>The twin's safety results as proof on their own: they hold partly by construction.</li>
+        <li>Policy CI as a safety gate: its thresholds come from the policy under test, and it passed a policy that later squeezed real guests to 3 and 0 MiB free.</li>
+      </ul>
+      <p class="legend-note mb-0">Roadmap: <a href="{{ docs.roadmap.url }}"><code>{{ docs.roadmap.path }}</code></a></p>
+    </section>
+  </div>
+
+  <div class="story-cta section">
+    {% if user.is_authenticated %}
+      <a class="btn btn-primary" href="{% url 'fleet:dashboard' %}">Open the Console</a>
+      {% if advisor_url %}<a class="btn" href="{{ advisor_url }}">Capacity advisor</a>{% endif %}
+      {% if lab_url %}<a class="btn" href="{{ lab_url }}">Real hardware runs</a>{% endif %}
+    {% else %}
+      <a class="btn btn-primary" href="{% url 'accounts:signup' %}">Create an account</a>
+      <a class="btn" href="{% url 'accounts:login' %}">Sign in</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -12,7 +12,7 @@ from common.ratelimit import client_ip, hit, over_limit
 
 from .forms import InviteMemberForm, SignInForm, SignUpForm
 from .models import Membership
-from .workspace import SESSION_KEY, ensure_personal_workspace, get_membership
+from .workspace import SESSION_KEY, ensure_personal_workspace, get_membership, mark_used
 
 THROTTLED_SIGN_IN = "Too many sign-in attempts. Wait a few minutes and try again."
 THROTTLED_SIGN_UP = "Too many new accounts from this network. Try again later."
@@ -131,6 +131,7 @@ def switch_workspace(request):
         raise Http404("No such workspace.")
     request.session[SESSION_KEY] = membership.workspace_id
     request._memoryos_membership = membership
+    mark_used(membership)
     messages.success(request, f"Switched to {membership.workspace.name} ({membership.get_role_display()}).")
     next_url = request.POST.get("next", "")
     if next_url and url_has_allowed_host_and_scheme(

@@ -87,6 +87,12 @@ class PageRenderTests(FleetViewTestBase):
         response = self.client.get(reverse("fleet:alert_list"), {"severity": "bogus"})
         self.assertEqual(response.status_code, 200)
 
+    def test_containers_backend_script(self):
+        response = self.client.get(reverse("fleet:agent_containers_script"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('filename="memoryos_containers.py"', response["Content-Disposition"])
+        self.assertIn(b"memory.high", response.content)
+
     def test_agent_script(self):
         response = self.client.get(reverse("fleet:agent_script"))
         self.assertEqual(response.status_code, 200)

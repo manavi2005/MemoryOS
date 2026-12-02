@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from accounts import story
+
 from . import health
 
 urlpatterns = [
@@ -13,6 +15,7 @@ urlpatterns = [
     path("api/v1/", include("benchmarks.api_urls")),
     path("api/v1/", include("policies.api_urls")),
     path("healthz/", health.healthz, name="healthz"),
+    path("why/", story.why, name="why"),
     path("", include("fleet.urls")),
 ]
 

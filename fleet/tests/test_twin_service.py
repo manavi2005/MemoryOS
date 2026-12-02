@@ -109,5 +109,22 @@ class AlertCreationTests(TestCase):
         make_active_policy(ws, risk_budget=0.2, headroom_pct=0)
         advance_host(host, 120)
         for alert in Alert.objects.filter(host=host, kind=Alert.Kind.SQUEEZE):
-            self.assertEqual(alert.severity, Alert.Severity.WARNING)
             self.assertIn("intervals", alert.message)
+            if alert.vm_id:
+                self.assertEqual(alert.severity, Alert.Severity.WARNING)
+                self.assertIn("over the 20% risk budget", alert.message)
+            else:
+                self.assertEqual(alert.severity, Alert.Severity.INFO)
+                self.assertIn("within the 20% risk budget", alert.message)
+
+    def test_squeezes_within_the_budget_are_one_note_per_host(self):
+        user, ws = make_user("dave")
+        host = make_twin(ws, vms=8, scenario="ai_sandboxes", seed=5)
+        make_active_policy(ws, risk_budget=0.2, headroom_pct=0)
+        advance_host(host, 360)
+        per_vm = Alert.objects.filter(host=host, kind=Alert.Kind.SQUEEZE, vm__isnull=False)
+        notes = Alert.objects.filter(host=host, kind=Alert.Kind.SQUEEZE, vm__isnull=True)
+        self.assertLessEqual(notes.count(), 1)
+        for alert in per_vm:
+            count = int(alert.message.split(" ran short of memory in ")[1].split(" of ")[0])
+            self.assertGreater(count, 0.2 * 360)

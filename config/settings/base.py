@@ -91,7 +91,19 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        # Several agents report at once. WAL lets pages read while one report writes,
+        # busy_timeout makes a second writer wait (up to 20 s) instead of failing with
+        # "database is locked", and IMMEDIATE takes the write lock when a transaction
+        # starts, so a transaction never fails while upgrading a read lock to a write.
+        # synchronous=NORMAL is safe with WAL; a power cut can lose the last commits,
+        # not corrupt the file. Throughput is still about one writer at a time.
+        "OPTIONS": {
+            "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=20000;",
+            "transaction_mode": "IMMEDIATE",
+        },
+        # MEMORYOS_DB_PATH points a run at another SQLite file, for example a scratch
+        # copy for a lab check, so the main database is never touched.
+        "NAME": os.environ.get("MEMORYOS_DB_PATH") or BASE_DIR / "db.sqlite3",
     }
 }
 

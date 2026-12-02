@@ -39,11 +39,25 @@
   </div>
 {% endif %}
 
+{% if findings %}
+  <div class="card section" data-run-findings>
+    <div class="card-head">
+      <h2>What this run shows</h2>
+      <span class="badge badge-info">Simulated</span>
+    </div>
+    <ul class="findings">
+      {% for item in findings %}
+        <li>{% if item.kind == "win" %}<span class="badge badge-ok">MemoryOS ahead</span>{% elif item.kind == "loss" %}<span class="badge badge-warn">Baseline ahead</span>{% elif item.kind == "result" %}<span class="badge badge-ok">Result</span>{% elif item.kind == "miss" %}<span class="badge badge-warn">Missed SLO</span>{% elif item.kind == "tradeoff" %}<span class="badge">Trade-off</span>{% else %}<span class="badge">Context</span>{% endif %}<span>{{ item.text }}</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
 {% if headline %}
   {% with mos=headline.memoryos base=headline.baseline %}
-  <div class="card card-highlight section">
+  <div class="card {% if mos.slo_met %}card-highlight{% endif %} section">
     <div class="card-head">
-      <h2>MemoryOS against the best baseline</h2>
+      <h2>MemoryOS against the best baseline{% if headline.baseline_passes %} that meets the SLO{% endif %}</h2>
       {% if mos.slo_met %}<span class="badge badge-ok">MemoryOS meets the SLO</span>{% else %}<span class="badge badge-danger">MemoryOS misses the SLO</span>{% endif %}
     </div>
     <p class="card-sub">
@@ -87,7 +101,7 @@
   </div>
   <p class="card-sub">Density and latency are measured against static allocation without overcommit, on a host that never runs short. On a lazily-backed hypervisor such as Firecracker, untouched memory already costs the host nothing, so read the density gains as upper bounds. GiB values are averages over the run unless marked peak.</p>
   <div class="table-wrap">
-    <table class="table">
+    <table class="table table-fit" data-results-table>
       <thead>
         <tr>
           <th>Strategy</th>
@@ -95,12 +109,12 @@
           <th class="num">Peak committed</th>
           <th class="num">Density gain</th>
           <th class="num">p99</th>
-          <th class="num">p99 inflation</th>
+          <th class="num">p99 change</th>
           <th class="num">Squeeze rate</th>
           <th class="num">OOM kills</th>
           <th class="num">Emergency deflates</th>
           <th class="num">Forecast misses</th>
-          <th>SLO</th>
+          <th class="nowrap">SLO</th>
         </tr>
       </thead>
       <tbody>
@@ -116,7 +130,7 @@
             <td class="num {% if row.oom_kills %}text-danger{% endif %}">{{ row.oom_kills }}</td>
             <td class="num">{{ row.emergency_deflates }}</td>
             <td class="num">{% if row.forecast_miss_rate_pct is not None %}{{ row.forecast_miss_rate_pct|floatformat:2 }}%{% else %}<span class="faint">n/a</span>{% endif %}</td>
-            <td>{% if row.slo_met %}<span class="badge badge-ok">Met</span>{% else %}<span class="badge badge-danger">Missed</span>{% endif %}</td>
+            <td class="nowrap">{% if row.slo_met %}<span class="badge badge-ok">Met</span>{% else %}<span class="badge badge-danger">Missed</span>{% endif %}</td>
           </tr>
         {% empty %}
           <tr><td colspan="11" class="muted">{% if run.status == "failed" %}No results, because the simulation failed.{% else %}No results yet.{% endif %}</td></tr>
@@ -132,6 +146,11 @@
     {{ specs.committed|json_script:"spec-committed" }}
     <div class="chart chart-tall" data-vega-spec="spec-committed"></div>
     <p class="legend-note small muted">Committed memory is what the host has promised to VMs. In the twin's model, lower lines leave more room for extra VMs.</p>
+  </div>
+  <div class="card section">
+    {{ specs.tradeoff|json_script:"spec-tradeoff" }}
+    <div class="chart" data-vega-spec="spec-tradeoff" aria-label="Memory reclaimed against p99 latency change for each strategy"></div>
+    <p class="legend-note small muted">Up is more memory reclaimed, right is more latency. Points right of the dashed line miss the {{ latency_budget_pct|floatformat:"-1" }}% latency budget; a cross marks a strategy that missed the SLO. Simulated.</p>
   </div>
   <div class="grid grid-2 section">
     <div class="card">

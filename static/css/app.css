@@ -142,7 +142,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
   .brand { flex-shrink: 0; }
   .topbar-right { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
   .workspace-chip { display: block; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .nav { order: 3; flex-basis: 100%; width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  /* The nav wraps onto a second line rather than hiding links off the edge. */
+  .nav { order: 3; flex-basis: 100%; width: 100%; flex-wrap: wrap; }
   .nav a { white-space: nowrap; }
   .container { padding: 20px 16px 48px; }
 }
@@ -171,6 +172,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .kpi-note { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .kpi-good .kpi-value { color: var(--ok); }
 .kpi-bad .kpi-value { color: var(--danger); }
+.kpi-warn .kpi-value { color: var(--warn); }
 .kpi-accent .kpi-value { color: var(--accent); }
 
 .stat-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
@@ -354,3 +356,83 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
 /* ---------- Real hardware page ---------- */
 .lab-figure { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; }
 details.card > summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+
+/* ---------- Tables that must fit their card (long headers wrap instead of scrolling) ---------- */
+.table-fit th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+.table-fit td, .table-fit th { padding: 7px 8px; }
+.table-fit td.nowrap, .table-fit th.nowrap, .table-fit td.num { white-space: nowrap; }
+
+/* ---------- Overview story band ---------- */
+.story-band {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+  margin-bottom: 22px; padding: 12px 16px; border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm); background: var(--surface);
+}
+.story-band-text { flex: 1 1 520px; min-width: 0; }
+.story-band-text p { margin: 0; color: var(--muted); font-size: 13px; }
+.story-band-text p + p { margin-top: 3px; }
+.story-band-text strong { color: var(--text); font-weight: 600; }
+.story-band-links { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Why MemoryOS ---------- */
+.story { max-width: 1080px; margin: 0 auto; }
+.story-hero h1 { font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; max-width: 820px; }
+.story-lead { color: var(--muted); font-size: 15.5px; max-width: 780px; }
+.source-card { display: flex; flex-direction: column; gap: 8px; }
+.source-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.source-card q { font-style: italic; }
+.story-steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.story-steps li { position: relative; padding-top: 14px; }
+.story-steps p { color: var(--muted); font-size: 13px; margin: 0; }
+.step-number {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 12.5px; margin-bottom: 8px;
+}
+.density { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin: 6px 0 4px; }
+.density-col { margin: 0; }
+.density-col figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.density-count { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.density-host {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-content: start; gap: 5px;
+  padding: 12px; border: 2px solid var(--border-strong); border-radius: 10px; background: var(--surface-2);
+  aspect-ratio: 12 / 5.4;
+}
+.vm-tile { display: inline-block; aspect-ratio: 1 / 1; border-radius: 3px; min-width: 10px; }
+.vm-tile-static { background: var(--series-2); }
+.vm-tile-memoryos { background: var(--accent); }
+.vm-tile-maybe { border: 1.5px dashed var(--series-2); background: transparent; }
+.density-legend { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin: 10px 0 0; }
+.density-legend .vm-tile { width: 12px; min-width: 12px; }
+.density-legend .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.density-count { white-space: nowrap; }
+.proof-card .badge { white-space: normal; }
+.scale-kpis .kpi { padding: 0; }
+.scale-kpis .kpi-value { font-size: 22px; }
+.platform-list, .story-list { margin: 0; padding: 0; list-style: none; }
+.platform-list li { display: grid; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.platform-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.platform-list li:first-child { padding-top: 0; }
+.story-list li { position: relative; padding: 5px 0 5px 16px; font-size: 13.5px; }
+.story-list li::before { content: ""; position: absolute; left: 2px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+.story-cta { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.auth-why { margin-top: 18px; font-size: 13.5px; }
+@media (max-width: 900px) {
+  .story-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .density { grid-template-columns: minmax(0, 1fr); }
+  .story-hero h1 { font-size: 24px; }
+}
+@media (max-width: 480px) {
+  .story-steps { grid-template-columns: minmax(0, 1fr); }
+  .density-host { gap: 3px; padding: 8px; }
+}
+
+/* ---------- Real hardware: summary box ---------- */
+.lab-summary ul { margin: 6px 0 0; padding-left: 18px; }
+.lab-summary li { margin: 3px 0; }
+.lab-summary .label { font-weight: 600; }
+
+/* ---------- Benchmarks: what the run shows ---------- */
+.findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.findings li { display: grid; grid-template-columns: 128px 1fr; gap: 10px; align-items: baseline; font-size: 13.5px; }
+.findings li .badge { justify-self: start; }
+@media (max-width: 600px) { .findings li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }

@@ -9,12 +9,12 @@
     </div>
     <p class="card-sub">What each risk budget would have bought on {{ host.name }}
       {% if window.source == "twin" %}on {{ window.minutes }} minutes of demand generated for its scenario, because the twin has recorded less than {{ window.min_minutes }} minutes of traffic so far{% elif window.minutes %}over its last {{ window.minutes }} recorded minutes{% else %}over up to its last two recorded hours{% endif %}:
-      simulated memory reclaimed against the latency cost, next to the reactive balloon and free page reporting (dashed lines). Pick the risk level from evidence, then certify a policy at that level.</p>
+      {% if host.is_containers %}how far limits could be lowered in simulation{% else %}simulated memory reclaimed{% endif %} against the latency cost, next to the reactive balloon and free page reporting (dashed lines). Pick the risk level from evidence, then certify a policy at that level.{% if host.is_containers %} The replay models balloons on VMs; on containers a lower limit takes page cache and headroom, so read it as sizing, not freed memory.{% endif %}</p>
     <div class="grid grid-2">
       <div>
-        <h3>Memory reclaimed (simulated)</h3>
+        <h3>{% if host.is_containers %}Limits lowered (simulated){% else %}Memory reclaimed (simulated){% endif %}</h3>
         {{ dial.reclaim|json_script:"risk-dial-reclaim" }}
-        <div class="chart" data-vega-spec="risk-dial-reclaim" aria-label="Simulated memory reclaimed at each risk budget"></div>
+        <div class="chart" data-vega-spec="risk-dial-reclaim" aria-label="{% if host.is_containers %}Simulated limit reduction{% else %}Simulated memory reclaimed{% endif %} at each risk budget"></div>
       </div>
       <div>
         <h3>Latency cost</h3>

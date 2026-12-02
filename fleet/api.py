@@ -10,7 +10,7 @@ import statistics
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import F, Sum
+from django.db.models import Count, F, Q, Sum
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -89,29 +89,140 @@ def ingest(request):
     return JsonResponse(result)
 
 
+# The fleet chart draws this many hosts on their own. The rest are added up into
+# one "N other hosts" series. Four hosts plus that series use the chart palette's
+# five colors without repeating one.
+FLEET_SUMMARY_TOP_HOSTS = 4
+FLEET_SUMMARY_MAX_TOP_HOSTS = 20
+
+
+def _top_hosts(request):
+    try:
+        top = int(request.GET.get("top", FLEET_SUMMARY_TOP_HOSTS))
+    except (TypeError, ValueError):
+        top = FLEET_SUMMARY_TOP_HOSTS
+    return max(0, min(FLEET_SUMMARY_MAX_TOP_HOSTS, top))
+
+
+def _summary_row(tick, label, reclaimed, used, committed):
+    return {
+        "minute": _minute(tick),
+        "host": label,
+        "reclaimed_gib": _gib(reclaimed),
+        "used_gib": _gib(used),
+        "committed_gib": _gib(committed),
+    }
+
+
 @api_login_required
 def fleet_summary(request):
+    """
+    Memory held by balloons, used and committed across the fleet, over each host's last ticks.
+
+    The number of queries does not grow with the fleet: one for host counts, one for
+    fleet totals per tick, one to rank hosts, and one for the top hosts' own series.
+    `rows` keeps the shape the dashboard's stacked chart reads (one row per series per
+    tick, keyed by "host"). The `top` hosts that held the most memory in the window
+    get their own series; the others are added up into one "N other hosts" series,
+    so each stack still adds up to the fleet total. `totals` has the fleet sums per tick.
+    """
     workspace = get_current_workspace(request)
-    rows = []
-    hosts = list(Host.objects.filter(workspace=workspace).order_by("name"))
-    for host in hosts:
-        samples = list(
-            HostSample.objects.filter(host=host)
-            .order_by("-tick")
-            .values_list("tick", "reclaimed_mib", "used_mib", "committed_mib")[:DEFAULT_WINDOW]
+    last = _window(request)
+    top = _top_hosts(request)
+
+    counts = Host.objects.filter(workspace=workspace).defer("controller_state").aggregate(
+        hosts=Count("pk"), agent_hosts=Count("pk", filter=Q(source=Host.Source.AGENT))
+    )
+    # Each host's own last `last` ticks (hosts keep their own tick counters).
+    window = HostSample.objects.filter(host__workspace=workspace, tick__gte=F("host__sim_tick") - last).order_by()
+
+    per_tick = list(
+        window.values("tick")
+        .annotate(
+            hosts=Count("host_id"),
+            reclaimed=Sum("reclaimed_mib"),
+            used=Sum("used_mib"),
+            committed=Sum("committed_mib"),
         )
-        samples.reverse()
-        for tick, reclaimed, used, committed in samples:
-            rows.append(
-                {
-                    "minute": _minute(tick),
-                    "host": host.name,
-                    "reclaimed_gib": _gib(reclaimed),
-                    "used_gib": _gib(used),
-                    "committed_gib": _gib(committed),
-                }
-            )
-    return JsonResponse({"rows": rows, "meta": {"hosts": len(hosts), "simulated": True, "window_ticks": DEFAULT_WINDOW}})
+        .order_by("tick")
+    )
+    ranked = list(
+        window.values("host_id", "host__name").annotate(held=Sum("reclaimed_mib")).order_by("-held", "host__name")
+    )
+    # Folding a single host into "1 other host" would only hide its name.
+    chosen = ranked if len(ranked) <= top + 1 else ranked[:top]
+    chosen_ids = {row["host_id"] for row in chosen}
+    names = {row["host_id"]: row["host__name"] for row in chosen}
+    others = len(ranked) - len(chosen)
+
+    stride = _stride(len(per_tick))
+    kept = {row["tick"] for index, row in enumerate(per_tick) if index % stride == 0}
+
+    series = (
+        window.filter(host_id__in=chosen_ids)
+        .order_by("host__name", "tick")
+        .values_list("host_id", "tick", "reclaimed_mib", "used_mib", "committed_mib")
+        if chosen_ids
+        else []
+    )
+    rows = []
+    chosen_at = {}  # tick -> [hosts, reclaimed, used, committed] of the chosen hosts
+    for host_id, tick, reclaimed, used, committed in series:
+        if tick not in kept:
+            continue
+        rows.append(_summary_row(tick, names[host_id], reclaimed, used, committed))
+        acc = chosen_at.setdefault(tick, [0, 0, 0, 0])
+        acc[0] += 1
+        acc[1] += reclaimed or 0
+        acc[2] += used or 0
+        acc[3] += committed or 0
+
+    other_label = None
+    if others:
+        other_label = f"{others} other host" + ("" if others == 1 else "s")
+        if other_label in names.values():
+            other_label += " (combined)"
+    totals = []
+    for row in per_tick:
+        tick = row["tick"]
+        if tick not in kept:
+            continue
+        reclaimed, used, committed = row["reclaimed"] or 0, row["used"] or 0, row["committed"] or 0
+        totals.append(
+            {
+                "tick": tick,
+                "minute": _minute(tick),
+                "hosts": row["hosts"],
+                "reclaimed_gib": _gib(reclaimed),
+                "used_gib": _gib(used),
+                "committed_gib": _gib(committed),
+            }
+        )
+        if other_label is not None:
+            seen, c_reclaimed, c_used, c_committed = chosen_at.get(tick, (0, 0, 0, 0))
+            if row["hosts"] > seen:
+                rows.append(
+                    _summary_row(
+                        tick, other_label, reclaimed - c_reclaimed, used - c_used, committed - c_committed
+                    )
+                )
+
+    return JsonResponse(
+        {
+            "rows": rows,
+            "totals": totals,
+            "meta": {
+                "hosts": counts["hosts"],
+                "agent_hosts": counts["agent_hosts"],
+                "simulated": counts["agent_hosts"] == 0,
+                "window_ticks": last,
+                "stride": stride,
+                "top_hosts": [row["host__name"] for row in chosen],
+                "other_hosts": others,
+                "other_label": other_label,
+            },
+        }
+    )
 
 
 @api_login_required

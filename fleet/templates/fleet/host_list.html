@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Hosts</h1>
-    <p>Every server in this workspace, with how much of its VMs' allocated memory MemoryOS balloons hold now. Digital twins are simulated; agent hosts report real telemetry.</p>
+    <p>Every server in this workspace, with how far MemoryOS has brought each one's limits below what its VMs were given. Digital twins are simulated; agent hosts report real telemetry.</p>
   </div>
   <div class="page-actions">
     {% if can_edit %}<a class="btn btn-primary" href="{% url 'fleet:host_create' %}">Add host</a>{% endif %}
@@ -14,33 +14,33 @@
 <div class="grid grid-3">
   <div class="card kpi"><div class="kpi-label">Hosts</div><div class="kpi-value">{{ hosts|length }}</div></div>
   <div class="card kpi"><div class="kpi-label">MicroVMs</div><div class="kpi-value">{{ totals.vms }}</div><div class="kpi-note">{{ totals.allocated_gib }} GiB allocated</div></div>
-  <div class="card kpi kpi-accent"><div class="kpi-label">Held by balloons</div><div class="kpi-value">{{ totals.reclaimed_gib }}<small>GiB</small></div><div class="kpi-note">Allocation minus limits. On a lazily-backed host such as Firecracker, only memory the guest had touched frees host RAM.</div></div>
+  <div class="card kpi kpi-accent"><div class="kpi-label">{{ labels.taken_back }}</div><div class="kpi-value">{{ totals.reclaimed_gib }}<small>GiB</small></div><div class="kpi-note">{{ labels.taken_back_note }}</div></div>
 </div>
 
 <section class="section card">
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>Host</th><th>Source</th><th>Scenario</th><th class="num">VMs</th><th class="num">Allocated</th><th class="num">Limits now</th><th class="num">Ballooned</th><th>Share ballooned</th><th>Last seen</th></tr>
+        <tr><th>Host</th><th>Source</th><th>Scenario</th><th class="num">VMs</th><th class="num">Allocated</th><th class="num">Limits now</th><th class="num">{{ labels.taken_back_col }}</th><th>{{ labels.taken_back_share }}</th><th>Last seen</th></tr>
       </thead>
       <tbody>
         {% for host in hosts %}
           <tr>
             <td><a href="{{ host.get_absolute_url }}"><strong>{{ host.name }}</strong></a></td>
-            <td>{% if host.source == "simulated" %}<span class="badge badge-info">Digital twin</span>{% else %}<span class="badge badge-accent">Agent</span>{% endif %}</td>
+            <td>{% if host.source == "simulated" %}<span class="badge badge-info">Digital twin</span>{% elif host.is_containers %}<span class="badge badge-accent">Containers</span>{% else %}<span class="badge badge-accent">Agent</span>{% endif %}</td>
             <td>{% if host.scenario %}<span class="badge">{{ host.get_scenario_display }}</span>{% else %}<span class="faint">Real workloads</span>{% endif %}</td>
             <td class="num">{{ host.vm_count }}</td>
             <td class="num">{{ host.allocated_gib }} GiB</td>
             <td class="num">{{ host.limit_gib }} GiB</td>
             <td class="num">{{ host.reclaimed_gib }} GiB</td>
-            <td><progress class="meter" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="Share of allocation held by balloons">{{ host.reclaimed_pct }}%</progress> <span class="small muted">{{ host.reclaimed_pct }}%</span></td>
-            <td class="small muted nowrap">{% if host.last_seen_at %}{{ host.last_seen_at|timesince }} ago{% else %}Never{% endif %}</td>
+            <td><progress class="meter" value="{{ host.reclaimed_mib }}" max="{{ host.allocated_mib|default:1 }}" aria-label="{{ host.labels.taken_back_aria }}">{{ host.reclaimed_pct }}%</progress> <span class="small muted">{{ host.reclaimed_pct }}%</span></td>
+            <td class="small nowrap {% if host.is_stale %}text-warn{% else %}muted{% endif %}">{% if host.last_seen_at %}{{ host.last_seen_at|timesince }} ago{% else %}Never{% endif %}</td>
           </tr>
         {% empty %}
           <tr><td colspan="9">
             <div class="empty-state">
               <h2>No hosts yet</h2>
-              <p>Add a digital twin to try MemoryOS on a simulated workload, or connect a real Firecracker host.</p>
+              <p>Add a digital twin to try MemoryOS on a simulated workload, or connect a real host.</p>
               {% if can_edit %}<a class="btn btn-primary" href="{% url 'fleet:host_create' %}">Add host</a>{% endif %}
             </div>
           </td></tr>
@@ -48,5 +48,6 @@
       </tbody>
     </table>
   </div>
+  {% if quiet_count %}<p class="legend-note mb-0">{{ quiet_count }} agent host{{ quiet_count|pluralize }} ha{{ quiet_count|pluralize:"s,ve" }} not reported for over a day. They stay here, but the overview and the default alert list leave them out.</p>{% endif %}
 </section>
 {% endblock %}

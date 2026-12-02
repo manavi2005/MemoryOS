@@ -3,6 +3,7 @@
 import csv
 import json
 import math
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -198,13 +199,192 @@ def chart_specs(run):
             ],
         },
     }
+    tradeoff = {
+        "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+        "title": "Memory reclaimed against latency cost",
+        "height": 260,
+        "layer": [
+            {
+                "data": {"values": [{"budget": LATENCY_BUDGET_PCT}]},
+                "mark": {"type": "rule", "strokeDash": [4, 3], "color": "#c0352b"},
+                "encoding": {"x": {"field": "budget", "type": "quantitative"}},
+            },
+            {
+                "data": {"values": [{"budget": LATENCY_BUDGET_PCT, "text": "latency budget"}]},
+                "mark": {"type": "text", "align": "left", "dx": 4, "dy": -6, "color": "#c0352b", "fontSize": 11},
+                "encoding": {
+                    "x": {"field": "budget", "type": "quantitative"},
+                    "y": {"value": 8},
+                    "text": {"field": "text"},
+                },
+            },
+            {
+                "data": {"url": results_url, "format": {"type": "json", "property": "rows"}},
+                "mark": {"type": "point", "filled": True, "size": 140, "tooltip": True},
+                "encoding": {
+                    "x": {"field": "p99_inflation_pct", "type": "quantitative", "title": "p99 latency change (%)"},
+                    "y": {"field": "mean_reclaimed_gib", "type": "quantitative", "title": "Mean reclaimed (GiB)"},
+                    "color": {**_strategy_color(), "legend": {"labelExpr": _strategy_label_expr(), "labelLimit": 280}},
+                    "shape": {
+                        "field": "slo_met", "type": "nominal", "title": "SLO",
+                        "scale": {"domain": [True, False], "range": ["circle", "cross"]},
+                        "legend": {"labelExpr": "datum.label === 'true' ? 'Met' : 'Missed'"},
+                    },
+                    "tooltip": [
+                        {"field": "label", "title": "Strategy"},
+                        {"field": "mean_reclaimed_gib", "title": "Mean reclaimed GiB", "format": ".1f"},
+                        {"field": "p99_inflation_pct", "title": "p99 change %", "format": ".1f"},
+                        {"field": "density_gain_pct", "title": "Density gain %", "format": ".1f"},
+                        {"field": "oom_kills", "title": "OOM kills"},
+                        {"field": "slo_met", "title": "SLO met"},
+                    ],
+                },
+            },
+        ],
+    }
     return {
         "committed": committed,
+        "tradeoff": tradeoff,
         "density": _bar_spec(
             results_url, "density_gain_pct", "Simulated density gain vs static, no overcommit", "Density gain (%)"
         ),
         "p99": _bar_spec(results_url, "p99_inflation_pct", "p99 latency change versus static", "p99 inflation (%)"),
     }
+
+
+LATENCY_BUDGET_PCT = 5.0
+MEMORYOS = "memoryos"
+STATIC = "static"
+
+
+def _one_place(value):
+    """Rounded to one decimal place, half up, the way the template's floatformat:1 shows the same number."""
+    rounded = Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return abs(rounded) if rounded == 0 else rounded  # never "-0.0"
+
+
+def _gib(value):
+    return f"{_one_place(value)} GiB" if value is not None else "n/a"
+
+
+def _pct(value, signed=False):
+    if value is None:
+        return "n/a"
+    rounded = _one_place(value)
+    return f"{'+' if signed and rounded >= 0 else ''}{rounded}%"
+
+
+def _close(a, b, tolerance):
+    return a is not None and b is not None and abs(a - b) <= tolerance
+
+
+def run_findings(rows):
+    """
+    What one run shows, in plain sentences, losses included:
+    [{"kind": "result" | "miss" | "win" | "loss" | "tradeoff" | "context", "text": ...}].
+    "win" and "loss" are kept for real head-to-head results; the SLO line is a "result" (or a "miss"), and a
+    baseline that only adds less latency is a "tradeoff".
+    MemoryOS is compared with every baseline on memory reclaimed, density gain and p99 latency, and a baseline
+    that beats it while also meeting the SLO is said so, first. None when MemoryOS did not run.
+    """
+    by_name = {row["strategy"]: row for row in rows}
+    mos = by_name.get(MEMORYOS)
+    if mos is None:
+        return None
+    others = [row for row in rows if row["strategy"] not in (MEMORYOS, STATIC)]
+    findings = []
+    p99 = mos["p99_inflation_pct"]
+    if mos["slo_met"]:
+        findings.append({"kind": "result", "text": (
+            f"MemoryOS met the SLO: p99 latency {_pct(p99, signed=True)} against a {LATENCY_BUDGET_PCT:.0f}% budget, "
+            f"{mos['oom_kills']} OOM kills."
+        )})
+    else:
+        findings.append({"kind": "miss", "text": (
+            f"MemoryOS missed the SLO: p99 latency {_pct(p99, signed=True)} against a {LATENCY_BUDGET_PCT:.0f}% "
+            f"budget, {mos['oom_kills']} OOM kills. Its memory numbers below do not count as a win."
+        )})
+
+    passing = [row for row in others if row["slo_met"]]
+    # Baselines that beat MemoryOS on memory while also meeting the SLO: the honest losses, said first.
+    beaten_by = [
+        row for row in passing
+        if (row["density_gain_pct"] or 0) > (mos["density_gain_pct"] or 0) + 0.05
+        or (row["mean_reclaimed_gib"] or 0) > (mos["mean_reclaimed_gib"] or 0) + 0.05
+    ]
+    for index, row in enumerate(sorted(beaten_by, key=lambda r: -(r["density_gain_pct"] or 0))):
+        findings.append({"kind": "loss", "text": (
+            f"{row['label']} also met the SLO and did better on memory: density gain {_pct(row['density_gain_pct'])} "
+            f"against {_pct(mos['density_gain_pct'])}, reclaimed {_gib(row['mean_reclaimed_gib'])} against "
+            f"{_gib(mos['mean_reclaimed_gib'])}."
+            + (" On this run a simpler baseline gave more memory within the SLO." if index == 0 else "")
+        )})
+    if mos["slo_met"] and passing and not beaten_by:
+        best = max(passing, key=lambda r: r["density_gain_pct"] or 0)
+        findings.append({"kind": "win", "text": (
+            f"Among strategies that met the SLO, MemoryOS reached the highest density gain: "
+            f"{_pct(mos['density_gain_pct'])} against {_pct(best['density_gain_pct'])} for {best['label'].lower()}."
+        )})
+    elif mos["slo_met"] and not passing and others:
+        findings.append({"kind": "win", "text": (
+            "MemoryOS was the only strategy besides static allocation that met the SLO."
+        )})
+    # Baselines that took more memory but paid for it in latency or kills.
+    for row in others:
+        if row["slo_met"]:
+            continue
+        if (row["mean_reclaimed_gib"] or 0) > (mos["mean_reclaimed_gib"] or 0) + 0.05:
+            kills = f", {row['oom_kills']} OOM kills" if row["oom_kills"] else ""
+            findings.append({"kind": "context", "text": (
+                f"{row['label']} reclaimed more ({_gib(row['mean_reclaimed_gib'])} against "
+                f"{_gib(mos['mean_reclaimed_gib'])}) but missed the SLO "
+                f"(p99 {_pct(row['p99_inflation_pct'], signed=True)}{kills})."
+            )})
+    # Latency: a passing baseline that adds clearly less latency than MemoryOS.
+    gentler = [
+        row for row in passing
+        if row["p99_inflation_pct"] is not None and p99 is not None and row["p99_inflation_pct"] < p99 - 0.05
+        and row not in beaten_by
+    ]
+    if gentler:
+        row = min(gentler, key=lambda r: r["p99_inflation_pct"])
+        findings.append({"kind": "tradeoff", "text": (
+            f"{row['label']} added less latency ({_pct(row['p99_inflation_pct'], signed=True)} against "
+            f"{_pct(p99, signed=True)}), but reclaimed {_gib(row['mean_reclaimed_gib'])} against "
+            f"{_gib(mos['mean_reclaimed_gib'])}."
+        )})
+    findings.append({"kind": "context", "text": (
+        "All of this is simulated. Density gains are against static allocation without overcommit, so on a "
+        "lazily backed hypervisor such as Firecracker read them as upper bounds."
+    )})
+    return findings
+
+
+def list_findings(aggregates):
+    """The cross-run table in one or two sentences, so a higher average for a baseline is read with its SLO record."""
+    mos = next((row for row in aggregates if row["strategy"] == MEMORYOS), None)
+    if mos is None or not mos["runs"]:
+        return []
+    lines = [{"kind": "result" if mos["slo_runs"] == mos["runs"] else "miss", "text": (
+        f"MemoryOS met the SLO in {mos['slo_runs']} of {mos['runs']} run{'s' if mos['runs'] != 1 else ''}, "
+        f"with an average density gain of {_pct(mos['avg_gain'])}."
+    )}]
+    for row in aggregates:
+        if row["strategy"] in (MEMORYOS, STATIC) or not row["runs"]:
+            continue
+        if row["avg_gain"] > mos["avg_gain"] + 0.05:
+            kind = "loss" if row["slo_runs"] == row["runs"] else "context"
+            if row["slo_runs"] == row["runs"]:
+                tail = "and met the SLO in every run, so it beats MemoryOS here."
+            else:
+                tail = f"but met the SLO in only {row['slo_runs']} of {row['runs']}."
+            lines.append({"kind": kind, "text": (
+                f"{row['label']} averaged a higher density gain ({_pct(row['avg_gain'])}) {tail}"
+            )})
+    lines.append({"kind": "context", "text": (
+        "Averages mix scenarios. Open a run to see where MemoryOS wins and where a baseline does."
+    )})
+    return lines
 
 
 def headline(rows):
@@ -283,6 +463,7 @@ class BenchmarkListView(LoginRequiredMixin, WorkspaceMixin, ListView):
             {
                 "filter_form": self.filter_form,
                 "aggregates": aggregates,
+                "findings": list_findings(aggregates),
                 "memoryos_aggregate": mos,
                 "total_runs": scoped.count(),
                 "done_runs": scoped.filter(status=BenchmarkRun.Status.DONE).count(),
@@ -368,6 +549,7 @@ class BenchmarkDetailView(LoginRequiredMixin, WorkspaceMixin, DetailView):
         context.update(
             {
                 "rows": rows,
+                "findings": run_findings(rows) if rows else None,
                 "headline": headline(rows) if rows else None,
                 "specs": chart_specs(run) if rows else None,
                 "can_edit": self.membership.can_edit,
@@ -378,6 +560,7 @@ class BenchmarkDetailView(LoginRequiredMixin, WorkspaceMixin, DetailView):
                 "requested_gib": requested_mib / MIB_PER_GIB,
                 "host_enlarged": enlarged,
                 "forecaster_label": forecaster_label(),
+                "latency_budget_pct": LATENCY_BUDGET_PCT,
                 "engine_note": ENGINE_NOTE,
                 "ai_summary": run.ai_summary or {},
             }

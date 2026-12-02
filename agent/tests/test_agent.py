@@ -739,7 +739,9 @@ class SimulateModeTests(unittest.TestCase):
         self.assertEqual(request["headers"]["authorization"], f"Bearer {KEY}")
         payload = request["payload"]
         self.assertEqual(set(payload), {"host", "vms"})
-        self.assertEqual(set(payload["host"]), {"used_mib", "psi_some_avg10"})
+        # Simulated VMs say so: the Console stores host.platform "simulated".
+        self.assertEqual(payload["host"]["platform"], "simulated")
+        self.assertEqual(set(payload["host"]), {"used_mib", "psi_some_avg10", "platform"})
         self.assertEqual([vm["vm_id"] for vm in payload["vms"]], ["vm-0001", "vm-0002", "vm-0003"])
         for vm, spec in zip(payload["vms"], SIM_VMS):
             self.assertEqual(set(vm), VM_FIELDS)
@@ -915,7 +917,7 @@ class LiveModeTests(LiveModeBase):
         self.assertEqual((report.changed, report.clamped, report.skipped), (1, 1, 0))
         self.assertEqual(fake.patches, [{"amount_mib": 1024}])
         payload = self.console.requests[0]["payload"]
-        self.assertEqual(payload["host"], {"used_mib": 24576, "psi_some_avg10": 0.42})
+        self.assertEqual(payload["host"], {"used_mib": 24576, "psi_some_avg10": 0.42, "platform": "firecracker"})
         self.assertEqual(
             payload["vms"][0],
             {
@@ -1952,15 +1954,35 @@ class StandaloneTests(unittest.TestCase):
         "json", "logging", "math", "os", "random", "re", "signal", "socket", "ssl", "threading", "time", "urllib",
     }
 
-    def test_imports_only_the_standard_library(self):
-        tree = ast.parse((AGENT_DIR / "memoryos_agent.py").read_text())
+    # The container backend sits next to the agent and is imported only for "backend": "containers".
+    SIBLINGS = {"memoryos_agent", "memoryos_containers"}
+
+    def imports(self, name):
+        tree = ast.parse((AGENT_DIR / name).read_text())
         imported = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom):
                 imported.add(node.module.split(".")[0])
-        self.assertLessEqual(imported, self.STDLIB_ALLOWED)
+        return imported
+
+    def test_imports_only_the_standard_library(self):
+        self.assertLessEqual(self.imports("memoryos_agent.py"), self.STDLIB_ALLOWED | {"sys"} | self.SIBLINGS)
+
+    def test_container_backend_imports_only_the_standard_library(self):
+        allowed = self.STDLIB_ALLOWED | {"select", "subprocess", "sys"} | self.SIBLINGS
+        self.assertLessEqual(self.imports("memoryos_containers.py"), allowed)
+
+    def test_container_helper_runs_without_site_packages(self):
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(AGENT_DIR / "memoryos_containers.py"), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("serve", result.stdout)
 
     def test_runs_as_a_script_without_site_packages(self):
         result = subprocess.run(
