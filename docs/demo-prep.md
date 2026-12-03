@@ -107,10 +107,10 @@ Alerts page as resolved. Say so if anyone asks about alerts.
 5. Rehearse "+10 min" once on fc-a1. The green message must start with
    `Simulated 10 min under policy Balanced default`. If it says
    `under static allocation`, stop and run `prepare_demo` again.
-6. Check the internet. The charts load Vega from cdn.jsdelivr.net and the page
-   fonts come from Google Fonts. Without them every chart area is blank, with no
-   error message. Test the venue Wi-Fi with a host page, and keep a phone hotspot
-   ready.
+6. No internet is needed. Vega and the fonts are served by the Console itself
+   (`static/vendor/`), so every page and chart renders with Wi-Fi off. Only the
+   language-model features would call out, and with no key set they use their
+   built-in fallbacks.
 7. Browser at about 1440 px wide, light mode, bookmarks bar hidden.
 
 ## The route
