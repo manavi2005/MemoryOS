@@ -119,6 +119,9 @@ Strategy, SimResult, HISTORY_TICKS). Canonical keys live in `engine/catalog.py`.
   Spec data should load from an internal JSON endpoint by URL
   (`"data": {"url": ..., "format": {"type": "json", "property": "rows"}}`).
   A color scale with `"scheme": "memoryos-strategies"` gets the fixed strategy palette.
+- Vega and the fonts are vendored in `static/vendor/` (versions, hashes and licenses in
+  its README), so the Console works offline. Templates, CSS and our own scripts never load from
+  another host; `fleet/tests/test_offline_assets.py` enforces it.
 - Every query is scoped to `accounts.workspace.get_current_workspace(request)`;
   changes require `require_editor(request)` (viewers get 403). Objects from another
   workspace are a 404.
